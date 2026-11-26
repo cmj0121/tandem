@@ -537,7 +537,7 @@ end
 
 local function sameRecipe(a, b)
     return a and a.name == b.name and a.icon == b.icon and a.item == b.item and a.profession == b.profession
-        and sameReagents(a.reagents, b.reagents)
+        and a.difficulty == b.difficulty and a.skill == b.skill and sameReagents(a.reagents, b.reagents)
 end
 
 local function setRecipe(s, key, recipe, r)
@@ -565,7 +565,26 @@ local function moveMade(s, key, recipe)
     end
 end
 
--- Crafts.ReadRecipes(): caches every learned recipe of the open profession window through C_TradeSkillUI.
+-- Best guesses at the recipe info field holding the skill rank a recipe needs; the first whole number wins.
+local SKILL_FIELDS = { "requiredSkillRank", "minSkillLineRank", "skillLineRankRequired", "requiredSkill" }
+
+local function rank(v)
+    v = Safe(v)
+    return type(v) == "number" and v >= 0 and v % 1 == 0 and v or nil
+end
+
+local function skillOf(info)
+    for _, field in ipairs(SKILL_FIELDS) do
+        local v = rank(info[field])
+        if v then
+            return v
+        end
+    end
+end
+
+-- Crafts.ReadRecipes(): caches every learned recipe of the open profession window through C_TradeSkillUI, with its
+-- relative difficulty (0 orange, 1 yellow, 2 green, 3 grey) and required skill when the info gives them. The first
+-- learned recipe's info keys are logged, to find the real skill field.
 function Crafts.ReadRecipes()
     local ui = _G.C_TradeSkillUI
     if type(ui) ~= "table" then
@@ -600,7 +619,7 @@ function Crafts.ReadRecipes()
     end
     local s, key = state()
     local learned, changed, seen = 0, 0, {}
-    local slots, kept, shaped = 0, 0, false
+    local slots, kept, shaped, keyed = 0, 0, false, false
     for _, recipe in ipairs(ids) do
         local info = isID(recipe) and call(ui.GetRecipeInfo, recipe)
         local flag = type(info) == "table" and Safe(info.learned)
@@ -608,6 +627,11 @@ function Crafts.ReadRecipes()
         if isText(name) then
             learned = learned + 1
             seen[recipe] = true
+            if not keyed then
+                keyed = true
+                local ok, keys = pcall(keysOf, info)
+                log(("recipes info %d: keys=%s"):format(recipe, ok and keys or "unread"))
+            end
             local icon = Safe(info.icon)
             local line = Safe((select(2, call(ui.GetTradeSkillLineForRecipe, recipe))))
             -- The recipe's own line first: while a window switches, the base info may still name the old profession.
@@ -629,7 +653,7 @@ function Crafts.ReadRecipes()
             end
             local r = { name = name, icon = (isID(icon) or isText(icon)) and icon or nil,
                 item = outputItem(ui, recipe, schematic), profession = isText(profession) and profession or nil,
-                reagents = reagents }
+                reagents = reagents, difficulty = rank(info.relativeDifficulty), skill = skillOf(info) }
             if not sameRecipe(s.recipes[recipe], r) then
                 changed = changed + 1
                 if not s.recipes[recipe] then
@@ -679,7 +703,8 @@ local function buildIndex()
     local out = {}
     for recipe, r in pairs(state().recipes) do
         local reagents = reagentsFor(recipe, r)
-        local entry = { recipe = recipe, name = r.name, profession = r.profession, reagents = reagents }
+        local entry = { recipe = recipe, name = r.name, profession = r.profession, reagents = reagents,
+            difficulty = r.difficulty, skill = r.skill }
         local named = {}
         local function add(id)
             if not named[id] then
@@ -698,9 +723,9 @@ local function buildIndex()
     return out
 end
 
--- Crafts.RecipesUsing(item) -> list of { recipe, name, profession|nil, reagents } for every cached recipe (D2: all
--- professions) one of whose reagents is item or has it as an alt, by profession then name; {} for a bad item. Never
--- raises.
+-- Crafts.RecipesUsing(item) -> list of { recipe, name, profession|nil, reagents, difficulty|nil, skill|nil } for
+-- every cached recipe (D2: all professions) one of whose reagents is item or has it as an alt, by profession then
+-- name; {} for a bad item. Never raises.
 function Crafts.RecipesUsing(item)
     item = Safe(item)
     if not isID(item) then
@@ -719,7 +744,8 @@ function Crafts.RecipesUsing(item)
                 end
                 reagents[j] = { item = x.item, count = x.count, alts = alts }
             end
-            list[i] = { recipe = e.recipe, name = e.name, profession = e.profession, reagents = reagents }
+            list[i] = { recipe = e.recipe, name = e.name, profession = e.profession, reagents = reagents,
+                difficulty = e.difficulty, skill = e.skill }
         end
         table.sort(list, function(a, b)
             if (a.profession or "") ~= (b.profession or "") then

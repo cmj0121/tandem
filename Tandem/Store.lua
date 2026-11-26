@@ -225,13 +225,14 @@ local function copyReagents(v)
     return #out > 0 and out or nil
 end
 
--- Returns a clean copy of a cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil }, or nil; invalid
--- reagents are left out, never the recipe.
+-- Returns a clean copy of a cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil, difficulty|nil,
+-- skill|nil }, or nil; invalid reagents, difficulty or skill are left out, never the recipe.
 local function copyRecipe(v)
     if type(v) == "table" and isText(v.name) and isOptional(v.icon, isIcon) and isOptional(v.item, isInt, 1)
         and isOptional(v.profession, isText) then
         return { name = v.name, icon = v.icon, item = v.item, profession = v.profession,
-            reagents = copyReagents(v.reagents) }
+            reagents = copyReagents(v.reagents), difficulty = isInt(v.difficulty, 0) and v.difficulty or nil,
+            skill = isInt(v.skill, 0) and v.skill or nil }
     end
 end
 
