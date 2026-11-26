@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- Adds lines to item tooltips out of combat: one when the item beats what the player wears (from live item data), and
--- the most makeable learned cooking recipes that use it as a reagent with the bag counts.
+-- for each profession, the most makeable learned recipes that use it as a reagent with the bag counts.
 local Tooltip = {}
 ns.Tooltip = Tooltip
 
@@ -13,7 +13,6 @@ local GREEN = { 0.1, 1, 0.1 }
 local GOLD = { 1, 0.82, 0 }
 local GREY = { 0.6, 0.6, 0.6 }
 local MAX_RECIPES = 5
-local COOKING = 2550
 
 local function itemName(id)
     local name = call(type(C_Item) == "table" and C_Item.GetItemNameByID, id)
@@ -34,26 +33,17 @@ local function bagCount(id)
     return type(n) == "number" and n or 0
 end
 
--- The names Cooking goes by: the client's name for the Cooking spell, plus the English and zhTW names.
-local function cookingNames()
-    local names = { Cooking = true, ["烹飪"] = true }
-    local info = call(type(C_Spell) == "table" and C_Spell.GetSpellInfo, COOKING)
-    local name = type(info) == "table" and Safe(info.name) or nil
-    if type(name) ~= "string" then
-        name = call(_G.GetSpellInfo, COOKING)
-    end
-    if type(name) == "string" and name ~= "" then
-        names[name] = true
-    end
-    return names
-end
-
 -- A recipe's reagent parts as have/need text, with how makeable it is: enough of all, the share of the needed
--- reagents the bags hold, and how many reagent kinds fall short.
-local function rate(r)
+-- reagents the bags hold, and how many reagent kinds fall short; its cached difficulty and required skill ride along.
+-- counts memoises bag counts by item id.
+local function rate(r, counts)
     local parts, held, needed, short = {}, 0, 0, 0
     for _, reagent in ipairs(r.reagents) do
-        local have = bagCount(reagent.item)
+        local have = counts[reagent.item]
+        if have == nil then
+            have = bagCount(reagent.item)
+            counts[reagent.item] = have
+        end
         if have < reagent.count then
             short = short + 1
         end
@@ -62,12 +52,28 @@ local function rate(r)
         parts[#parts + 1] = L["%s %d/%d"]:format(itemName(reagent.item), have, reagent.count)
     end
     return { name = r.name, parts = parts, enough = short == 0, cover = needed > 0 and held / needed or 0,
-        short = short }
+        short = short, difficulty = r.difficulty, skill = r.skill }
 end
 
+local function skillUp(r)
+    return r.difficulty ~= nil and r.difficulty < 3
+end
+
+-- Ranks a over b (nil after any number, so recipes cached before difficulty was read rank last in their tier):
+-- makeable now first; then a skill-up (orange, yellow, green) before grey or unknown; then orange before yellow
+-- before green before grey; then the higher required skill; then coverage, fewer short, name.
 local function moreMakeable(a, b)
     if a.enough ~= b.enough then
         return a.enough
+    end
+    if skillUp(a) ~= skillUp(b) then
+        return skillUp(a)
+    end
+    if a.difficulty ~= b.difficulty then
+        return b.difficulty == nil or (a.difficulty ~= nil and a.difficulty < b.difficulty)
+    end
+    if a.skill ~= b.skill then
+        return b.skill == nil or (a.skill ~= nil and a.skill > b.skill)
     end
     if a.cover ~= b.cover then
         return a.cover > b.cover
@@ -78,29 +84,36 @@ local function moreMakeable(a, b)
     return a.name < b.name
 end
 
--- The recipe lines: a header, then one line per cooking recipe (the MAX_RECIPES most makeable) listing its reagents
--- as have/need, green when the bags hold enough of every reagent.
+-- The recipe lines: one block per profession, by profession name, each a header naming the profession, then one line
+-- per recipe (the MAX_RECIPES best ranked by moreMakeable) listing its reagents as have/need, green when the bags
+-- hold enough of every reagent, then how many more there are. Each reagent is counted in the bags once per call.
 local function addRecipes(tooltip, id)
-    local cooking = cookingNames()
-    local rated = {}
+    local counts, byProfession, professions = {}, {}, {}
     for _, r in ipairs(ns.Crafts.RecipesUsing(id)) do
-        if r.profession ~= nil and cooking[r.profession] then
-            rated[#rated + 1] = rate(r)
+        if r.profession ~= nil then
+            local rated = byProfession[r.profession]
+            if rated == nil then
+                rated = {}
+                byProfession[r.profession] = rated
+                professions[#professions + 1] = r.profession
+            end
+            rated[#rated + 1] = rate(r, counts)
         end
     end
-    if #rated == 0 then
-        return
-    end
-    table.sort(rated, moreMakeable)
-    tooltip:AddLine(L["Tandem: cooking recipes that use this"], GOLD[1], GOLD[2], GOLD[3], false)
-    for i = 1, math.min(#rated, MAX_RECIPES) do
-        local r = rated[i]
-        local colour = r.enough and GREEN or GREY
-        tooltip:AddLine(L["%s: %s"]:format(r.name, table.concat(r.parts, L[", "])), colour[1], colour[2], colour[3],
-            false)
-    end
-    if #rated > MAX_RECIPES then
-        tooltip:AddLine(L["... and %d more"]:format(#rated - MAX_RECIPES), GREY[1], GREY[2], GREY[3], false)
+    table.sort(professions)
+    for _, profession in ipairs(professions) do
+        local rated = byProfession[profession]
+        table.sort(rated, moreMakeable)
+        tooltip:AddLine(L["Tandem: %s recipes that use this"]:format(profession), GOLD[1], GOLD[2], GOLD[3], false)
+        for i = 1, math.min(#rated, MAX_RECIPES) do
+            local r = rated[i]
+            local colour = r.enough and GREEN or GREY
+            tooltip:AddLine(L["%s: %s"]:format(r.name, table.concat(r.parts, L[", "])), colour[1], colour[2],
+                colour[3], false)
+        end
+        if #rated > MAX_RECIPES then
+            tooltip:AddLine(L["... and %d more"]:format(#rated - MAX_RECIPES), GREY[1], GREY[2], GREY[3], false)
+        end
     end
 end
 

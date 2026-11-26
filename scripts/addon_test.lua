@@ -3533,8 +3533,8 @@ do
     check("tooltip: an API without AddTooltipPostCall is ignored", type(addon.Tooltip), "table")
 end
 
--- Tooltip recipe lines (U2, U3, D3, D4): the most makeable learned cooking recipes using the hovered item, with bag
--- counts.
+-- Tooltip recipe lines (U2, U3, D3, D4): per profession, the most makeable learned recipes using the hovered item,
+-- with bag counts.
 
 -- Stubs Crafts.RecipesUsing with recipes and the item name/count APIs with names and counts.
 local function withRecipes(ctx, recipes, names, counts)
@@ -3564,7 +3564,7 @@ do
         [1] = { reagentRecipe("Odd Thing", 1, 1) },
     }, { [2840] = "Copper Bar", [2880] = "Weak Flux" }, { [2840] = 1, [2880] = 3, [1] = 1 })
     check("tooltip recipes: header and one line per recipe", ctx.text({ id = 2840 }),
-        "Tandem: cooking recipes that use this / Copper Rod: Copper Bar 1/1"
+        "Tandem: Cooking recipes that use this / Copper Rod: Copper Bar 1/1"
             .. " / Rough Bolt: Copper Bar 1/2, Weak Flux 3/1")
     local lines = ctx.env.GameTooltip.lines
     check("tooltip recipes: the header is gold", colour(lines[1]), "1,0.82,0")
@@ -3572,7 +3572,7 @@ do
     check("tooltip recipes: short of a reagent is grey", colour(lines[3]), "0.6,0.6,0.6")
     check("tooltip recipes: lines do not wrap", tostring(lines[1].wrap) .. tostring(lines[3].wrap), "falsefalse")
     check("tooltip recipes: the upgrade line still comes first", ctx.text({ id = 1 }),
-        "Tandem: upgrade over what you wear (score 45.0 over 30.0) / Tandem: cooking recipes that use this"
+        "Tandem: upgrade over what you wear (score 45.0 over 30.0) / Tandem: Cooking recipes that use this"
             .. " / Odd Thing: Item 1 1/1")
     check("tooltip recipes: no recipe adds nothing", ctx.text({ id = 2880 }), "")
     ctx.combat = true
@@ -3583,7 +3583,7 @@ do
         return secret()
     end
     check("tooltip recipes: a secret count counts as none", ctx.text({ id = 2840 }),
-        "Tandem: cooking recipes that use this / Copper Rod: Copper Bar 0/1"
+        "Tandem: Cooking recipes that use this / Copper Rod: Copper Bar 0/1"
             .. " / Rough Bolt: Copper Bar 0/2, Weak Flux 0/1")
     check("tooltip recipes: none in the bags is grey", colour(ctx.env.GameTooltip.lines[2]), "0.6,0.6,0.6")
     ctx.env.C_Item.GetItemCount = nil
@@ -3591,16 +3591,16 @@ do
         return id == 2840 and 5 or "x"
     end
     check("tooltip recipes: the global count is the fallback", ctx.text({ id = 2840 }),
-        "Tandem: cooking recipes that use this / Copper Rod: Copper Bar 5/1"
+        "Tandem: Cooking recipes that use this / Copper Rod: Copper Bar 5/1"
             .. " / Rough Bolt: Copper Bar 5/2, Weak Flux 0/1")
     ctx.env.C_Item.GetItemNameByID = function()
         return secret()
     end
     check("tooltip recipes: a missing name falls back to the item info, then the id", ctx.text({ id = 1 }),
-        "Tandem: upgrade over what you wear (score 45.0 over 30.0) / Tandem: cooking recipes that use this"
+        "Tandem: upgrade over what you wear (score 45.0 over 30.0) / Tandem: Cooking recipes that use this"
             .. " / Odd Thing: Item 1 0/1")
     check("tooltip recipes: an unknown item shows its id", ctx.text({ id = 2840 }),
-        "Tandem: cooking recipes that use this / Copper Rod: item 2840 5/1 / Rough Bolt: item 2840 5/2, item 2880 0/1")
+        "Tandem: Cooking recipes that use this / Copper Rod: item 2840 5/1 / Rough Bolt: item 2840 5/2, item 2880 0/1")
 end
 
 do
@@ -3609,7 +3609,15 @@ do
         many[i] = reagentRecipe("R" .. i, 2840, 1)
     end
     local ctx = withRecipes(loadTooltip(), { [2840] = many }, { [2840] = "Copper Bar" }, { [2840] = 1 })
+    local reads = 0
+    ctx.env.C_Item.GetItemCount = function()
+        reads = reads + 1
+        return 1
+    end
     ctx.text({ id = 2840 })
+    check("tooltip recipes: a reagent shared by many recipes is read from the bags once per hover", reads, 1)
+    ctx.text({ id = 2840 })
+    check("tooltip recipes: each hover reads the bags afresh", reads, 2)
     local lines = ctx.env.GameTooltip.lines
     check("tooltip recipes: at most 5 recipe lines and a more line", #lines, 7)
     check("tooltip recipes: ties go by name", lines[2].text .. " | " .. lines[3].text .. " | " .. lines[6].text,
@@ -3639,43 +3647,87 @@ do
             reagentRecipe("E One Short", 2840, 2, 2880, 1, 2589, 3),
             reagentRecipe("F None", 2840, 9, 2589, 9),
             reagentRecipe("G Cut", 2840, 9, 2589, 9),
-            profession(reagentRecipe("Local", 2840, 1), "Kochkunst"),
-            profession(reagentRecipe("Chinese", 2840, 1), "烹飪"),
+            reagentRecipe("B2 Ready", 2840, 1),
             profession(reagentRecipe("No Trade", 2840, 1), nil),
         },
         [2880] = { profession(reagentRecipe("Weak Flux Use", 2880, 1), "Mining") },
     }, { [2840] = "Meat", [2880] = "Salt", [2589] = "Spice" }, { [2840] = 1, [2880] = 1, [2589] = 0 })
     local text = ctx.text({ id = 2840 })
     local lines = ctx.env.GameTooltip.lines
-    check("tooltip recipes: only cooking, all-enough first, then coverage, then fewer short", text,
-        "Tandem: cooking recipes that use this / C Ready: Meat 1/1, Salt 1/1 / Chinese: Meat 1/1"
+    check("tooltip recipes: all-enough first, then coverage, then fewer short; no profession is skipped", text,
+        "Tandem: Blacksmithing recipes that use this / Copper Rod: Meat 1/1"
+            .. " / Tandem: Cooking recipes that use this / B2 Ready: Meat 1/1 / C Ready: Meat 1/1, Salt 1/1"
             .. " / A Half: Meat 1/2, Salt 1/2 / E One Short: Meat 1/2, Salt 1/1, Spice 0/3"
             .. " / D Three Short: Meat 1/2, Salt 1/2, Spice 0/2 / ... and 3 more")
-    check("tooltip recipes: a ready recipe ranks above one short", colour(lines[2]) .. " " .. colour(lines[4]),
+    check("tooltip recipes: a ready recipe ranks above one short", colour(lines[4]) .. " " .. colour(lines[6]),
         "0.1,1,0.1 0.6,0.6,0.6")
-    check("tooltip recipes: non-cooking recipes add nothing", ctx.text({ id = 2880 }), "")
-    ctx.env.C_Spell = { GetSpellInfo = function(id)
-        return id == 2550 and { name = "Kochkunst" } or nil
-    end }
-    check("tooltip recipes: the client's cooking name counts", ctx.text({ id = 2840 }):match("Local") ~= nil, true)
-    ctx.env.C_Spell = { GetSpellInfo = function()
-        return secret()
-    end }
-    ctx.env.GetSpellInfo = function(id)
-        return id == 2550 and "Kochkunst" or nil
+    check("tooltip recipes: each header is gold", colour(lines[1]) .. " " .. colour(lines[3]), "1,0.82,0 1,0.82,0")
+    check("tooltip recipes: other professions get their own block", ctx.text({ id = 2880 }),
+        "Tandem: Mining recipes that use this / Weak Flux Use: Salt 1/1")
+    ctx = withRecipes(loadTooltip(), { [2840] = { profession(reagentRecipe("Lost", 2840, 1), nil) } },
+        { [2840] = "Meat" }, { [2840] = 1 })
+    check("tooltip recipes: a recipe with no profession adds nothing", ctx.text({ id = 2840 }), "")
+end
+
+do
+    local list = {}
+    for i = 1, 7 do
+        local t = reagentRecipe("T" .. i, 2840, 1)
+        t.profession = "Tailoring"
+        list[#list + 1] = t
+        list[#list + 1] = reagentRecipe("C" .. i, 2840, 1)
     end
-    check("tooltip recipes: the global spell name is the fallback", ctx.text({ id = 2840 }):match("Local") ~= nil,
-        true)
-    ctx.env.GetSpellInfo = function()
-        error("boom")
+    local ctx = withRecipes(loadTooltip(), { [2840] = list }, { [2840] = "Cloth" }, { [2840] = 1 })
+    check("tooltip recipes: two professions give two blocks by name, each capped with its own more line",
+        ctx.text({ id = 2840 }),
+        "Tandem: Cooking recipes that use this / C1: Cloth 1/1 / C2: Cloth 1/1 / C3: Cloth 1/1 / C4: Cloth 1/1"
+            .. " / C5: Cloth 1/1 / ... and 2 more"
+            .. " / Tandem: Tailoring recipes that use this / T1: Cloth 1/1 / T2: Cloth 1/1 / T3: Cloth 1/1"
+            .. " / T4: Cloth 1/1 / T5: Cloth 1/1 / ... and 2 more")
+end
+
+do
+    local function ranked(name, difficulty, skill, ...)
+        local r = reagentRecipe(name, ...)
+        r.difficulty, r.skill = difficulty, skill
+        return r
     end
-    check("tooltip recipes: a raising spell name keeps the fixed names", ctx.text({ id = 2840 }):match("Local"), nil)
+    local ctx = withRecipes(loadTooltip(), {
+        [2840] = {
+            ranked("Grey Full", 3, 300, 2840, 1, 2880, 1),
+            ranked("Ready", 3, 1, 2840, 1),
+            ranked("Old Cache", nil, nil, 2840, 2),
+            ranked("Green", 2, 50, 2840, 2),
+            ranked("Yellow Low", 1, 10, 2840, 2),
+            ranked("Yellow High", 1, 90, 2840, 2),
+            ranked("Orange", 0, nil, 2840, 9),
+        },
+    }, { [2840] = "Meat", [2880] = "Salt" }, { [2840] = 1, [2880] = 0 })
+    check("tooltip recipes: makeable first, then skill-ups orange to green by higher skill, then grey, then unknown",
+        ctx.text({ id = 2840 }),
+        "Tandem: Cooking recipes that use this / Ready: Meat 1/1 / Orange: Meat 1/9 / Yellow High: Meat 1/2"
+            .. " / Yellow Low: Meat 1/2 / Green: Meat 1/2 / ... and 2 more")
+    ctx = withRecipes(loadTooltip(), {
+        [2840] = {
+            ranked("Old Cache", nil, nil, 2840, 1, 2880, 1),
+            ranked("Grey Full", 3, 300, 2840, 1, 2880, 1),
+            ranked("Grey Low", 3, 5, 2840, 1, 2880, 1),
+            ranked("Grey Unknown Skill", 3, nil, 2840, 1, 2880, 1),
+            ranked("Orange Short", 0, nil, 2840, 1, 2880, 9),
+        },
+    }, { [2840] = "Meat", [2880] = "Salt" }, { [2840] = 1, [2880] = 0 })
+    check("tooltip recipes: a skill-up beats grey; grey by higher skill, unknown skill last; no difficulty ranks last",
+        ctx.text({ id = 2840 }),
+        "Tandem: Cooking recipes that use this / Orange Short: Meat 1/1, Salt 0/9 / Grey Full: Meat 1/1, Salt 0/1"
+            .. " / Grey Low: Meat 1/1, Salt 0/1 / Grey Unknown Skill: Meat 1/1, Salt 0/1"
+            .. " / Old Cache: Meat 1/1, Salt 0/1")
 end
 
 do
     local ctx = withRecipes(loadTooltip("zhTW"), { [2840] = { reagentRecipe("Rough Bolt", 2840, 2, 2880, 1) } },
         { [2840] = "銅條" }, { [2840] = 2, [2880] = 1 })
-    check("zhTW tooltip recipe lines", ctx.text({ id = 2840 }), "Tandem：使用此材料的食譜 / Rough Bolt：銅條 2/2、物品 2880 1/1")
+    ctx.addon.Crafts.RecipesUsing(2840)[1].profession = "烹飪"
+    check("zhTW tooltip recipe lines", ctx.text({ id = 2840 }), "Tandem：使用此材料的烹飪配方 / Rough Bolt：銅條 2/2、物品 2880 1/1")
 end
 
 -- Live judge (stage 11, U1): items judged from live client data only, with an empty TandemDB.
@@ -7708,6 +7760,41 @@ do
     cr.recipes[2538].icon = 133974
     craftsEvent(ctx, "TRADE_SKILL_LIST_UPDATE")
 
+    -- Recipe order (D7): the relative difficulty and required skill are cached, and a change re-caches.
+    reset()
+    cr.slots[2538], cr.slots[2541] = { slot(1, { 2678 }) }, { slot(1, { 2678 }) }
+    cr.recipes[2538].relativeDifficulty, cr.recipes[2538].requiredSkillRank = 1, 40
+    cr.recipes[2541].relativeDifficulty, cr.recipes[2541].minSkillLineRank = CRAFT_SECRET, 1.5
+    local ranks = cload()
+    ranks.run("debug on")
+    craftsEvent(ranks, "TRADE_SKILL_SHOW")
+    local function rankOf(c, recipe)
+        local r = c.env.TandemDB.crafts.Jaina.recipes[recipe]
+        return tostring(r.difficulty) .. "/" .. tostring(r.skill)
+    end
+    local function entryRank(c, recipe)
+        for _, e in ipairs(c.addon.Crafts.RecipesUsing(2678)) do
+            if e.recipe == recipe then
+                return tostring(e.difficulty) .. "/" .. tostring(e.skill)
+            end
+        end
+    end
+    check("crafts ranks: difficulty and skill are cached and passed through; secret or fractional ones are nil",
+        rankOf(ranks, 2538) .. " " .. rankOf(ranks, 2541) .. " " .. entryRank(ranks, 2538) .. " "
+        .. entryRank(ranks, 2541), "1/40 nil/nil 1/40 nil/nil")
+    check("crafts ranks: the first learned recipe's info keys are logged sorted",
+        table.concat(ranks.env.TandemDebug.crafts, "\n"):find(
+            "recipes info 2538: keys=icon,learned,name,relativeDifficulty,requiredSkillRank", 1, true) ~= nil, true)
+    cr.recipes[2538].relativeDifficulty = 2
+    cr.recipes[2541].relativeDifficulty, cr.recipes[2541].skillLineRankRequired = 3, 75
+    craftsEvent(ranks, "TRADE_SKILL_LIST_UPDATE")
+    check("crafts ranks: a changed difficulty or skill re-caches and refreshes the index",
+        rankOf(ranks, 2538) .. " " .. rankOf(ranks, 2541) .. " " .. entryRank(ranks, 2538) .. " "
+        .. entryRank(ranks, 2541), "2/40 3/75 2/40 3/75")
+    local ranksDB = ranks.env.TandemDB
+    reset()
+    check("crafts ranks: they survive a reload", entryRank(cload(ranksDB), 2541), "3/75")
+
     reset()
     cr.slots[2538] = { setmetatable({}, { __index = function() error("secret slot") end }) }
     cr.slots[2541] = { slot(1, { 2678 }) }
@@ -7805,6 +7892,12 @@ do
     check("crafts store: SetCraftRecipe keeps a recipe whose reagents are invalid, without them",
         tostring(Store.SetCraftRecipe("Jaina", 9, { name = "N", reagents = { { item = 1 } } })) .. " "
         .. dump(env.TandemDB.crafts.Jaina.recipes[9]), "true " .. dump({ name = "N" }))
+    check("crafts store: SetCraftRecipe keeps a whole difficulty and skill, drops invalid ones, never the recipe",
+        tostring(Store.SetCraftRecipe("Jaina", 10, { name = "D", difficulty = 0, skill = 125 })) .. " "
+        .. dump(env.TandemDB.crafts.Jaina.recipes[10]) .. " "
+        .. tostring(Store.SetCraftRecipe("Jaina", 11, { name = "E", difficulty = -1, skill = 1.5 })) .. " "
+        .. dump(env.TandemDB.crafts.Jaina.recipes[11]), "true " .. dump({ name = "D", difficulty = 0, skill = 125 })
+        .. " true " .. dump({ name = "E" }))
     check("crafts store: SetCraftRecipe(nil) clears", Store.SetCraftRecipe("Jaina", 2538, nil)
         and env.TandemDB.crafts.Jaina.recipes[2538], nil)
     local newer = loadWithDB({ schemaVersion = 9, crafts = { Jaina = { pairs = { [1] = 2 } } } }).Store
