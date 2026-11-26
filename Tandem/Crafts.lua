@@ -565,8 +565,9 @@ local function moveMade(s, key, recipe)
     end
 end
 
--- Best guesses at the recipe info field holding the skill rank a recipe needs; the first whole number wins.
-local SKILL_FIELDS = { "requiredSkillRank", "minSkillLineRank", "skillLineRankRequired", "requiredSkill" }
+-- The recipe info field standing in for the skill a recipe needs: Forever's info has no required-skill field, so the
+-- rank at which the recipe turns grey (maxTrivialLevel) ranks it; the first whole number wins.
+local SKILL_FIELDS = { "maxTrivialLevel" }
 
 local function rank(v)
     v = Safe(v)
