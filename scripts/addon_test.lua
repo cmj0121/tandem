@@ -7763,8 +7763,8 @@ do
     -- Recipe order (D7): the relative difficulty and required skill are cached, and a change re-caches.
     reset()
     cr.slots[2538], cr.slots[2541] = { slot(1, { 2678 }) }, { slot(1, { 2678 }) }
-    cr.recipes[2538].relativeDifficulty, cr.recipes[2538].requiredSkillRank = 1, 40
-    cr.recipes[2541].relativeDifficulty, cr.recipes[2541].minSkillLineRank = CRAFT_SECRET, 1.5
+    cr.recipes[2538].relativeDifficulty, cr.recipes[2538].maxTrivialLevel = 1, 40
+    cr.recipes[2541].relativeDifficulty, cr.recipes[2541].maxTrivialLevel = CRAFT_SECRET, 1.5
     local ranks = cload()
     ranks.run("debug on")
     craftsEvent(ranks, "TRADE_SKILL_SHOW")
@@ -7784,9 +7784,9 @@ do
         .. entryRank(ranks, 2541), "1/40 nil/nil 1/40 nil/nil")
     check("crafts ranks: the first learned recipe's info keys are logged sorted",
         table.concat(ranks.env.TandemDebug.crafts, "\n"):find(
-            "recipes info 2538: keys=icon,learned,name,relativeDifficulty,requiredSkillRank", 1, true) ~= nil, true)
+            "recipes info 2538: keys=icon,learned,maxTrivialLevel,name,relativeDifficulty", 1, true) ~= nil, true)
     cr.recipes[2538].relativeDifficulty = 2
-    cr.recipes[2541].relativeDifficulty, cr.recipes[2541].skillLineRankRequired = 3, 75
+    cr.recipes[2541].relativeDifficulty, cr.recipes[2541].maxTrivialLevel = 3, 75
     craftsEvent(ranks, "TRADE_SKILL_LIST_UPDATE")
     check("crafts ranks: a changed difficulty or skill re-caches and refreshes the index",
         rankOf(ranks, 2538) .. " " .. rankOf(ranks, 2541) .. " " .. entryRank(ranks, 2538) .. " "

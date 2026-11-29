@@ -264,9 +264,9 @@ Linen Bandage: Linen Cloth 4/1
   Aid, Tailoring or Mining's smelting. The blocks come in a fixed order, sorted by profession name.
 - A recipe line is green when your bags hold enough of every reagent, grey when any falls short.
 - Each block lists its top 5, then its own `... and <n> more`: first those you have enough of every reagent for, then
-  those that still give a skill-up (orange, then yellow, then green), then by higher required skill, then by the share
-  of the needed reagents your bags hold, then by fewer reagents short, then by name. A recipe's colour and skill are
-  read when its profession window opens.
+  those that still give a skill-up (orange, then yellow, then green), then by the higher skill at which it turns grey
+  (the client gives no required skill), then by the share of the needed reagents your bags hold, then by fewer
+  reagents short, then by name. A recipe's colour and grey skill are read when its profession window opens.
 - A profession's recipes are known once you have opened its window on this character; until then it has no block.
   Tandem remembers them per character, so they outlast a `/reload`. A recipe you unlearn leaves the list the next time
   that window opens. A recipe with no profession is not listed.
