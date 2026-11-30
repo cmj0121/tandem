@@ -606,9 +606,16 @@ entry you have learned:
 - `Call of the Elements / Call of the Ancestors`, once you know both, casts Call of the Elements on a left click and
   Call of the Ancestors on a right click.
 - `Lesser Healing Wave / Healing Wave`, once you know both (Lesser Healing Wave comes at level 20), casts Lesser
-  Healing Wave on a left click or its key and Healing Wave on a right click or Shift with its key, on the friend under
-  your mouse, else on your friendly target, else on yourself. Shift with the key works only while Shift with that key
-  is not bound to anything else. `/cast` uses the highest rank you know.
+  Healing Wave on a left click or its key and Healing Wave on a right click or Shift with its key, on your friendly
+  target, else on yourself; unlike the cure, it never follows the mouseover. `/cast` uses the highest rank you know. A
+  `Tandem Heal` macro made earlier, when it followed the mouseover, is rewritten the next time Tandem refreshes it out
+  of combat.
+- `Lightning Bolt / Chain Lightning`, once you know Lightning Bolt, casts Lightning Bolt on your target on a left click
+  or its key and Chain Lightning on a right click or Shift with its key. Until you learn Chain Lightning the row shows
+  only `Lightning Bolt`, every click casts Lightning Bolt, and the tooltip says `Chain Lightning not learned yet`.
+- `Earth Shock / Flame Shock`, once you know Earth Shock, casts Earth Shock on your target on a left click or its key
+  and Flame Shock on a right click or Shift with its key. Until you learn Flame Shock the row shows only `Earth Shock`,
+  every click casts Earth Shock, and the tooltip says `Flame Shock not learned yet`.
 - `Stormstrike` switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet
   fighting), starts attacking and casts Stormstrike.
 - `Astral Recall` casts Astral Recall on a left click, or uses your Hearthstone while Astral Recall is on cooldown; a
@@ -618,6 +625,10 @@ entry you have learned:
   cannot be used, for example while it is on cooldown; the row's icon and tooltip show the Hearthstone until the fight
   ends. With no Hearthstone in your bags combat changes nothing, Astral Recall still casts, and the tooltip says
   `No Hearthstone in your bags`.
+
+An entry that does something else with Shift and its key (`Tandem Heal`, `Tandem Bolt`, `Tandem Shocks`) gets Shift only
+while that Shift+key combination is not bound to anything else; by default Shift+1 to Shift+6 switch action bar pages,
+so with the macro on keys 1 to 6 those reach the bar pages instead.
 
 Click a row: it casts that entry, becomes the button's pick and the list closes. `Astral Recall` is the exception: it
 casts and closes the list but never becomes the pick. The pick is saved per character, so
@@ -633,11 +644,11 @@ which debuff (or `No one in your party has a Poison effect`; in combat `Party de
 `Drag to place this macro on your action bar` (`Drag out of combat to place this macro` in combat).
 
 Drag the button or a row to put that entry's character macro, `Tandem Cure`, `Tandem Totems`, `Tandem Heal`,
-`Tandem Stormstrike` or `Tandem Recall`, on an action bar. Tandem makes it on that first drag and keeps it current out
-of combat; when your character macro slots are full the tooltip says `Character macros full: no room for this macro`.
-Tandem only casts on your click. In combat the button cannot move, appear or hide, so a spell learned or a rod swapped
-in a fight shows once it ends. It shows only while the layout is on, and needs the `Class macro button` line of
-[`/tandem check`](#tandem-check) (dragging also needs `Cure macro`).
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike` or `Tandem Recall`, on an action bar. Tandem makes it on that
+first drag and keeps it current out of combat; when your character macro slots are full the tooltip says
+`Character macros full: no room for this macro`. Tandem only casts on your click. In combat the button cannot move,
+appear or hide, so a spell learned or a rod swapped in a fight shows once it ends. It shows only while the layout is
+on, and needs the `Class macro button` line of [`/tandem check`](#tandem-check) (dragging also needs `Cure macro`).
 
 Left of the class macro button (or of the rod icon, or of the bag row, when those are hidden) sits the craft button,
 for every class. A left click makes the item of the entry you picked, a right click uses that item, and the small arrow
