@@ -118,6 +118,40 @@ end
 local ns = loadAddon("zhTW")
 check("zhTW falls back to English for a missing key", ns.L["Not translated yet"], "Not translated yet")
 
+-- Every class macro description, and every note with and without a Hearthstone and with only the first spell
+-- named, has its own zhTW line.
+do
+    local hearths = 0
+    local function count()
+        return hearths
+    end
+    local addon = loadAddon("zhTW", { env = { GetItemCount = count, C_Item = { GetItemCount = count } } })
+    local missing, notes = {}, 0
+    local function need(key)
+        local zh = rawget(addon.L, key)
+        if zh == nil or zh == key then
+            missing[#missing + 1] = key
+        end
+    end
+    for _, entries in pairs(addon.ClassMacros.ENTRIES) do
+        for _, e in ipairs(entries) do
+            need(e.description)
+            if e.note then
+                for _, n in ipairs({ 0, 1 }) do
+                    hearths = n
+                    local note = e.note({ "first" })
+                    if note then
+                        notes = notes + 1
+                        need(note)
+                    end
+                end
+            end
+        end
+    end
+    check("zhTW translates every class macro text", table.concat(missing, " | "), "")
+    check("zhTW class macro check saw a note", notes > 0, true)
+end
+
 do
     local toc = tocFiles()
     table.insert(toc, 1, "Data/Missing.lua")
@@ -10588,8 +10622,8 @@ do
     check("flyout: the arrow and the list are secure handlers", arrow.template .. " " .. list.template .. " "
         .. tostring(arrow.parent == main) .. " " .. tostring(list.parent == main),
         "SecureHandlerClickTemplate SecureHandlerBaseTemplate true true")
-    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(5) ~= nil) .. " "
-        .. tostring(ctx.row(6) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
+    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(7) ~= nil) .. " "
+        .. tostring(ctx.row(8) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
         "true true SecureActionButtonTemplate true")
     check("flyout: aura events registered once it exists",
         tostring(ctx.frame.registered.UNIT_AURA) .. " " .. tostring(ctx.frame.registered.GROUP_ROSTER_UPDATE),
@@ -10636,7 +10670,7 @@ do
     check("flyout: the secure snippets are wired",
         tostring(arrow.attrs._onclick == ctx.addon.Flyout.SNIPPETS.arrow) .. " "
             .. tostring(arrow.refs.list == list) .. " " .. tostring(list.refs.main == main) .. " " .. #ctx.wraps,
-        "true true true 6")
+        "true true true 8")
     local wrapped = {}
     for _, w in ipairs(ctx.wraps) do
         wrapped[#wrapped + 1] = (w.frame == main and "main" or tostring(w.frame.name):match("%d$")) .. ":"
@@ -10645,7 +10679,7 @@ do
     end
     check("flyout: each row and the main button wrapped by the list", table.concat(wrapped, " "),
         "1:OnClick:true:true 2:OnClick:true:true 3:OnClick:true:true 4:OnClick:true:true 5:OnClick:true:true "
-            .. "main:OnClick:true:true")
+            .. "6:OnClick:true:true 7:OnClick:true:true main:OnClick:true:true")
 
     check("flyout: the list starts closed", list.shown, false)
     ctx.click(arrow)
@@ -10803,7 +10837,7 @@ do
         .. " " .. tostring(list.template) .. " " .. main.template .. " " .. ctx.row(1).template .. " " .. #ctx.wraps,
         "nil nil SecureActionButtonTemplate SecureActionButtonTemplate 0")
     check("flyout insecure: logged at login", debugText(ctx.env):match("flyout login: class=SHAMAN ready=true "
-        .. "secure=false rows=5") ~= nil, true)
+        .. "secure=false rows=7") ~= nil, true)
     ctx.click(arrow)
     check("flyout insecure: the arrow opens the list out of combat", list.shown, true)
     ctx.click(ctx.row(2))
@@ -11124,7 +11158,7 @@ do
     ctx.state.combat = false
     ctx.fire("PLAYER_REGEN_ENABLED")
     check("flyout: set up at combat's end", tostring(main.shown) .. " " .. main.attrs.entry .. " " .. #ctx.wraps,
-        "true cure 6")
+        "true cure 8")
 end
 
 -- Mute button: left of the class macro button (or the rod button, or the bag row) while the layout is on, flipping
@@ -11560,9 +11594,11 @@ end
 local MACRO_NAMES = {
     enUS = { [526] = "Cure Poison", [2870] = "Cure Disease", [17364] = "Stormstrike", [556] = "Astral Recall",
         [66842] = "Call of the Elements", [66843] = "Call of the Ancestors", [8004] = "Lesser Healing Wave",
-        [331] = "Healing Wave" },
+        [331] = "Healing Wave", [403] = "Lightning Bolt", [421] = "Chain Lightning", [8042] = "Earth Shock",
+        [8050] = "Flame Shock" },
     zhTW = { [526] = "解毒術", [2870] = "祛病術", [17364] = "風暴打擊", [556] = "星界傳送", [66842] = "元素召喚",
-        [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波" },
+        [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波", [403] = "閃電箭", [421] = "閃電鏈",
+        [8042] = "地震術", [8050] = "烈焰震擊" },
 }
 local function loadClassMacros(opts)
     opts = opts or {}
@@ -11711,9 +11747,9 @@ do
 end
 
 -- The heal entry (D1-D4): Lesser Healing Wave on a left click or the key, Healing Wave on a right click or with
--- Shift, on the mouseover friend, else the friendly target, else the player; shown once both are known.
-local HEAL_LEFT = "[nobtn:2,nomod:shift,@mouseover,help,nodead][nobtn:2,nomod:shift,@target,help,nodead]"
-    .. "[nobtn:2,nomod:shift,@player]"
+-- Shift, on the friendly living target, else the player (no mouseover); shown once both are known.
+local HEAL_LEFT = "[nobtn:2,nomod:shift,@target,help,nodead][nobtn:2,nomod:shift,@player]"
+local HEAL_RIGHT = "[@target,help,nodead][@player]"
 
 do
     local ctx = loadClassMacros()
@@ -11727,8 +11763,9 @@ do
     local e = ctx.list()[2]
     check("heal: fields, icon of 8004", table.concat({ e.title, e.icon, e.macro, #e.kinds }, " | "),
         "Lesser Healing Wave / Healing Wave | icon8004 | Tandem Heal | 0")
-    check("heal: body", e.body, "#showtooltip\n/cast " .. HEAL_LEFT .. " Lesser Healing Wave; " .. MACRO_TARGETS
+    check("heal: body", e.body, "#showtooltip\n/cast " .. HEAL_LEFT .. " Lesser Healing Wave; " .. HEAL_RIGHT
         .. " Healing Wave")
+    check("heal: body never targets the mouseover", e.body:find("@mouseover", 1, true), nil)
     check("heal: body fits the 255-byte macro limit", #e.body <= 255, true)
     check("heal: description", e.description,
         "Left-click or your key casts Lesser Healing Wave, right-click or Shift with your key casts Healing Wave")
@@ -11752,8 +11789,81 @@ do
     ctx.known[8004], ctx.known[331] = true, true
     local e = ctx.list()[1]
     check("zhTW heal: body and description", e.body .. " | " .. e.description, "#showtooltip\n/cast " .. HEAL_LEFT
-        .. " 次級治療波; " .. MACRO_TARGETS .. " 治療波 | 左鍵或按鍵施放次級治療波，右鍵或 Shift+按鍵施放治療波")
+        .. " 次級治療波; " .. HEAL_RIGHT .. " 治療波 | 左鍵或按鍵施放次級治療波，右鍵或 Shift+按鍵施放治療波")
     check("zhTW heal: body fits the 255-byte macro limit", #e.body <= 255, true)
+end
+
+-- The bolt and shocks entries (D1, D3, D4): shown once the first spell is known, with the one-spell body until the
+-- second is known, then the second on a right click or with Shift; never the mouseover, no enemy targeting.
+do
+    local ctx = loadClassMacros()
+    ctx.known[66842], ctx.known[66843], ctx.known[8004], ctx.known[331] = true, true, true, true
+    ctx.known[526], ctx.known[2870], ctx.known[17364], ctx.known[556] = true, true, true, true
+    ctx.known[421], ctx.known[8050] = true, true
+    check("bolt/shocks: not shown with only the second spell", ctx.ids(), "cure,totems,heal,stormstrike,recall")
+    ctx.known[421], ctx.known[8050] = nil, nil
+    ctx.known[403], ctx.known[8042] = true, true
+    check("bolt/shocks: in order once the first spell is known", ctx.ids(),
+        "cure,totems,heal,bolt,shocks,stormstrike,recall")
+    local l = ctx.list()
+    local function fields(e)
+        return table.concat({ e.title, e.icon, e.macro, #e.kinds, tostring(e.note) }, " | ")
+    end
+    check("bolt: one-spell fields and note", fields(l[4]),
+        "Lightning Bolt | icon403 | Tandem Bolt | 0 | Chain Lightning not learned yet")
+    check("bolt: one-spell body", l[4].body, "#showtooltip\n/cast Lightning Bolt")
+    check("shocks: one-spell fields and note", fields(l[5]),
+        "Earth Shock | icon8042 | Tandem Shocks | 0 | Flame Shock not learned yet")
+    check("shocks: one-spell body", l[5].body, "#showtooltip\n/cast Earth Shock")
+    ctx.known[421], ctx.known[8050] = true, true
+    l = ctx.list()
+    check("bolt: pair fields, no note", fields(l[4]),
+        "Lightning Bolt / Chain Lightning | icon403 | Tandem Bolt | 0 | nil")
+    check("bolt: pair body", l[4].body, "#showtooltip\n/cast [btn:2][mod:shift] Chain Lightning; Lightning Bolt")
+    check("shocks: pair fields, no note", fields(l[5]),
+        "Earth Shock / Flame Shock | icon8042 | Tandem Shocks | 0 | nil")
+    check("shocks: pair body", l[5].body, "#showtooltip\n/cast [btn:2][mod:shift] Flame Shock; Earth Shock")
+    check("bolt/shocks: cast drops the #showtooltip line", l[4].cast .. " | " .. l[5].cast,
+        "/cast [btn:2][mod:shift] Chain Lightning; Lightning Bolt | /cast [btn:2][mod:shift] Flame Shock; Earth Shock")
+    check("bolt/shocks: descriptions", l[4].description .. " | " .. l[5].description, "Left-click or your key casts "
+        .. "Lightning Bolt on your target, right-click or Shift with your key casts Chain Lightning | Left-click or "
+        .. "your key casts Earth Shock on your target, right-click or Shift with your key casts Flame Shock")
+    ctx.names = { [403] = "Lightning Bolt", [8042] = "Earth Shock" }
+    check("bolt/shocks: an unnamed second spell gives the one-spell body", ctx.list()[1].body .. " | "
+        .. ctx.list()[2].body, "#showtooltip\n/cast Lightning Bolt | #showtooltip\n/cast Earth Shock")
+end
+
+do
+    local ctx = loadClassMacros({ locale = "zhTW" })
+    ctx.known[403], ctx.known[8042] = true, true
+    local l = ctx.list()
+    check("zhTW bolt/shocks: one-spell titles, bodies and notes", table.concat({ l[1].title, l[1].body, l[1].note,
+        l[2].title, l[2].body, l[2].note }, " | "),
+        "閃電箭 | #showtooltip\n/cast 閃電箭 | 尚未學會閃電鏈 | 地震術 | #showtooltip\n/cast 地震術 | 尚未學會烈焰震擊")
+    ctx.known[421], ctx.known[8050] = true, true
+    l = ctx.list()
+    check("zhTW bolt/shocks: pair titles, bodies and descriptions", table.concat({ l[1].title, l[1].body,
+        l[1].description, l[2].title, l[2].body, l[2].description }, " | "),
+        "閃電箭 / 閃電鏈 | #showtooltip\n/cast [btn:2][mod:shift] 閃電鏈; 閃電箭 | "
+        .. "左鍵或按鍵對目標施放閃電箭，右鍵或 Shift 加按鍵施放閃電鏈 | 地震術 / 烈焰震擊 | "
+        .. "#showtooltip\n/cast [btn:2][mod:shift] 烈焰震擊; 地震術 | "
+        .. "左鍵或按鍵對目標施放地震術，右鍵或 Shift 加按鍵施放烈焰震擊")
+end
+
+do
+    local ctx = loadClassMacros()
+    ctx.env.TandemDebug = { on = true, log = {} }
+    ctx.known[403] = true
+    ctx.list()
+    ctx.list()
+    local text = debugText(ctx.env)
+    check("bolt/shocks debug: each spell logged once per login", table.concat({
+        tostring(text:match("class macros: bolt 403 known=true") ~= nil),
+        tostring(text:match("class macros: bolt 421 known=false") ~= nil),
+        tostring(text:match("class macros: shocks 8042 known=false") ~= nil),
+        tostring(text:match("class macros: shocks 8050 known=false") ~= nil),
+        select(2, text:gsub("bolt %d+ known", "")), select(2, text:gsub("shocks %d+ known", "")) }, " "),
+        "true true true true 2 2")
 end
 
 do
