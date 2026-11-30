@@ -10,10 +10,13 @@ local call = ns.Store.Call
 
 local STORMSTRIKE = "#showtooltip %s\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast %s"
 local TOTEMS = "#showtooltip\n/cast [btn:2] %s; %s"
+-- The second spell on a right click or with Shift, else the first; the single form while only the first is known.
+local PAIR = "#showtooltip\n/cast [btn:2][mod:shift] %s; %s"
+local SINGLE = "#showtooltip\n/cast %s"
 -- The first spell on a left click or a key press without Shift, the second on a right click or with Shift, each on
--- the Cure.lua targets; the first is the gated clause so the body fits the 255-byte macro limit.
-local HEAL = "#showtooltip\n/cast [nobtn:2,nomod:shift,@mouseover,help,nodead][nobtn:2,nomod:shift,@target,help,nodead]"
-    .. "[nobtn:2,nomod:shift,@player] %s; [@mouseover,help,nodead][@target,help,nodead][@player] %s"
+-- the friendly living target, else the player; never the mouseover, unlike Cure.lua.
+local HEAL = "#showtooltip\n/cast [nobtn:2,nomod:shift,@target,help,nodead][nobtn:2,nomod:shift,@player] %s; "
+    .. "[@target,help,nodead][@player] %s"
 
 local ASTRAL_RECALL, HEARTHSTONE = 556, 6948
 -- A cooldown this short or shorter is the global cooldown, so the spell counts as ready.
@@ -30,6 +33,13 @@ local RECALL = {
         .. "/use [nocombat,nobtn:2] item:6948",
     none = "#showtooltip %s\n/use [btn:2] item:6948; %s",
 }
+local function pair(names)
+    if names[2] == nil then
+        return SINGLE:format(names[1])
+    end
+    return PAIR:format(names[2], names[1])
+end
+
 local function hearthCount()
     local n = call(C_Item and C_Item.GetItemCount, HEARTHSTONE)
     if n == nil then
@@ -47,10 +57,11 @@ ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 
 -- Per class, its entries in display order, bottom-up: the id, the spells it needs known (the first gives the icon),
 -- its character macro's name, the debuff types it cures, its description (an enUS locale key) and its macro body
--- for the spells' localized names and the recall state (RecallState); logKnown debug-logs whether each of its spells
--- is known, once per login; noPick keeps its row from becoming the pick; note returns an enUS locale key the tooltip
--- adds, or nil; combat returns whether its body has a combat clause, and combatIcon the icon the row then shows, or
--- nil.
+-- for the spells' localized names and the recall state (RecallState); optional = n lets the spells from index n on
+-- be unknown, the entry then showing with the known ones before the first unknown (names[n] and on nil); logKnown
+-- debug-logs whether each of its spells is known, once per login; noPick keeps its row from becoming the pick;
+-- note(names) returns an enUS locale key the tooltip adds, or nil; combat returns whether its body has a combat
+-- clause, and combatIcon the icon the row then shows, or nil.
 ClassMacros.ENTRIES = {
     SHAMAN = {
         {
@@ -74,6 +85,24 @@ ClassMacros.ENTRIES = {
                 .. "Healing Wave",
             body = function(names)
                 return HEAL:format(names[1], names[2])
+            end,
+        },
+        {
+            id = "bolt", spells = { 403, 421 }, optional = 2, macro = "Tandem Bolt", kinds = {}, logKnown = true,
+            description = "Left-click or your key casts Lightning Bolt on your target, right-click or Shift with your "
+                .. "key casts Chain Lightning",
+            body = pair,
+            note = function(names)
+                return names[2] == nil and "Chain Lightning not learned yet" or nil
+            end,
+        },
+        {
+            id = "shocks", spells = { 8042, 8050 }, optional = 2, macro = "Tandem Shocks", kinds = {}, logKnown = true,
+            description = "Left-click or your key casts Earth Shock on your target, right-click or Shift with your key "
+                .. "casts Flame Shock",
+            body = pair,
+            note = function(names)
+                return names[2] == nil and "Flame Shock not learned yet" or nil
             end,
         },
         {
@@ -129,7 +158,8 @@ local function logKnown(e)
     end
 end
 
--- The localized names of the entry's spells and its first spell's icon, or nil when one is unknown or unnamed.
+-- The localized names of the entry's spells and its first spell's icon, or nil when one is unknown or unnamed; for
+-- an optional entry the names before its first unknown or unnamed optional spell.
 local function resolve(e)
     logKnown(e)
     local names, icon = {}, nil
@@ -137,6 +167,9 @@ local function resolve(e)
         local known = Cure.Known(id)
         local name, spellIcon = Cure.SpellInfo(id)
         if not (known and name) then
+            if e.optional and i >= e.optional then
+                break
+            end
             return nil
         end
         names[i] = name
@@ -205,7 +238,7 @@ function ClassMacros.List(classFile, state)
         local names, icon = resolve(e)
         if names then
             state = state or ClassMacros.RecallState()
-            local note = e.note and e.note()
+            local note = e.note and e.note(names)
             local body = e.body(names, state)
             local combat = e.combat and e.combat() or nil
             shown[#shown + 1] = {

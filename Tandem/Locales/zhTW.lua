@@ -81,6 +81,12 @@ L["Left-click cures poison, right-click cures disease"] = "左鍵解除中毒，
 L["Left-click casts Call of the Elements, right-click casts Call of the Ancestors"] = "左鍵施放元素召喚，右鍵施放先祖召喚"
 L["Left-click or your key casts Lesser Healing Wave, right-click or Shift with your key casts Healing Wave"] =
     "左鍵或按鍵施放次級治療波，右鍵或 Shift+按鍵施放治療波"
+L["Left-click or your key casts Lightning Bolt on your target, right-click or Shift with your key casts Chain "
+    .. "Lightning"] = "左鍵或按鍵對目標施放閃電箭，右鍵或 Shift 加按鍵施放閃電鏈"
+L["Chain Lightning not learned yet"] = "尚未學會閃電鏈"
+L["Left-click or your key casts Earth Shock on your target, right-click or Shift with your key casts Flame Shock"] =
+    "左鍵或按鍵對目標施放地震術，右鍵或 Shift 加按鍵施放烈焰震擊"
+L["Flame Shock not learned yet"] = "尚未學會烈焰震擊"
 L["Switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet fighting), "
     .. "starts attacking and casts Stormstrike"] =
     "目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是還沒開打的怪），開始攻擊並施放風暴打擊"
