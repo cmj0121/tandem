@@ -2,12 +2,12 @@ local _, ns = ...
 
 -- Owns TandemDB: validates and migrates it on load and is its only writer. It keeps each character's stat weights,
 -- layout mode, class macro pick, weapon enchant proc counts, the enemy players who killed them and the craft flyout's
--- learned spell items, recipes, made times and pick, the class trainer spells seen and the UI layout state; every
--- other key an older schema saved is dropped on load.
+-- learned spell items, recipes, made times and pick, when each of their items' cooldowns is ready, the class trainer
+-- spells seen and the UI layout state; every other key an older schema saved is dropped on load.
 local Store = { readOnly = false }
 ns.Store = Store
 
-local SCHEMA = 8
+local SCHEMA = 9
 Store.SCHEMA = SCHEMA
 -- Locale-independent stat keys a weights override may carry: sp is spell damage and healing, heal healing only, dps a
 -- weapon's damage per second.
@@ -24,7 +24,7 @@ local MAX_SPEC = 3
 
 -- The top-level keys a current db holds; migrate drops and counts any other.
 local KEPT = { schemaVersion = true, weights = true, trainers = true, layout = true, modes = true,
-    picks = true, procs = true, killers = true, crafts = true }
+    picks = true, procs = true, killers = true, crafts = true, itemCooldowns = true }
 -- The weapon enchant families whose procs are counted.
 local PROC_FAMILIES = { windfury = true, flametongue = true, frostbrand = true }
 local MAX_LAYOUT_NAME = 64
@@ -423,6 +423,23 @@ local function migrate(raw, report)
         end
     end
 
+    for name, items in pairs(entries(raw.itemCooldowns, true)) do
+        if isText(name) and type(items) == "table" then
+            local clean = {}
+            for itemID, readyAt in pairs(items) do
+                if isInt(itemID, 1) and isInt(readyAt, 0) then
+                    clean[itemID] = readyAt
+                else
+                    drop()
+                end
+            end
+            db.itemCooldowns = db.itemCooldowns or {}
+            db.itemCooldowns[name] = clean
+        else
+            drop()
+        end
+    end
+
     for field, v in pairs(entries(raw.layout)) do
         if LAYOUT_FIELDS[field] and LAYOUT_FIELDS[field](v) then
             db.layout[field] = copyLayoutField(field, v)
@@ -726,6 +743,34 @@ function Store.SetCraftPick(key, id)
         return false
     end
     mine.pick = id
+    return true
+end
+
+-- Returns a copy of the character key's item cooldowns { [itemID] = readyAt } (a time() when each is ready); empty
+-- when none, the key is invalid or the db is newer.
+function Store.ItemCooldowns(key)
+    local cooldowns = not Store.readOnly and Store.db.itemCooldowns
+    local mine = type(cooldowns) == "table" and cooldowns[key]
+    local out = {}
+    for itemID, readyAt in pairs(type(mine) == "table" and mine or {}) do
+        out[itemID] = readyAt
+    end
+    return out
+end
+
+-- Saves when (a time()) the character key's itemID cooldown is ready (nil clears it); false when unchanged, invalid
+-- or read-only.
+function Store.SetItemCooldown(key, itemID, readyAt)
+    if Store.readOnly or not isText(key) or not isInt(itemID, 1) or not isOptional(readyAt, isInt, 0) then
+        return false
+    end
+    Store.db.itemCooldowns = Store.db.itemCooldowns or {}
+    local mine = Store.db.itemCooldowns[key] or {}
+    if mine[itemID] == readyAt then
+        return false
+    end
+    Store.db.itemCooldowns[key] = mine
+    mine[itemID] = readyAt
     return true
 end
 
