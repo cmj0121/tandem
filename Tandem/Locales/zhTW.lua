@@ -38,6 +38,7 @@ L["Fishing macro"] = "釣魚巨集"
 L["Map info"] = "地圖資訊"
 L["Book pins"] = "圖書館書籍地圖標記"
 L["Book alert"] = "圖書館書籍提醒"
+L["Item ready alert"] = "物品冷卻提醒"
 L["Mute button"] = "靜音按鈕"
 L["Sound"] = "聲音"
 L["Sound on"] = "聲音開啟"
@@ -286,6 +287,9 @@ L["Turned in"] = "已繳交"
 L["Books turned in: %d/%d"] = "已繳交書籍：%d/%d"
 L["Next reward at %d books"] = "下一個獎勵：%d 本"
 L["%s is nearby (seen at your death %d times)"] = "%s 就在附近（你死亡時見過 %d 次）"
+-- A long item cooldown ended (item ready D4).
+L["%s is ready to use!"] = "%s 可以使用了！"
+L["Tandem: %s is ready to use!"] = "Tandem：%s 可以使用了！"
 L["  /tandem killers - list the enemy players seen targeting you at your death"] =
     "  /tandem killers - 列出你死亡時以你為目標的敵方玩家"
 L["  /tandem killers forget <name> | clear - drop one name from that list, or all of them"] =

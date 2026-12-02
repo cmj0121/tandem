@@ -10,8 +10,8 @@ Tandem 是一個 World of Warcraft addon，會在物品勝過你身上的裝備�
 它的已學配方與背包數量。Tandem 也會標出最佳的
 任務獎勵選擇，並標示快捷列上等級過時的法術。在你要求時，它會以快捷列為中心重新排列畫面，加上經驗條、背包圖示列、製造
 按鈕、靜音按鈕、飲食按鈕、地圖資訊，薩滿還有武器附魔觸發率。它會在世界地圖上標出你的等級能拿的 WoW Forever 圖書館書籍，
-經過時在聊天視窗提醒你。它絕不會替玩家執行任何動作：它只提供建議，除了你自己的屬性權重、職業訓練師教授的
-內容、介面配置的狀態與模式、你選的職業巨集、製造按鈕能製造的物品與你的選擇、已學配方與其材料、武器附魔的觸發計數，以及書籍提示是否開啟之外，不儲存任何資料。
+經過時在聊天視窗提醒你；背包中長冷卻的物品可以再次使用時，它也會告訴你。它絕不會替玩家執行任何動作：它只提供建議，除了你自己的屬性權重、職業訓練師教授的
+內容、介面配置的狀態與模式、你選的職業巨集、製造按鈕能製造的物品與你的選擇、已學配方與其材料、武器附魔的觸發計數、背包物品長冷卻的結束時間，以及書籍提示是否開啟之外，不儲存任何資料。
 
 ## 安裝
 
@@ -106,7 +106,7 @@ Probe: LootFrame.ScrollBox missing
 找到其中一個就夠了。功能有 `Item tooltip`、`Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、
 `Talent spec`、`Trainer record`、`Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、
 `Fishing macro`、`Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、`Map info`、
-`Weapon procs`、`Eat button`、`Book pins` 與 `Book alert`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按鈕仍可使用，
+`Weapon procs`、`Eat button`、`Book pins`、`Book alert` 與 `Item ready alert`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按鈕仍可使用，
 只是它們的清單只能在戰鬥外開啟與選擇。
 `Upgrade borders` 需要 `Upgrade alert` 的 API 以及預設背包按鈕 `ContainerFrame1Item1` 或
 `ContainerFrameCombinedBags`。物品屬性是從提示框讀取的，因此沒有 `Stat search` 時不會判斷任何物品。
@@ -380,6 +380,19 @@ Gank-Far  盜賊 60  x2  2026-11-18 21:04  暮色森林
 或再按一次右鍵關閉。名單是一張表格，欄位標題為 `名稱`、`職業`、`等級`、`次數`、`最後擊殺` 與 `地區`，每個值都對齊在
 自己的欄位裡；名字依職業著色，用戶端沒給的值留白；超過 12 筆時用滑鼠滾輪捲動。列尾的叉號刪除該名字；`清空` 要在 3 秒內再點一次才會清空名單，期間標籤顯示 `再點一次以清空`。每次新的死亡、`forget` 與 `clear`
 後視窗都會更新；名單是空的時顯示 `尚無任何紀錄。`，無法讀取時顯示 `無法使用擊殺者名單。`。
+
+## 物品冷卻提醒
+
+背包中冷卻超過一小時的物品可以再次使用時，例如篩鹽器三天的冷卻結束時，Tandem 會在畫面上方、[擊殺者](#擊殺者)警告的
+下方顯示大綠字 8 秒，在聊天視窗印一行，並播放團隊警告音效：
+
+```text
+篩鹽器 可以使用了！
+```
+
+同一秒內冷卻結束的物品會合成一行，名字以逗號分隔。每個角色各自保存冷卻結束的時間，所以離線期間結束的冷卻會在下次
+登入後幾秒提醒。Tandem 在戰鬥外讀取冷卻，但已讀到的冷卻在戰鬥中也會準時提醒。只看背包 0 到 4：身上裝備的物品與銀行
+裡的物品不會追蹤，已離開背包的物品會直接捨棄而不提醒。爐石一小時的冷卻不夠長，不算在內。
 
 ## 目標距離
 
@@ -681,14 +694,15 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
 Tandem 只儲存一個帳號共用的表 `TandemDB`，存檔位置為
 `<World of Warcraft>/_forever_/WTF/Account/<account>/SavedVariables/Tandem.lua`。
 
-| Key        | 內容                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `weights`  | 每個角色（`Name`）：選定的 `spec`（1-3，不存在表示自動），以及各天賦的屬性權重 `overrides`                   |
-| `trainers` | 每個職業（`MAGE`）：職業訓練師教授的每個法術 ID，需求等級 `level` 與法術等級 `rank`（沒有時不存在）          |
-| `layout`   | [介面配置](#介面配置) `on`、先前版面 `previous`、原本的目標的目標與小地圖座標 `coords`、`minimap` 位置與隱藏 |
-| `modes`    | 每個角色（`Name`）：[版面模式](#移動了什麼) `heal`；不存在表示輸出                                           |
-| `picks`    | 每個角色（`Name`）：選用的[職業巨集](#背包圖示列)項目，例如 `cure` 或 `stormstrike`                          |
-| `crafts`   | 每個角色（`Name`）：[製造按鈕](#背包圖示列)的法術對物品 `pairs`、配方 `recipes`、製造時間 `made` 與 `pick`   |
+| Key             | 內容                                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| `weights`       | 每個角色（`Name`）：選定的 `spec`（1-3，不存在表示自動），以及各天賦的屬性權重 `overrides`                 |
+| `trainers`      | 每個職業（`MAGE`）：職業訓練師教授的每個法術 ID，需求等級 `level` 與法術等級 `rank`（沒有時不存在）        |
+| `layout`        | [介面配置](#介面配置) `on`、先前版面 `previous`、原目標的目標、小地圖座標 `coords`、`minimap` 位置與隱藏   |
+| `modes`         | 每個角色（`Name`）：[版面模式](#移動了什麼) `heal`；不存在表示輸出                                         |
+| `picks`         | 每個角色（`Name`）：選用的[職業巨集](#背包圖示列)項目，例如 `cure` 或 `stormstrike`                        |
+| `crafts`        | 每個角色（`Name`）：[製造按鈕](#背包圖示列)的法術對物品 `pairs`、配方 `recipes`、製造時間 `made` 與 `pick` |
+| `itemCooldowns` | 每個角色（`Name`）：每個物品 ID 的[長冷卻](#物品冷卻提醒)結束時間（Unix 時間）                             |
 
 - 每次在戰鬥外開啟或更新職業訓練師視窗時，都會以你角色的職業記錄它的法術：列出的每個法術（不論是否已學會）、需求
   等級，以及法術等級文字中的數字（`等級 3` 記為 `3`）。分類標題、專業技能訓練師，以及用戶端沒有提供法術 ID 的法術會
@@ -704,15 +718,17 @@ Tandem 只儲存一個帳號共用的表 `TandemDB`，存檔位置為
 - `crafts.recipes` 存放你已學會的每個配方，來自每個你開啟過視窗的專業，含名稱、專業、製造的物品與材料 `reagents`（每筆為
   `item`、`count` 與其他品質的 `alts`）；製造按鈕只列出營地配方，[物品提示框](#物品提示框)則列出全部配方。無效的材料會在
   載入時捨棄，配方本身不會。
+- 不是表的 `itemCooldowns` 項目會在載入時捨棄，其中不是整數的物品 ID 或時間也會捨棄。物品提醒過或離開背包後，
+  它的時間就會清除。
 - `layout.books` 是[圖書館書籍](#書籍開關)的開關：`/tandem books off` 之後為 `false`，`/tandem books on` 之後為
   `true`，兩者都沒用過時不存在（即開啟）。不是 `true` 或 `false` 的值會在載入時捨棄。
 - 每個角色只以名字為鍵，不含伺服器：Forever 的伺服器 API 不回傳任何值，顯示的伺服器也只是化名。因此不同伺服器上同名的
-  角色會共用同一筆 `weights`、`modes`、`picks`、`crafts`、[武器附魔觸發](#武器附魔觸發)與[擊殺者](#擊殺者)。
+  角色會共用同一筆 `weights`、`modes`、`picks`、`crafts`、`itemCooldowns`、[武器附魔觸發](#武器附魔觸發)與[擊殺者](#擊殺者)。
 
-`TandemDB.schemaVersion` 為 `8`。較舊 schema 的存檔資料會在載入時遷移：保留 `weights`、`trainers`、`layout`、`modes`、`picks`、`crafts`、`procs` 與 `killers`，
-其他所有鍵（例如舊版的物品快取、掉落紀錄與屬性）都會捨棄。聊天視窗接著顯示
-`Tandem：存檔資料已從結構版本 <n> 升級到 8` 與 `Tandem：已捨棄 <n> 筆無效或不再使用的存檔資料`；schema 6 與 7 的資料在
-沒有捨棄任何項目時會靜默升級。較新 schema 的存檔資料會原樣保留，在 addon 更新之前不會儲存任何資料。
+`TandemDB.schemaVersion` 為 `9`。較舊 schema 的存檔資料會在載入時遷移：保留 `weights`、`trainers`、`layout`、`modes`、`picks`、
+`crafts`、`procs`、`killers` 與 `itemCooldowns`，其他所有鍵（例如舊版的物品快取、掉落紀錄與屬性）都會捨棄。聊天視窗接著顯示
+`Tandem：存檔資料已從結構版本 <n> 升級到 9` 與 `Tandem：已捨棄 <n> 筆無效或不再使用的存檔資料`；schema 6、7 與 8 的資料在
+沒有捨棄任何項目時會靜默升級。Schema 9 只新增 `itemCooldowns`。較新 schema 的存檔資料會原樣保留，在 addon 更新之前不會儲存任何資料。
 
 Schema 8 會在第一次載入時，把每個角色的項目從 `Name-Realm` 改名為 `Name`，只做一次。若有多筆舊項目同名（不同伺服器上
 的同名角色），保留 `Name-Realm` 依字母順序排在最前的一筆，其餘各算一筆捨棄。這一步無法還原：較舊的 Tandem 會把它視為

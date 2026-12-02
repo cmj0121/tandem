@@ -113,6 +113,12 @@ Check.FEATURES = {
         { "C_Map.GetBestMapForUnit" }, { "C_Map.GetPlayerMapPosition" }, { "C_Map.GetMapInfo" },
         { "C_Timer.NewTicker" },
     } },
+    -- The long bag item cooldown alert.
+    { name = "Item ready alert", needs = {
+        { "C_Container.GetContainerNumSlots", "GetContainerNumSlots" },
+        { "C_Container.GetContainerItemID", "GetContainerItemID" },
+        { "C_Container.GetItemCooldown", "GetItemCooldown" }, { "GetTime" }, { "C_Timer.After" },
+    } },
 }
 
 -- Client paths /tandem check reports for in-game diagnosis; they gate nothing.

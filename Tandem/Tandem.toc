@@ -50,6 +50,7 @@ AuctionProbe.lua
 Maelstrom.lua
 RangeText.lua
 Killers.lua
+ItemReady.lua
 KillersView.lua
 Procs.lua
 FiveSecond.lua

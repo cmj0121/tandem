@@ -12,9 +12,10 @@ lists the learned recipes that use it, per profession, with your bag counts. Tan
 and flags out-of-date spell ranks on your action bars. On request it arranges your screen around the action bars, with
 an XP bar, a bag row, a craft button, a mute button, an eat and drink button, a map info line and, for a Shaman, a
 weapon enchant proc rate. It pins WoW Forever's Library Books your level reaches on the world map and tells you in chat
-when you pass one. It never acts for the player: it only advises, and it saves nothing but your own stat weights, what
-your class trainer teaches, its layout state and mode, your class macro pick, what your craft button can make and its
-pick, your learned recipes and their reagents, your weapon enchant proc counts and whether book hints are on.
+when you pass one, and it tells you when a bag item with a long cooldown can be used again. It never acts for the
+player: it only advises, and it saves nothing but your own stat weights, what your class trainer teaches, its layout
+state and mode, your class macro pick, what your craft button can make and its pick, your learned recipes and their
+reagents, your weapon enchant proc counts, when your bag items' long cooldowns end and whether book hints are on.
 
 ## Install
 
@@ -110,8 +111,8 @@ either of two APIs will do, both are listed and one found is enough. The feature
 `Quest reward pick`, `Upgrade alert`, `Item stats`, `Stat search`, `Talent spec`, `Trainer record`,
 `Action bar borders`, `Upgrade borders`, `Layout`, `XP bar`, `Bag button`, `Fishing rod`, `Fishing macro`,
 `Class macro button`, `Class macros`, `Craft button`, `Cure macro`, `Mute button`, `Role button`, `Map info`,
-`Weapon procs`, `Eat button`, `Book pins` and `Book alert`. A feature whose API is missing stays off instead of
-raising an error. Without `Class macros` the [class macro button](#bag-row) and the craft button still work, but their
+`Weapon procs`, `Eat button`, `Book pins`, `Book alert` and `Item ready alert`. A feature whose API is missing stays off
+instead of raising an error. Without `Class macros` the [class macro button](#bag-row) and the craft button still work, but their
 lists open and pick only out of combat.
 `Upgrade borders` needs the `Upgrade alert` APIs and the default bag buttons, `ContainerFrame1Item1` or
 `ContainerFrameCombinedBags`. Item stats are read from the tooltip, so without `Stat search` no item is judged.
@@ -420,6 +421,22 @@ and a value the client did not give left blank; scroll with the mouse wheel when
 the end of a row forgets that name, and `Clear` empties the list after a second click within 3 seconds, its
 label reading `Click again to clear` meanwhile. The window follows every new death, `forget` and `clear`, shows
 `No one recorded yet.` when the list is empty and `Killer list unavailable.` when it cannot be read.
+
+## Item ready
+
+When a bag item whose cooldown is longer than an hour can be used again, such as the Salt Shaker after its three
+days, Tandem shows large green text at the top of the screen, below the [killers](#killers) warning, for 8 seconds,
+prints a chat line and plays the raid warning sound:
+
+```text
+Salt Shaker is ready to use!
+```
+
+Items ready within the same second share one line, their names joined by commas. Each character keeps its own ready
+times, so a cooldown that ended while you were logged off is announced a few seconds after your next login. Tandem
+reads cooldowns out of combat, but one it has already read is announced on time in combat too. Only bags 0 to 4 count:
+an equipped item or one in the bank is not watched, and an item that has left your bags is dropped without an alert.
+The Hearthstone's one-hour cooldown is not long enough to count.
 
 ## Target distance
 
@@ -786,14 +803,15 @@ variables, and then shown by the client as before.
 Tandem saves one account-wide table, `TandemDB`, as
 `<World of Warcraft>/_forever_/WTF/Account/<account>/SavedVariables/Tandem.lua`.
 
-| Key        | Content                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `weights`  | Per character (`Name`): chosen `spec` (1-3, absent = auto) and stat weight `overrides` per spec                |
-| `trainers` | Per class (`MAGE`): per spell ID a class trainer teaches, its required `level` and its `rank` (absent if none) |
-| `layout`   | [Layout](#layout) `on`, `previous` layout, old target of target and `coords`, the `minimap` `angle`, `hidden`  |
-| `modes`    | Per character (`Name`): the [layout mode](#what-moves), `heal`; absent = damage                                |
-| `picks`    | Per character (`Name`): the [class macro](#bag-row) entry picked, such as `cure` or `stormstrike`              |
-| `crafts`   | Per character (`Name`): the [craft button](#bag-row)'s spell-to-item `pairs`, `recipes`, `made` times, `pick`  |
+| Key             | Content                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| `weights`       | Per character (`Name`): chosen `spec` (1-3, absent = auto) and stat weight `overrides` per spec            |
+| `trainers`      | Per class (`MAGE`): per spell ID a trainer teaches, its required `level` and its `rank` (absent if none)   |
+| `layout`        | [Layout](#layout) `on`, `previous` layout, old target of target, `coords`, `minimap` `angle` and `hidden`  |
+| `modes`         | Per character (`Name`): the [layout mode](#what-moves), `heal`; absent = damage                            |
+| `picks`         | Per character (`Name`): the [class macro](#bag-row) entry picked, such as `cure` or `stormstrike`          |
+| `crafts`        | Per character (`Name`): [craft button](#bag-row) spell-to-item `pairs`, `recipes`, `made` times and `pick` |
+| `itemCooldowns` | Per character (`Name`): per item ID, the time its [long cooldown](#item-ready) ends, as a Unix time        |
 
 - A class trainer's spells are recorded each time its window opens or updates outside combat, under your character's
   class: every spell it lists, learned or not, with the level it needs and the number in its rank text (`Rank 3` is
@@ -813,16 +831,19 @@ Tandem saves one account-wide table, `TandemDB`, as
   name, profession, the item it makes and its `reagents` (each an `item`, a `count` and other quality `alts`); the
   craft button lists only the camp ones, the [item tooltip](#item-tooltip) all of them. An invalid reagent is
   dropped on load, never the recipe.
+- An `itemCooldowns` entry that is not a table is dropped on load, as is each item ID or time inside it that is not a
+  whole number. An item's time is cleared once it is announced or the item has left your bags.
 - `layout.books` is the [library books](#the-books-switch) switch: `false` after `/tandem books off`, `true` after
   `/tandem books on`, absent (on) until you use either. A value that is not `true` or `false` is dropped on load.
 - Each character is keyed by its name alone, without the realm: Forever's realm APIs return nothing and the realm it
   shows is only a pseudonym. Two characters with the same name on different realms therefore share one entry of
-  `weights`, `modes`, `picks`, `crafts`, [weapon procs](#weapon-enchant-procs) and [killers](#killers).
+  `weights`, `modes`, `picks`, `crafts`, `itemCooldowns`, [weapon procs](#weapon-enchant-procs) and [killers](#killers).
 
-`TandemDB.schemaVersion` is `8`. Saved data from an older schema is migrated on load: `weights`, `trainers`,
-`layout`, `modes`, `picks`, `crafts`, `procs` and `killers` are kept and every other key, such as the item cache, loot log and
-stats of earlier versions, is dropped. Chat then shows `Tandem: saved data upgraded from schema <n> to 8` and
-`Tandem: dropped <n> invalid or unused saved entries`; schema 6 and 7 data is upgraded silently when nothing is dropped.
+`TandemDB.schemaVersion` is `9`. Saved data from an older schema is migrated on load: `weights`, `trainers`,
+`layout`, `modes`, `picks`, `crafts`, `procs`, `killers` and `itemCooldowns` are kept and every other key, such as the
+item cache, loot log and stats of earlier versions, is dropped. Chat then shows
+`Tandem: saved data upgraded from schema <n> to 9` and `Tandem: dropped <n> invalid or unused saved entries`; schema
+6, 7 and 8 data is upgraded silently when nothing is dropped. Schema 9 only adds `itemCooldowns`.
 Saved data from a newer schema is kept as it is, and nothing is saved until the addon is updated.
 
 Schema 8 renames every per-character entry from `Name-Realm` to `Name`, once, on the first load. When several old

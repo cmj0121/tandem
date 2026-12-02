@@ -37,6 +37,8 @@ end
 -- RECALL_CONFIRM seconds later; a real reset (RECALL_EARLY seconds or more before the end) is applied then.
 local RECALL_EARLY, RECALL_CONFIRM = 1, 0.5
 local recallQueued, recallTimerAt, recallReadyAt, recallDoubtAt
+-- SPELL_UPDATE_COOLDOWN checks the recall only when the flyout registered it; the item ready alert registers it too.
+local recallCooldowns = false
 
 local function timerAfter(delay, fn)
     return type(C_Timer) == "table" and type(C_Timer.After) == "function" and pcall(C_Timer.After, delay, fn)
@@ -172,6 +174,9 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.Rod.Update()
         ns.Eat.Rescan()
         ns.Crafts.OnBagUpdate()
+        ns.ItemReady.Schedule()
+    elseif event == "BAG_UPDATE_COOLDOWN" then
+        ns.ItemReady.Schedule()
     elseif event == "PLAYER_LOGIN" then
         ns.ActionBorders.Schedule()
         ns.ItemBorders.OnLogin()
@@ -189,6 +194,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.Maelstrom.OnLogin(self)
         ns.RangeText.OnLogin(self)
         ns.Killers.OnLogin(self)
+        ns.ItemReady.OnLogin(self)
         ns.Procs.OnLogin(self)
         ns.FiveSecond.OnLogin()
         ns.BagButton.OnLogin()
@@ -196,7 +202,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if ns.Flyout.OnLogin() then
             ns.Store.RegisterEvent(self, "UNIT_AURA")
             ns.Store.RegisterEvent(self, "GROUP_ROSTER_UPDATE")
-            ns.Store.RegisterEvent(self, "SPELL_UPDATE_COOLDOWN")
+            recallCooldowns = ns.Store.RegisterEvent(self, "SPELL_UPDATE_COOLDOWN")
             scheduleRecall()
         end
         -- Before the rod button too, whose update places it left of the class macro button.
@@ -268,6 +274,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.Role.OnCombatEnd()
         ns.Eat.OnCombatEnd()
         ns.BookAlert.OnCombatEnd()
+        ns.ItemReady.OnCombatEnd()
     elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE"
         or event == "CHARACTER_POINTS_CHANGED" then
         -- Talents changed: the C_Traits tab is walked again and the upgrade verdicts judged again (D4). Which event
@@ -283,7 +290,10 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.CraftFlyout.OnCombatStart()
         ns.BookAlert.OnCombatStart()
     elseif event == "SPELL_UPDATE_COOLDOWN" then
-        scheduleRecall()
+        if recallCooldowns then
+            scheduleRecall()
+        end
+        ns.ItemReady.Schedule()
     elseif event == "EDIT_MODE_LAYOUTS_UPDATED" then
         ns.Layout.Sync()
     elseif event == "PLAYER_XP_UPDATE" or event == "UPDATE_EXHAUSTION" then
