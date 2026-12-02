@@ -189,9 +189,9 @@ local function dump(v)
     return "{" .. table.concat(out, ",") .. "}"
 end
 
--- Returns true for a fresh schema-8 db: no keys but schemaVersion and empty weights, trainers and layout.
+-- Returns true for a fresh schema-9 db: no keys but schemaVersion and empty weights, trainers and layout.
 local function isCurrent(db)
-    if type(db) ~= "table" or db.schemaVersion ~= 8 or type(db.weights) ~= "table" or next(db.weights) ~= nil
+    if type(db) ~= "table" or db.schemaVersion ~= 9 or type(db.weights) ~= "table" or next(db.weights) ~= nil
         or type(db.trainers) ~= "table" or next(db.trainers) ~= nil or type(db.layout) ~= "table"
         or next(db.layout) ~= nil then
         return false
@@ -205,15 +205,15 @@ end
 
 do
     local addon, printed, env = loadWithDB(nil)
-    check("nil db becomes a fresh v8 table", isCurrent(env.TandemDB), true)
+    check("nil db becomes a fresh v9 table", isCurrent(env.TandemDB), true)
     check("nil db prints only the load line", #printed, 1)
     check("Store.db is TandemDB", addon.Store.db, env.TandemDB)
-    check("Store.SCHEMA is 8", addon.Store.SCHEMA, 8)
+    check("Store.SCHEMA is 9", addon.Store.SCHEMA, 9)
 end
 
 do
     local _, printed, env = loadWithDB("garbage")
-    check("garbage db becomes a fresh v7 table", isCurrent(env.TandemDB), true)
+    check("garbage db becomes a fresh v9 table", isCurrent(env.TandemDB), true)
     check("garbage db prints a reset line", printed[2], "Tandem: saved data was unreadable and has been reset")
 end
 
@@ -244,14 +244,14 @@ do
         trainers = trainers,
     })
     local db = env.TandemDB
-    check("v5 db migrates to v8", db.schemaVersion, 8)
+    check("v5 db migrates to v9", db.schemaVersion, 9)
     check("v5 db keeps its weights under the bare name", dump(db.weights), dump(rekeyed))
     check("v5 db keeps its trainers", dump(db.trainers), dump(trainers))
-    check("v5 db keeps nothing else", dump(db), dump({ schemaVersion = 8, weights = rekeyed, trainers = trainers,
+    check("v5 db keeps nothing else", dump(db), dump({ schemaVersion = 9, weights = rekeyed, trainers = trainers,
         layout = {} }))
     check("v5 db trainers are read back", addon.Store.TrainerSpells("MAGE")[116].level, 4)
     check("v5 db is writable", addon.Store.readOnly, false)
-    check("v5 db prints the upgrade line", printed[2], "Tandem: saved data upgraded from schema 5 to 8")
+    check("v5 db prints the upgrade line", printed[2], "Tandem: saved data upgraded from schema 5 to 9")
     -- items, stats, statsVersion, scan, npcs, quests, loot, kills, corpses, ui
     check("v5 db counts each dropped key", printed[3], "Tandem: dropped 10 invalid or unused saved entries")
     check("v5 db prints nothing else", #printed, 3)
@@ -259,13 +259,13 @@ end
 
 do
     local _, printed = loadWithDB({ schemaVersion = 5, items = {}, weights = {} }, "zhTW")
-    check("zhTW upgrade line", printed[2], "Tandem：存檔資料已從結構版本 5 升級到 8")
+    check("zhTW upgrade line", printed[2], "Tandem：存檔資料已從結構版本 5 升級到 9")
     check("zhTW dropped line", printed[3], "Tandem：已捨棄 1 筆無效或不再使用的存檔資料")
 end
 
 do
     local _, printed, env = loadWithDB({ unknownTop = true, weights = { ["Tom-Realm"] = { spec = 1 } } })
-    check("old db without a version is migrated to v8", env.TandemDB.schemaVersion, 8)
+    check("old db without a version is migrated to v9", env.TandemDB.schemaVersion, 9)
     check("old db without a version keeps its weights under the bare name", env.TandemDB.weights.Tom.spec, 1)
     check("old db drops unknown top-level keys", env.TandemDB.unknownTop, nil)
     check("old db without a version prints no upgrade line", printed[2],
@@ -274,16 +274,16 @@ end
 
 for _, bad in ipairs({ 1.5, 0 / 0, -1, -math.huge }) do
     local _, printed, env = loadWithDB({ schemaVersion = bad })
-    check("damaged version " .. tostring(bad) .. " is migrated", env.TandemDB.schemaVersion, 8)
+    check("damaged version " .. tostring(bad) .. " is migrated", env.TandemDB.schemaVersion, 9)
     check("damaged version " .. tostring(bad) .. " prints no upgrade line", #printed, 1)
 end
 
 do
-    local _, printed, env = loadWithDB({ schemaVersion = 8, weights = { ["Tom"] = { spec = 3 } },
+    local _, printed, env = loadWithDB({ schemaVersion = 9, weights = { ["Tom"] = { spec = 3 } },
                                          trainers = { WARRIOR = { [100] = { level = 4 } } } })
-    check("v8 db keeps weights", env.TandemDB.weights["Tom"].spec, 3)
-    check("v8 db keeps trainers", env.TandemDB.trainers.WARRIOR[100].level, 4)
-    check("valid v8 db prints only the load line", #printed, 1)
+    check("v9 db keeps weights", env.TandemDB.weights["Tom"].spec, 3)
+    check("v9 db keeps trainers", env.TandemDB.trainers.WARRIOR[100].level, 4)
+    check("valid v9 db prints only the load line", #printed, 1)
 end
 
 -- Schema 8: each per-character table is rekeyed from "<name>-<realm>" to the bare name; enemy names stay.
@@ -303,14 +303,14 @@ for _, version in ipairs({ 7, 5, false, 0 / 0, "8" }) do
     local what = version and "a version " .. tostring(version) or "an unversioned"
     local _, printed, env = loadWithDB(raw)
     local db = env.TandemDB
-    check("schema 8: " .. what .. " db loads as schema 8", db.schemaVersion, 8)
+    check("schema 8: " .. what .. " db loads as the current schema", db.schemaVersion, 9)
     check("schema 8: " .. what .. " db rekeys every per-character table to the bare name",
         dump({ db.weights, db.modes, db.picks, db.procs, db.killers }),
         dump({ { ["五行缺"] = { spec = 2, overrides = {} } }, { ["五行缺"] = "heal" }, { ["五行缺"] = "stormstrike" },
             { ["五行缺"] = { windfury = { hits = 10, procs = 3, misses = 0, dodges = 0, parries = 0, blocks = 0 } } },
             { ["五行缺"] = { ["Gank-Far"] = { name = "Gank", realm = "Far", count = 2, last = 100 } } } }))
     check("schema 8: " .. what .. " db rekey drops nothing", printed[3] or printed[2] or "", version == 5
-        and "Tandem: saved data upgraded from schema 5 to 8" or "")
+        and "Tandem: saved data upgraded from schema 5 to 9" or "")
 end
 
 do
@@ -340,7 +340,7 @@ end
 -- Store: weights (stage 7, decisions 6-8).
 do
     local _, printed, env = loadWithDB({
-        schemaVersion = 8,
+        schemaVersion = 9,
         weights = {
             ["Thrall"] = { spec = 2, overrides = { [2] = { str = 2.5, sta = 0 }, [1] = { int = 1 } } },
             ["Jaina"] = { spec = 4, overrides = { [1] = { int = 1, fire = 2, sp = "x" }, [5] = { str = 1 },
@@ -374,7 +374,7 @@ do
 end
 
 do
-    local addon, printed, env = loadWithDB({ schemaVersion = 8, weights = "bad" })
+    local addon, printed, env = loadWithDB({ schemaVersion = 9, weights = "bad" })
     check("weights: a non-table weights becomes empty", type(env.TandemDB.weights), "table")
     check("weights: a bad weights counts as dropped", printed[2], "Tandem: dropped 1 invalid or unused saved entries")
     check("STAT_KEYS lists 21 keys", #addon.Store.STAT_KEYS, 21)
@@ -383,7 +383,7 @@ end
 -- Store: class trainer spells (stage 8, decision 4).
 do
     local addon, printed, env = loadWithDB({
-        schemaVersion = 8,
+        schemaVersion = 9,
         trainers = {
             MAGE = { [116] = { level = 4, rank = 1 }, [205] = { level = 8, rank = 2, extra = true },
                      [1459] = { level = 1 }, [0] = { level = 1 }, [10] = { level = 0 }, [11] = { level = 2.5 },
@@ -437,18 +437,18 @@ do
     end
     check("SetTrainerSpell rejections write nothing", mage[1], nil)
 
-    local newer = loadWithDB({ schemaVersion = 9, trainers = { MAGE = { [116] = { level = 4 } } } }).Store
+    local newer = loadWithDB({ schemaVersion = 10, trainers = { MAGE = { [116] = { level = 4 } } } }).Store
     check("newer db blocks SetTrainerSpell", newer.SetTrainerSpell("MAGE", 1, 1, 1), false)
     check("newer db reads no trainer spells", newer.TrainerSpells("MAGE"), nil)
 end
 
 do
-    local newer = { schemaVersion = 9, items = "new format", weights = "new format" }
+    local newer = { schemaVersion = 10, items = "new format", weights = "new format" }
     local addon, printed, env = loadWithDB(newer)
     check("newer db is left untouched", env.TandemDB, newer)
     check("newer db keeps its fields", env.TandemDB.items .. " " .. env.TandemDB.weights, "new format new format")
     check("newer db prints a warning", printed[2],
-        "Tandem: saved data uses newer schema 9; recording is off until the addon is updated")
+        "Tandem: saved data uses newer schema 10; recording is off until the addon is updated")
     check("newer db prints nothing else", #printed, 2)
     check("newer db is read-only", addon.Store.readOnly, true)
 end
@@ -473,7 +473,7 @@ do
         return v
     end
     local addon, printed, env = loadWithDB({
-        schemaVersion = 8,
+        schemaVersion = 9,
         killers = {
             ["Thrall"] = {
                 ["Gank-Realm"] = killer("Gank", "Realm", { class = "ROGUE", level = 60, count = 3, last = 500,
@@ -557,11 +557,73 @@ do
     local _, again = loadWithDB(env.TandemDB)
     check("killers: a saved db reloads without drops", #again, 1)
 
-    local newer = loadWithDB({ schemaVersion = 9, killers = { ["Thrall"] = {} } }).Store
+    local newer = loadWithDB({ schemaVersion = 10, killers = { ["Thrall"] = {} } }).Store
     check("newer db lists no killers", #newer.Killers("Thrall"), 0)
     check("newer db blocks AddKiller", newer.AddKiller("Thrall", { name = "A", realm = "R", when = 1 }), false)
     check("newer db blocks ForgetKiller", newer.ForgetKiller("Thrall", "A-R"), false)
     check("newer db blocks ClearKillers", newer.ClearKillers("Thrall"), false)
+end
+
+-- Store: each character's item cooldown readyAt (schema 9, D3).
+do
+    local raw = realmKeyed(8)
+    raw.procs["五行缺-CAMWOW TW4 Realm 2 PvP"].windfury = { hits = 10, procs = 3, misses = 1, dodges = 0, parries = 0,
+        blocks = 0 }
+    raw.crafts = { ["五行缺-CAMWOW TW4 Realm 2 PvP"] = { pairs = { [3] = 4 }, recipes = {}, made = {} } }
+    raw.trainers = { MAGE = { [116] = { level = 4 } } }
+    raw.layout = { on = true }
+    local before = dump(raw)
+    local addon, printed, env = loadWithDB(raw)
+    local db = env.TandemDB
+    check("schema 9: a schema-8 db loads as 9", addon.Store.db.schemaVersion .. " " .. #printed, "9 1")
+    db.schemaVersion = 8
+    check("schema 9: a schema-8 db keeps all its data", dump(db), before)
+end
+
+do
+    local addon, printed, env = loadWithDB({
+        schemaVersion = 9,
+        itemCooldowns = {
+            Thrall = { [15846] = 1000, [0] = 5, [1.5] = 5, ["7"] = 5, [8] = -1, [9] = 2.5, [10] = "x" },
+            [""] = { [1] = 1 },
+            Jaina = "bad",
+        },
+    })
+    local Store = addon.Store
+    check("itemCooldowns: a valid entry is kept", dump(env.TandemDB.itemCooldowns),
+        dump({ Thrall = { [15846] = 1000 } }))
+    -- Thrall 0, 1.5, "7", 8, 9, 10; "", Jaina
+    check("itemCooldowns: invalid entries are dropped and counted", printed[2],
+        "Tandem: dropped 8 invalid or unused saved entries")
+
+    check("ItemCooldowns reads a character", dump(Store.ItemCooldowns("Thrall")), dump({ [15846] = 1000 }))
+    check("ItemCooldowns returns a copy", Store.ItemCooldowns("Thrall") ~= env.TandemDB.itemCooldowns.Thrall, true)
+    check("ItemCooldowns is empty for an unknown character", next(Store.ItemCooldowns("Nobody")), nil)
+    check("ItemCooldowns is empty for a nil key", next(Store.ItemCooldowns(nil)), nil)
+
+    check("SetItemCooldown saves a readyAt", Store.SetItemCooldown("Uther", 15846, 2000), true)
+    check("SetItemCooldown is read back", Store.ItemCooldowns("Uther")[15846], 2000)
+    check("SetItemCooldown skips an unchanged readyAt", Store.SetItemCooldown("Uther", 15846, 2000), false)
+    check("SetItemCooldown nil removes it", Store.SetItemCooldown("Uther", 15846, nil), true)
+    check("SetItemCooldown removed it", Store.ItemCooldowns("Uther")[15846], nil)
+    check("SetItemCooldown removing a missing one is no change", Store.SetItemCooldown("Uther", 15846, nil), false)
+    for what, args in pairs({
+        ["a nil key"] = { nil, 1, 1 }, ["an empty key"] = { "", 1, 1 }, ["item 0"] = { "Uther", 0, 1 },
+        ["a fractional item"] = { "Uther", 1.5, 1 }, ["a string item"] = { "Uther", "1", 1 },
+        ["a negative readyAt"] = { "Uther", 1, -1 }, ["a fractional readyAt"] = { "Uther", 1, 1.5 },
+        ["a string readyAt"] = { "Uther", 1, "1" }, ["a NaN readyAt"] = { "Uther", 1, 0 / 0 },
+    }) do
+        check("SetItemCooldown rejects " .. what, Store.SetItemCooldown(args[1], args[2], args[3]), false)
+    end
+    check("SetItemCooldown rejections write nothing", next(Store.ItemCooldowns("Uther")), nil)
+
+    Store.SetItemCooldown("Uther", 6948, 3000)
+    local _, again = loadWithDB(env.TandemDB)
+    check("itemCooldowns: a saved db reloads without drops", #again, 1)
+
+    local newer = loadWithDB({ schemaVersion = 10, itemCooldowns = { Thrall = { [1] = 1 } } }).Store
+    check("newer db reads no item cooldowns", next(newer.ItemCooldowns("Thrall")), nil)
+    check("newer db blocks SetItemCooldown", newer.SetItemCooldown("Thrall", 1, 1), false)
 end
 
 -- Commands: /tandem parsing and output.
@@ -660,7 +722,7 @@ do
     end
 
     for _, msg in ipairs({ "killers", "killers forget Gank", "killers clear" }) do
-        local newer, newerPrinted = loadWithDB({ schemaVersion = 9 }, nil, { env = env })
+        local newer, newerPrinted = loadWithDB({ schemaVersion = 10 }, nil, { env = env })
         check(("killers: read-only saved data, %q"):format(msg), table.concat(run(newer, newerPrinted, msg), " / "),
             "Killer list unavailable.")
         local unknown, unknownPrinted = loadWithDB(nil, nil, { env = { UnitName = function() return nil end } })
@@ -1295,7 +1357,8 @@ local function checkAPIs()
         Enum = { TooltipDataType = { Item = 0 } },
         GetQuestItemLink = fn, GetNumQuestChoices = fn,
         QuestInfoRewardsFrame = { RewardButtons = {} },
-        C_Container = { GetContainerNumSlots = fn, GetContainerItemID = fn, GetContainerNumFreeSlots = fn },
+        C_Container = { GetContainerNumSlots = fn, GetContainerItemID = fn, GetContainerNumFreeSlots = fn,
+            GetItemCooldown = fn },
         GetInventoryItemLink = fn,
         C_Item = { GetItemStats = fn },
         C_TooltipInfo = { GetItemByID = fn, GetTrainerService = fn },
@@ -1316,7 +1379,7 @@ local function checkAPIs()
         SecureHandlerWrapScript = fn, SecureHandlerSetFrameRef = fn, SecureHandler_OnClick = fn,
         GetCVar = fn, SetCVar = fn, UnitHealth = fn, UnitHealthMax = fn, UnitPowerType = fn, UnitPowerMax = fn,
         WorldMapFrame = { GetCanvas = fn, GetMapID = fn, OnMapChanged = fn }, hooksecurefunc = fn,
-        C_Timer = { NewTicker = fn },
+        C_Timer = { NewTicker = fn, After = fn },
     }
 end
 
@@ -1346,7 +1409,7 @@ do
     local byName, out = runCheck(addon, printed)
     check("check: header", out[1], "Tandem API check:")
     check("check: one line per feature and probe", #out, 1 + #addon.Check.FEATURES + #addon.Check.PROBES)
-    check("check: twenty-five features", #addon.Check.FEATURES, 25)
+    check("check: twenty-six features", #addon.Check.FEATURES, 26)
     check("check: twenty probes", #addon.Check.PROBES, 20)
     check("check: tooltip missing without the API", byName["Item tooltip"],
         "Item tooltip: missing (TooltipDataProcessor.AddTooltipPostCall missing, Enum.TooltipDataType.Item missing)")
@@ -1357,7 +1420,7 @@ do
     for _, name in ipairs({ "Item tooltip", "Quest reward pick", "Upgrade alert", "Item stats", "Stat search",
         "Talent spec", "Trainer record", "Action bar borders", "Upgrade borders", "Layout", "XP bar", "Bag button",
         "Fishing rod", "Fishing macro", "Class macro button", "Class macros", "Craft button", "Mute button",
-        "Role button", "Map info", "Weapon procs", "Eat button", "Book pins", "Book alert" }) do
+        "Role button", "Map info", "Weapon procs", "Eat button", "Book pins", "Book alert", "Item ready alert" }) do
         check(("check: %s line present"):format(name), byName[name] ~= nil, true)
         check(("check: %s missing under bare stubs"):format(name),
             byName[name] and byName[name]:match("^[^:]*: (%a+)"), "missing")
@@ -1419,7 +1482,7 @@ do
         count = count + 1
         check(("check: Ready(%q) with every API"):format(name), addon.Check.Ready(name), true)
     end
-    check("check: kept code gates on twenty-three features", count, 23)
+    check("check: kept code gates on twenty-four features", count, 24)
     check("check: an unknown feature is never ready", addon.Check.Ready("Map pins"), false)
 end
 
@@ -4397,24 +4460,24 @@ do
     local trainers = { MAGE = { [116] = { level = 4, rank = 1 } } }
     local _, printed, env = loadWithDB({ schemaVersion = 6, weights = copyTable(weights),
         trainers = copyTable(trainers) })
-    check("schema 7: v6 db migrates", env.TandemDB.schemaVersion, 8)
+    check("schema 7: v6 db migrates", env.TandemDB.schemaVersion, 9)
     check("schema 7: v6 db keeps weights, trainers, gains layout", dump(env.TandemDB),
-        dump({ schemaVersion = 8, weights = { Thrall = weights["Thrall-Realm"] }, trainers = trainers, layout = {} }))
+        dump({ schemaVersion = 9, weights = { Thrall = weights["Thrall-Realm"] }, trainers = trainers, layout = {} }))
     check("schema 7: v6 migration prints only the load line", table.concat(printed, "|"), "Tandem loaded")
 end
 
 do
     local layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" }
-    local addon, printed, env = loadWithDB({ schemaVersion = 8, layout = copyTable(layout) })
+    local addon, printed, env = loadWithDB({ schemaVersion = 9, layout = copyTable(layout) })
     check("schema 7: a valid layout is kept", dump(env.TandemDB.layout), dump(layout))
     check("schema 7: a valid layout prints only the load line", #printed, 1)
     check("schema 7: Store.Layout reads it", addon.Store.Layout().previous.name, "view")
 
-    printed, env = select(2, loadWithDB({ schemaVersion = 8, layout = { on = "yes", previous = { name = "", type = 1 },
+    printed, env = select(2, loadWithDB({ schemaVersion = 9, layout = { on = "yes", previous = { name = "", type = 1 },
         tot = 1, extra = true } }))
     check("schema 7: bad layout fields are dropped", dump(env.TandemDB.layout), "{}")
     check("schema 7: bad layout fields are counted", printed[2], "Tandem: dropped 4 invalid or unused saved entries")
-    addon, printed, env = loadWithDB({ schemaVersion = 8, layout = "bad" })
+    addon, printed, env = loadWithDB({ schemaVersion = 9, layout = "bad" })
     check("schema 7: a non-table layout becomes empty", dump(env.TandemDB.layout), "{}")
     check("schema 7: a non-table layout is counted", printed[2], "Tandem: dropped 1 invalid or unused saved entries")
 
@@ -4430,7 +4493,7 @@ do
     check("SetLayout: previous is copied clean", dump(Store.Layout().previous), dump({ name = "a", type = 2 }))
     check("SetLayout: nil clears", Store.SetLayout("previous", nil) and Store.Layout().previous, nil)
 
-    local newer = loadWithDB({ schemaVersion = 9, layout = { on = true } }).Store
+    local newer = loadWithDB({ schemaVersion = 10, layout = { on = true } }).Store
     check("SetLayout: a newer db is not written", newer.SetLayout("on", false), false)
     check("SetLayout: a newer db reads as off", newer.Layout().on, nil)
 end
@@ -4740,15 +4803,15 @@ end
 
 -- Saved modes: only "heal" under a character key is kept; anything else is dropped and counted.
 do
-    local _, printed, env = loadWithDB({ schemaVersion = 8, weights = {}, trainers = {}, layout = { built = "dps" },
+    local _, printed, env = loadWithDB({ schemaVersion = 9, weights = {}, trainers = {}, layout = { built = "dps" },
         modes = { ["A"] = "heal", ["B"] = "tank", ["C"] = "dps", [""] = "heal", [3] = "heal" } })
     check("heal db: valid modes kept", dump(env.TandemDB.modes), dump({ ["A"] = "heal" }))
     check("heal db: an invalid built dropped", env.TandemDB.layout.built, nil)
     check("heal db: invalid entries counted", printed[2], "Tandem: dropped 5 invalid or unused saved entries")
-    printed, env = select(2, loadWithDB({ schemaVersion = 8, modes = "bad" }))
+    printed, env = select(2, loadWithDB({ schemaVersion = 9, modes = "bad" }))
     check("heal db: a non-table modes dropped", tostring(env.TandemDB.modes) .. " " .. printed[2],
         "nil Tandem: dropped 1 invalid or unused saved entries")
-    env = select(3, loadWithDB({ schemaVersion = 8, layout = { built = "heal" } }))
+    env = select(3, loadWithDB({ schemaVersion = 9, layout = { built = "heal" } }))
     check("heal db: built heal kept", env.TandemDB.layout.built, "heal")
 end
 
@@ -4797,7 +4860,7 @@ end
 -- A rebuild at login that fails after saving is tried once per mismatch, not on every layout event.
 do
     local ctx = loadLayout({ name = "Healer", layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 8, modes = { ["Healer"] = "heal" },
+        db = { schemaVersion = 9, modes = { ["Healer"] = "heal" },
         layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" } } })
     local tries = 0
     ctx.env.C_EditMode.SetActiveLayout = function()
@@ -4816,7 +4879,7 @@ end
 -- A layout an older build turned on from ToT "1" saved no value; off after heal still shows the target of target.
 do
     local ctx = loadLayout({ name = "Healer", layouts = { editLayout(), editLayout("Tandem") }, active = 4, tot = "1",
-        db = { schemaVersion = 8, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 9, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     ctx.addon.Layout.SetMode("heal")
     check("heal old build: ToT hidden, \"1\" saved", ctx.state.cvar .. " " .. ctx.addon.Store.Layout().tot, "0 1")
@@ -5287,7 +5350,7 @@ do
     check("layout coords: off clears the field", ctx.addon.Store.Layout().coords, nil)
 
     ctx = loadLayout({ coords = "0", layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 8, layout = { on = true, previous = { name = "view", type = 1 }, coords = "1" } } })
+        db = { schemaVersion = 9, layout = { on = true, previous = { name = "view", type = 1 }, coords = "1" } } })
     ctx.fire("PLAYER_LOGIN")
     ctx.state.coords = "2"
     ctx.run("layout on")
@@ -5296,7 +5359,7 @@ do
     check("layout coords: off after a reload restores the saved value", ctx.state.coords, "1")
 
     ctx = loadLayout({ coords = "1", layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 8, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 9, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     check("layout coords: on at login hides the client's coordinates", ctx.state.coords, "0")
     check("layout coords: on at login saves the old value", ctx.addon.Store.Layout().coords, "1")
@@ -5328,7 +5391,7 @@ do
     local enumNoVisible = copyTable(LAYOUT_ENUM)
     enumNoVisible.ActionBarVisibleSetting = nil
     local ctx = loadLayout({ env = { Enum = enumNoVisible }, layouts = { editLayout(), editLayout("Tandem") },
-        active = 4, db = { schemaVersion = 8, layout = { on = true, previous = { name = "view", type = 1 },
+        active = 4, db = { schemaVersion = 9, layout = { on = true, previous = { name = "view", type = 1 },
         tot = "0" } } })
     local changes = {}
     ctx.addon.Layout.OnChange(function(on) changes[#changes + 1] = tostring(on) end)
@@ -5350,7 +5413,7 @@ end
 -- Gate: without Edit Mode the layout stays dark.
 do
     local ctx = loadLayout({ env = { MainActionBar = false, C_EditMode = false },
-        db = { schemaVersion = 8, layout = { on = true } } })
+        db = { schemaVersion = 9, layout = { on = true } } })
     local changes = 0
     ctx.addon.Layout.OnChange(function() changes = changes + 1 end)
     ctx.fire("PLAYER_LOGIN")
@@ -5359,7 +5422,7 @@ do
     check("layout gate: on refused", ctx.run("layout on"),
         "Tandem: the layout needs Edit Mode, which this client lacks")
     check("layout gate: nothing changed", ctx.state.cvar .. " " .. #ctx.state.activated, "0 0")
-    local newer = loadLayout({ db = { schemaVersion = 9 } })
+    local newer = loadLayout({ db = { schemaVersion = 10 } })
     check("layout: a newer db refuses", newer.run("layout on"),
         "Tandem: the layout cannot be saved: saved data uses a newer schema")
     local broken = loadLayout()
@@ -5407,7 +5470,7 @@ do
         .. ctx.state.cvar .. " " .. ctx.state.frames.MultiBar5.alpha, "false 0 1")
 
     ctx = loadLayout({ layouts = { editLayout(), editLayout("Tandem") }, active = 3,
-        db = { schemaVersion = 8, layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" } } })
+        db = { schemaVersion = 9, layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" } } })
     ctx.state.cvar = "1"
     changes = {}
     ctx.addon.Layout.OnChange(function(on) changes[#changes + 1] = tostring(on) end)
@@ -5419,7 +5482,7 @@ do
         "0 0")
 
     ctx = loadLayout({ layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 8, layout = { on = true } } })
+        db = { schemaVersion = 9, layout = { on = true } } })
     changes = {}
     ctx.addon.Layout.OnChange(function(on) changes[#changes + 1] = tostring(on) end)
     ctx.state.unknown = true
@@ -5504,7 +5567,7 @@ end
 do
     local _, printed = loadWithDB({ schemaVersion = 6, weights = "bad" })
     check("schema 7: a v6 db with drops still reports the upgrade", printed[2],
-        "Tandem: saved data upgraded from schema 6 to 8")
+        "Tandem: saved data upgraded from schema 6 to 9")
 end
 
 -- Shared helpers for the frame tests below (stage 12).
@@ -5681,7 +5744,7 @@ do
     check("xp bar: no GameTooltip is harmless", ctx.bar().shown, true)
 
     ctx = loadXP({ layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 8, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 9, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     check("xp bar: relogin with the layout on shows it", tostring(ctx.bar().shown) .. " " .. ctx.text(),
         "true 30%")
@@ -6233,7 +6296,7 @@ do
     check("zhTW reload tooltip", ctx.tip.title .. " / " .. texts(ctx.tip), "重新載入介面 / 點擊重新載入介面")
 
     ctx = loadBags({ layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 8, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 9, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     check("bag row: relogin with the layout on shows it", tostring(ctx.row().shown) .. " " .. ctx.text(),
         "true " .. GENERAL_ICON .. " 19/38")
@@ -7845,7 +7908,7 @@ do
         using(back, 2673) .. " " .. cr.schematics .. " " .. #back.printed, "2538:Cooking 1 1")
 
     reset()
-    local livectx = cload({ schemaVersion = 8, crafts = { Jaina = { recipes = {
+    local livectx = cload({ schemaVersion = 9, crafts = { Jaina = { recipes = {
         [2538] = { name = "Charred Wolf Meat", profession = "Cooking" },
         [2540] = { name = "Smelt Copper", profession = "Mining" },
         [2541] = { name = "Roasted Boar Meat", profession = "Cooking" },
@@ -7861,7 +7924,7 @@ do
         "2538:Cooking 2541:Cooking 2540:Mining 4 nil")
     reset()
     cr.schematicError = "boom"
-    livectx = cload({ schemaVersion = 8, crafts = { Jaina = { recipes = {
+    livectx = cload({ schemaVersion = 9, crafts = { Jaina = { recipes = {
         [2538] = { name = "Charred Wolf Meat", profession = "Cooking" } } } } })
     local ok2, got = pcall(livectx.addon.Crafts.RecipesUsing, 2678)
     check("crafts reagents: a raising schematic read leaves the recipe out and never raises",
@@ -7890,7 +7953,7 @@ end
 -- Store: the crafts data is validated on load.
 do
     local addon, printed, env = loadWithDB({
-        schemaVersion = 8,
+        schemaVersion = 9,
         crafts = {
             Jaina = {
                 pairs = { [7620] = 19807, [0] = 1, [5] = "x" },
@@ -7934,7 +7997,7 @@ do
         .. " true " .. dump({ name = "E" }))
     check("crafts store: SetCraftRecipe(nil) clears", Store.SetCraftRecipe("Jaina", 2538, nil)
         and env.TandemDB.crafts.Jaina.recipes[2538], nil)
-    local newer = loadWithDB({ schemaVersion = 9, crafts = { Jaina = { pairs = { [1] = 2 } } } }).Store
+    local newer = loadWithDB({ schemaVersion = 10, crafts = { Jaina = { pairs = { [1] = 2 } } } }).Store
     check("crafts store: a newer db reads empty and blocks writes", tostring(newer.Crafts("Jaina").pairs[1]) .. " "
         .. tostring(newer.SetCraftPair("Jaina", 1, 2)), "nil false")
 end
@@ -9149,7 +9212,7 @@ end
 
 -- Store.Procs / SetProcs and the procs table on load: whole counts for the three families only.
 do
-    local addon = loadWithDB({ schemaVersion = 8, weights = {}, trainers = {}, layout = {}, procs = {
+    local addon = loadWithDB({ schemaVersion = 9, weights = {}, trainers = {}, layout = {}, procs = {
         ["A-R"] = { windfury = { hits = 10, procs = 2 }, rockbiter = { hits = 1, procs = 0 },
             flametongue = { hits = -1, procs = 0 } },
         ["C-R"] = { windfury = { hits = 1, procs = 0, misses = 1, dodges = 2, parries = 3, blocks = 4 },
@@ -9545,7 +9608,7 @@ do
     ctx.button().scripts.OnClick(ctx.button(), "RightButton")
     check("killers window: no character", ctx.window().status.text .. " " .. tostring(ctx.window().clear.shown),
         "Killer list unavailable. false")
-    ctx = loadKillersView({ db = { schemaVersion = 9 } })
+    ctx = loadKillersView({ db = { schemaVersion = 10 } })
     ctx.button().scripts.OnClick(ctx.button(), "RightButton")
     check("killers window: read-only saved data", ctx.window().status.text, "Killer list unavailable.")
     ctx = loadKillersView({ locale = "zhTW" })
@@ -9571,7 +9634,7 @@ end
 
 -- Store: the optional minimap state in TandemDB.layout (U6), schema 7 unchanged.
 do
-    local addon, printed, env = loadWithDB({ schemaVersion = 8, layout = { on = true,
+    local addon, printed, env = loadWithDB({ schemaVersion = 9, layout = { on = true,
         minimap = { angle = 90.5, hidden = true } } })
     check("minimap store: a valid state is kept", dump(env.TandemDB.layout.minimap), dump({ angle = 90.5,
         hidden = true }))
@@ -9582,13 +9645,13 @@ do
     for name, v in pairs({ ["360"] = { angle = 360 }, ["a string angle"] = { angle = "90" },
         ["NaN"] = { angle = 0 / 0 }, ["a non-boolean hidden"] = { hidden = 1 }, ["a number"] = 5 }) do
         check("minimap store: SetLayout rejects " .. name, Store.SetLayout("minimap", v), false)
-        local _, out, e = loadWithDB({ schemaVersion = 8, layout = { on = true, minimap = v } })
+        local _, out, e = loadWithDB({ schemaVersion = 9, layout = { on = true, minimap = v } })
         check("minimap store: load drops " .. name, tostring(e.TandemDB.layout.minimap) .. " "
             .. tostring(e.TandemDB.layout.on) .. " " .. tostring(out[2]),
             "nil true Tandem: dropped 1 invalid or unused saved entries")
     end
     check("minimap store: a newer db is not written",
-        loadWithDB({ schemaVersion = 9 }).Store.SetLayout("minimap", { angle = 1 }), false)
+        loadWithDB({ schemaVersion = 10 }).Store.SetLayout("minimap", { angle = 1 }), false)
 end
 
 
@@ -12002,27 +12065,27 @@ do
 end
 
 do
-    local ctx = loadClassMacros({ db = { schemaVersion = 8, picks = { ["Me"] = "cure" } } })
+    local ctx = loadClassMacros({ db = { schemaVersion = 9, picks = { ["Me"] = "cure" } } })
     ctx.known[526], ctx.known[2870] = true, true
     check("pick: a saved pick survives the load", ctx.CM.Pick().id, "cure")
     check("pick: a valid picks key prints only the load line", #ctx.printed, 1)
 end
 
 do
-    local ctx = loadClassMacros({ db = { schemaVersion = 8, picks = { ["Me"] = "poison" } } })
+    local ctx = loadClassMacros({ db = { schemaVersion = 9, picks = { ["Me"] = "poison" } } })
     ctx.known[526], ctx.known[2870], ctx.known[17364] = true, true, true
     check("pick: a saved pick of the removed poison entry falls back to the first shown", ctx.CM.Pick().id, "cure")
 end
 
 do
-    local _, printed, env = loadWithDB({ schemaVersion = 8, picks = { ["Me"] = "cure", ["Alt"] = 3,
+    local _, printed, env = loadWithDB({ schemaVersion = 9, picks = { ["Me"] = "cure", ["Alt"] = 3,
         ["Bad"] = "", [""] = "poison", [5] = "poison", ["Tab"] = { "poison" } } })
     check("picks: string ids are kept, the rest dropped", dump(env.TandemDB.picks), dump({ ["Me"] = "cure" }))
     check("picks: each invalid pick is counted", printed[2], "Tandem: dropped 5 invalid or unused saved entries")
-    _, printed, env = loadWithDB({ schemaVersion = 8, picks = "bad" })
+    _, printed, env = loadWithDB({ schemaVersion = 9, picks = "bad" })
     check("picks: a non-table picks is dropped", tostring(env.TandemDB.picks) .. " " .. printed[2],
         "nil Tandem: dropped 1 invalid or unused saved entries")
-    local newer = loadWithDB({ schemaVersion = 9, picks = { ["Me"] = "cure" } }).Store
+    local newer = loadWithDB({ schemaVersion = 10, picks = { ["Me"] = "cure" } }).Store
     check("picks: a newer db reads no pick", newer.Pick("Me"), nil)
     check("picks: a newer db blocks SetPick", newer.SetPick("Me", "cure"), false)
 end
@@ -13486,15 +13549,15 @@ end
 
 do
     local layout = { books = false }
-    local addon, printed, env = loadWithDB({ schemaVersion = 8, layout = copyTable(layout) })
+    local addon, printed, env = loadWithDB({ schemaVersion = 9, layout = copyTable(layout) })
     check("books layout: a saved off is kept", dump(env.TandemDB.layout), dump(layout))
     check("books layout: prints only the load line", #printed, 1)
     check("books layout: rejects a non-boolean", addon.Store.SetLayout("books", "off"), false)
-    env = select(3, loadWithDB({ schemaVersion = 8, layout = { books = "no" } }))
+    env = select(3, loadWithDB({ schemaVersion = 9, layout = { books = "no" } }))
     check("books layout: a bad value is dropped", dump(env.TandemDB.layout), "{}")
     check("books layout: an absent switch reads on", loadWithDB(nil).BookPins.On(), true)
     local newer
-    newer, printed = loadWithDB({ schemaVersion = 9, layout = {} })
+    newer, printed = loadWithDB({ schemaVersion = 10, layout = {} })
     check("books layout: a newer db cannot save", newer.BookPins.Set(false), false)
     check("books layout: and stays on", newer.BookPins.On(), true)
     local out = run(newer, printed, "books off")
@@ -14023,6 +14086,261 @@ do
     q = a.queries[1]
     check("auction probe: rarity all and no category send nil rarity and no filters, page 0",
         ("%s %s %s"):format(tostring(q[6]), tostring(q[9]), q[4]), "nil nil 0")
+end
+
+-- Item ready alert (item ready D1-D4): a bag item on a cooldown over an hour gets a timer at its end, which shows the
+-- green banner, prints the line and plays the raid warning sound, and forgets the saved ready time. Scans run out of
+-- combat only; a ready time that passed offline alerts at login; a nil character key keeps the entry in memory until
+-- the key appears; an insane live read keeps the saved ready time; the login scan and empty scans prune nothing; an
+-- item gone from the bags when its timer fires is dropped silently.
+do
+    local SALT, HEARTH, OTHER = 15846, 6948, 20000
+    local DAYS3 = 259200
+    local EP0 = 1000000
+    local names = { [SALT] = "篩鹽器", [HEARTH] = "Hearthstone", [OTHER] = "Other" }
+    local bags, cds, sounds, timers, h, who, recall
+    local function fresh(opts)
+        opts = opts or {}
+        bags, cds, sounds, timers, h, who, recall = { [0] = { SALT } }, {}, {}, {}, {}, "Thrall", 0
+        local e = {
+            UnitName = function(u) if u == "player" then return who end end,
+            GetRealmName = function() return "Realm" end,
+            time = function() return EP0 + math.floor(h.ctx.t - 100) end,
+            C_Container = {
+                GetContainerNumSlots = function(bag) return bags[bag] and #bags[bag] or 0 end,
+                GetContainerItemID = function(bag, slot) return bags[bag] and bags[bag][slot] end,
+                GetItemCooldown = function(id)
+                    local c = cds[id] or { 0, 0 }
+                    return c[1], c[2], 1
+                end,
+            },
+            C_Item = { GetItemNameByID = function(id) return names[id] end },
+            C_Timer = {
+                After = function(delay, fn)
+                    timers[#timers + 1] = { at = h.ctx.t + delay, fn = fn }
+                end,
+                NewTicker = function() return { Cancel = function() end } end,
+            },
+            PlaySound = function(id) sounds[#sounds + 1] = id end,
+            SOUNDKIT = { RAID_WARNING = 8959 },
+        }
+        for k, v in pairs(opts.env or {}) do e[k] = v end
+        local ctx = loadShaman({ class = opts.class or "WARRIOR", locale = opts.locale, env = e })
+        h.ctx = ctx
+        ctx.run("debug on")
+        -- Moves the clock dt seconds on, running each due timer at its own time, earliest first.
+        function ctx.advance(dt)
+            local target = ctx.t + dt
+            while true do
+                local first
+                for i, t in ipairs(timers) do
+                    if t.at <= target and (not first or t.at < timers[first].at) then
+                        first = i
+                    end
+                end
+                if not first then
+                    break
+                end
+                local t = table.remove(timers, first)
+                ctx.t = math.max(ctx.t, t.at)
+                t.fn()
+            end
+            ctx.t = target
+        end
+        function ctx.saved()
+            return ctx.addon.Store.ItemCooldowns("Thrall")[SALT]
+        end
+        function ctx.banner()
+            for _, w in ipairs(ctx.ui.widgets) do
+                if w.name == "TandemItemReadyAlert" then return w end
+            end
+            return nil
+        end
+        function ctx.logged(what)
+            for _, line in ipairs(ctx.env.TandemDebug.log or {}) do
+                if line:find(what, 1, true) then return true end
+            end
+            return false
+        end
+        function ctx.epoch() return ctx.env.time() end
+        return ctx
+    end
+
+    local ctx = fresh()
+    cds[SALT] = { 50, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    check("item ready: registers both cooldown events", tostring(ctx.frame.registered.SPELL_UPDATE_COOLDOWN) .. " "
+        .. tostring(ctx.frame.registered.BAG_UPDATE_COOLDOWN), "true true")
+    check("item ready: no scan before the login delay", tostring(ctx.saved()), "nil")
+    ctx.advance(3)
+    local readyAt = ctx.epoch() + (50 + DAYS3 - ctx.t)
+    check("item ready: a 3-day cooldown saves its ready epoch", ctx.saved(), readyAt)
+    check("item ready: the tracked item is logged", ctx.logged("itemready: track 15846 in " .. (readyAt - ctx.epoch())
+        .. "s"), true)
+    local from = #ctx.printed
+    ctx.advance(readyAt - ctx.epoch() - 1)
+    check("item ready: nothing before the end", tostring(ctx.banner()) .. " " .. #sounds, "nil 0")
+    cds[SALT] = nil
+    ctx.env.InCombatLockdown = function() return true end
+    ctx.advance(1)
+    local b = ctx.banner()
+    local p = b and b.points[1] or {}
+    check("item ready: the timer fires in combat and shows the green banner at the top below the killer banner",
+        tostring(b and b.shown) .. " " .. tostring(p[1]) .. " " .. tostring(p[5]) .. " " .. tostring(b and b.text.text)
+        .. " " .. table.concat(b and b.text.textColor or {}, ","), "true TOP -190 篩鹽器 is ready to use! 0.2,1,0.2")
+    check("item ready: one chat line and the raid warning sound", table.concat(linesSince(ctx.printed, from), " / ")
+        .. " " .. table.concat(sounds, ","), "Tandem: 篩鹽器 is ready to use! 8959")
+    check("item ready: the saved entry is cleared and the alert logged", tostring(ctx.saved()) .. " "
+        .. tostring(ctx.logged("itemready: ready 15846")), "nil true")
+    ctx.t = ctx.t + 7.9
+    b.scripts.OnUpdate(b)
+    local still = b.shown
+    ctx.t = ctx.t + 0.1
+    b.scripts.OnUpdate(b)
+    check("item ready: the banner hides after 8 s", tostring(still) .. " " .. tostring(b.shown), "true false")
+
+    ctx = fresh({ locale = "zhTW" })
+    cds[SALT] = { 50, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    cds[SALT] = nil
+    from = #ctx.printed
+    ctx.advance(DAYS3)
+    check("item ready: zhTW banner and line", ctx.banner().text.text .. " / " .. linesSince(ctx.printed, from)[1],
+        "篩鹽器 可以使用了！ / Tandem：篩鹽器 可以使用了！")
+
+    ctx = fresh()
+    bags[0] = { HEARTH }
+    cds[HEARTH] = { 50, 3600 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    check("item ready: a one-hour cooldown is not tracked", tostring(ctx.addon.Store.ItemCooldowns("Thrall")[HEARTH])
+        .. " " .. #timers, "nil 0")
+
+    ctx = fresh({ env = { InCombatLockdown = function() return h.combat end } })
+    h.combat = true
+    cds[SALT] = { 50, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    ctx.fire("BAG_UPDATE_DELAYED")
+    ctx.fire("SPELL_UPDATE_COOLDOWN")
+    ctx.advance(0)
+    check("item ready: no scan in combat", tostring(ctx.saved()), "nil")
+    h.combat = false
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    check("item ready: combat end scans", ctx.saved() ~= nil, true)
+
+    ctx = fresh()
+    ctx.addon.Store.SetItemCooldown("Thrall", SALT, EP0 - 10)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    check("item ready: a ready time passed offline alerts at login when the item is off cooldown",
+        ctx.banner() and ctx.banner().text.text .. " " .. #sounds .. " " .. tostring(ctx.saved()),
+        "篩鹽器 is ready to use! 1 nil")
+    ctx.fire("BAG_UPDATE_DELAYED")
+    ctx.advance(0)
+    check("item ready: it alerts once", #sounds, 1)
+
+    ctx = fresh()
+    who = nil
+    cds[SALT] = { 50, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    check("item ready: with no character key nothing is saved", next(ctx.addon.Store.db.itemCooldowns or {}), nil)
+    who = "Thrall"
+    ctx.fire("BAG_UPDATE_DELAYED")
+    ctx.advance(0)
+    check("item ready: the in-memory entry is saved once the key appears", ctx.saved(), EP0 + 50 + DAYS3 - 100)
+
+    ctx = fresh()
+    who = nil
+    cds[SALT] = { 50, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    cds[SALT] = nil
+    ctx.advance(DAYS3)
+    check("item ready: with no character key it still alerts in session", #sounds, 1)
+
+    ctx = fresh()
+    ctx.addon.Store.SetItemCooldown("Thrall", SALT, EP0 + 5000)
+    cds[SALT] = { 100 + 1000, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    check("item ready: an insane live read keeps the saved ready time", ctx.saved(), EP0 + 5000)
+    ctx.advance(4996)
+    check("item ready: ... and its timer", #sounds, 0)
+    ctx.advance(1)
+    check("item ready: ... fires at the saved time", #sounds, 1)
+
+    ctx = fresh()
+    cds[SALT] = { 100 + 1000, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    check("item ready: an insane first read is not tracked and is logged", tostring(ctx.saved()) .. " "
+        .. tostring(ctx.logged("itemready: insane read 15846")), "nil true")
+
+    ctx = fresh()
+    ctx.addon.Store.SetItemCooldown("Thrall", SALT, EP0 + 5000)
+    bags[0] = {}
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    check("item ready: an empty login scan prunes nothing", ctx.saved(), EP0 + 5000)
+    ctx.fire("BAG_UPDATE_DELAYED")
+    ctx.advance(0)
+    check("item ready: an empty later scan prunes nothing", ctx.saved(), EP0 + 5000)
+    bags[0] = { HEARTH }
+    ctx.fire("BAG_UPDATE_DELAYED")
+    ctx.advance(0)
+    check("item ready: a later scan with bag items prunes an item no longer there", tostring(ctx.saved()), "nil")
+
+    ctx = fresh()
+    ctx.addon.Store.SetItemCooldown("Thrall", SALT, EP0 + 5000)
+    bags[0] = {}
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(5000)
+    check("item ready: a timer firing after the item left the bags does not alert, and drops it",
+        tostring(ctx.banner()) .. " " .. #sounds .. " " .. tostring(ctx.saved()), "nil 0 nil")
+
+    ctx = fresh()
+    bags[0] = { OTHER, SALT }
+    cds[SALT], cds[OTHER] = { 50, DAYS3 }, { 50, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    from = #ctx.printed
+    ctx.advance(DAYS3)
+    check("item ready: items ready in the same second share one line", table.concat(linesSince(ctx.printed, from),
+        " / ") .. " " .. #sounds, "Tandem: 篩鹽器, Other is ready to use! 1")
+
+    ctx = fresh()
+    cds[SALT] = { 10, DAYS3 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.advance(3)
+    local scans = 0
+    local numSlots = ctx.env.C_Container.GetContainerNumSlots
+    ctx.env.C_Container.GetContainerNumSlots = function(bag)
+        if bag == 0 then scans = scans + 1 end
+        return numSlots(bag)
+    end
+    cds[SALT] = { 90, DAYS3 }
+    for _ = 1, 5 do
+        ctx.fire("SPELL_UPDATE_COOLDOWN")
+        ctx.fire("BAG_UPDATE_COOLDOWN")
+    end
+    ctx.advance(0)
+    check("item ready: cooldown events coalesce into one scan a frame, which moves the timer",
+        scans .. " " .. ctx.saved(), "1 " .. (EP0 + 90 + DAYS3 - 100))
+    cds[SALT] = nil
+    ctx.advance(EP0 + 10 + DAYS3 - 100 - ctx.epoch())
+    check("item ready: the old timer is replaced, not fired", #sounds, 0)
+    ctx.advance(80)
+    check("item ready: the moved timer fires", #sounds, 1)
+
+    ctx = fresh()
+    ctx.addon.ClassMacros.RecallState = function() recall = recall + 1 end
+    ctx.fire("PLAYER_LOGIN")
+    ctx.fire("SPELL_UPDATE_COOLDOWN")
+    ctx.advance(0)
+    check("item ready: SPELL_UPDATE_COOLDOWN does not check the recall without the flyout", recall, 0)
 end
 
 if failures > 0 then
