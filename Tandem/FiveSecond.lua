@@ -15,7 +15,7 @@ ns.FiveSecond = FiveSecond
 local WINDOW = 5
 local SIZE = 28
 -- Under the player frame like the proc icon (Procs' BELOW), one icon and a 4 px gap to its right.
-local X, BELOW = 32, 40
+local X, BELOW = 32, 2
 local TICK = 0.1
 local SLOTS = 180
 local MANA = 0

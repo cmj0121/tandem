@@ -19,8 +19,8 @@ local Procs = {}
 ns.Procs = Procs
 
 local SIZE = 28
--- How far below the player frame's bottom edge the icon's top sits: under the totem icons Blizzard shows there.
-local BELOW = 40
+-- How far below the player frame's bottom edge the icon's top sits: tight under it, over Blizzard's totem icons.
+local BELOW = 2
 -- UNIT_COMBAT schools.
 local PHYSICAL, FIRE, FROST = 1, 4, 16
 -- Seconds: a target event this close after one of the player's casts is that cast's; a physical swing this close
@@ -164,7 +164,7 @@ local function create()
     button:Hide()
 end
 
--- Places the icon centred under the player frame, below its totem icons; false without one.
+-- Places the icon centred tight under the player frame, over its totem icons; false without one.
 function place()
     local player = _G.PlayerFrame
     if not button or type(player) ~= "table" then
