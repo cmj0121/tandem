@@ -459,8 +459,8 @@ once when you lose or change the target.
 
 In combat, a Shaman sees the Maelstrom Weapon icon with a yellow glow just above the target distance line while
 Maelstrom Weapon has made Lightning Bolt instant (five stacks), and it goes as soon as it is not or combat ends.
-Tandem reads the bolt's cast time, which the client answers in combat too, so it needs no buff reading. It sits on
-the right of the two icon slots. Out of combat the icon never shows.
+Tandem reads the bolt's cast time, which the client answers in combat too, so it needs no buff reading. It sits in
+the right of the three icon slots. Out of combat the icon never shows.
 
 ## Stormstrike ready
 
@@ -469,13 +469,25 @@ distance line whenever Stormstrike is off cooldown, and it goes as soon as you c
 combat, so Tandem reads the cooldown's length out of combat and times it from your cast; until it has read one, it
 counts 20 seconds. Out of combat the icon never shows.
 
+## Shield missing
+
+A Shaman who knows Lightning Shield or Water Shield sees the shield's icon in the far-left slot above the target
+distance line, left of the Stormstrike slot, whenever neither shield is on. It shows in and out of combat: out of combat
+without a glow, in combat with the same yellow glow. It goes as soon as a shield is on, and stays hidden while you are
+dead or a ghost.
+
+Out of combat Tandem reads your buffs, so the icon is exact. The client hides buffs in combat, so there Tandem works it
+out from your shield casts and from buffs being added to or taken off you. That is best effort: after you recast a
+shield in combat, losing it again may only show the icon once combat ends. With `/tandem debug on`, each change is
+logged as a `shield: ...` line in `TandemDebug`.
+
 ## Five-second rule
 
-After you cast a spell that costs mana, a class that uses mana sees that spell's icon just right of the weapon enchant
-proc icon under the player frame, with a five-second cooldown swipe and the whole seconds left until spirit regenerates
-mana again. Casting another mana spell restarts it with that spell's icon, and it goes when the five seconds are up.
-The client hides your mana, so Tandem judges each cast from the spell's cost, which it learns out of combat from the
-spells on your action bars; a free spell, or one it has not learnt yet, shows nothing. Clearcasting and other free
+After you cast a spell that costs mana, a class that uses mana sees that spell's icon just under the player frame's mana
+bar, right of the weapon enchant proc icon, with a five-second cooldown swipe and the whole seconds left until spirit
+regenerates mana again. Casting another mana spell restarts it with that spell's icon, and it goes when the five seconds
+are up. The client hides your mana, so Tandem judges each cast from the spell's cost, which it learns out of combat from
+the spells on your action bars; a free spell, or one it has not learnt yet, shows nothing. Clearcasting and other free
 casts still show the icon.
 
 ## Swing timer
@@ -786,8 +798,8 @@ the layout off restores them.
 
 ### Weapon enchant procs
 
-For a Shaman whose main hand carries Windfury, Flametongue or Frostbrand, an icon under the player frame, below its
-totem icons, shows that enchant's icon and how often it procs: procs per melee hit that lands, as a percentage (`-`
+For a Shaman whose main hand carries Windfury, Flametongue or Frostbrand, an icon just under the player frame's mana
+bar shows that enchant's icon and how often it procs: procs per melee hit that lands, as a percentage (`-`
 before the first hit). Hover it for the enchant's name and its procs / hits; right-click it to start counting again.
 The counts are kept per character and per enchant, across reloads and logins, so switching enchants keeps each one's
 numbers.

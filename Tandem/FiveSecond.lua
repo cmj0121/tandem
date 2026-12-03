@@ -14,8 +14,8 @@ ns.FiveSecond = FiveSecond
 
 local WINDOW = 5
 local SIZE = 28
--- Under the player frame like the proc icon (Procs' BELOW), one icon and a 4 px gap to its right.
-local X, BELOW = 32, 40
+-- Under the player frame's mana bar like the proc icon (Procs' BELOW), one icon and a 4 px gap to its right.
+local X, BELOW = 32, 8
 local TICK = 0.1
 local SLOTS = 180
 local MANA = 0
@@ -104,17 +104,15 @@ local function warm(slot)
     end
 end
 
--- Makes the hidden icon under the player frame; false without one.
+-- Makes the hidden, unplaced icon; false without a player frame.
 local function make()
-    local player = _G.PlayerFrame
-    if type(player) ~= "table" then
+    if type(_G.PlayerFrame) ~= "table" then
         return false
     end
     local f = CreateFrame("Frame", "TandemFiveSecondIcon", _G.UIParent)
     f:SetFrameStrata("MEDIUM")
     call(f.EnableMouse, f, false)
     f:SetSize(SIZE, SIZE)
-    f:SetPoint("TOP", player, "BOTTOM", X, -BELOW)
     f.art = f:CreateTexture(nil, "ARTWORK")
     f.art:SetAllPoints(f)
     local ok, cd = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
@@ -152,8 +150,8 @@ local function tick()
     icon.count:SetText(tostring(math.ceil(WINDOW - (t - start))))
 end
 
--- Starts the window for the spell: the ticker, its texture and the swipe from now. Without a ticker nothing would
--- hide the icon, so it does not show.
+-- Starts the window for the spell: the ticker, its place under the mana bar, its texture and the swipe from now.
+-- Without a ticker nothing would hide the icon, so it does not show.
 local function begin(id)
     local t = now()
     if not t or not (icon or make()) then
@@ -171,6 +169,7 @@ local function begin(id)
         end
     end
     start = t
+    ns.View.UnderPlayer(icon, X, BELOW, "fivesecond")
     icon.art:SetTexture(textures[id] or FALLBACK)
     if icon.cooldown then
         call(icon.cooldown.SetCooldown, icon.cooldown, start, WINDOW)
