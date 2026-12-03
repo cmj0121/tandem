@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- The five-second rule (PLAN D1-D5): after the player casts a spell that costs mana, mana regeneration from spirit
--- pauses for five seconds. A 28 px icon under the player frame's mana bar, right of the frame's centre, shows the cast
+-- pauses for five seconds. A 28 px icon in the screen's centre column, right of the proc icon, shows the cast
 -- spell's icon with a five-second cooldown swipe and the whole seconds left, and hides when the window ends; a recast
 -- restarts it. Forever keeps UnitPower secret, so the signal is the player's UNIT_SPELLCAST_SUCCEEDED plus the spell's
 -- C_Spell.GetSpellPowerCost: a plain read with a mana entry over 0 shows the icon, a plain read without one is free.
@@ -14,8 +14,8 @@ ns.FiveSecond = FiveSecond
 
 local WINDOW = 5
 local SIZE = 28
--- 8 px under the player frame's mana bar, 32 px right of the frame's centre.
-local X, BELOW = 32, 8
+-- On the proc icon's row (centre -168, 28 px), right of it with a 4 px gap.
+local X, Y = 32, -168
 local TICK = 0.1
 local SLOTS = 180
 local MANA = 0
@@ -104,15 +104,13 @@ local function warm(slot)
     end
 end
 
--- Makes the hidden, unplaced icon; false without a player frame.
+-- Makes the hidden icon at its place in the centre column.
 local function make()
-    if type(_G.PlayerFrame) ~= "table" then
-        return false
-    end
     local f = CreateFrame("Frame", "TandemFiveSecondIcon", _G.UIParent)
     f:SetFrameStrata("MEDIUM")
     call(f.EnableMouse, f, false)
     f:SetSize(SIZE, SIZE)
+    f:SetPoint("CENTER", _G.UIParent, "CENTER", X, Y)
     f.art = f:CreateTexture(nil, "ARTWORK")
     f.art:SetAllPoints(f)
     local ok, cd = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
@@ -127,7 +125,6 @@ local function make()
     f.count:SetPoint("CENTER", f, "CENTER", 0, 0)
     f:Hide()
     icon = f
-    return true
 end
 
 local function stop()
@@ -150,12 +147,15 @@ local function tick()
     icon.count:SetText(tostring(math.ceil(WINDOW - (t - start))))
 end
 
--- Starts the window for the spell: the ticker, its place under the mana bar, its texture and the swipe from now.
+-- Starts the window for the spell: the ticker, its texture and the swipe from now.
 -- Without a ticker nothing would hide the icon, so it does not show.
 local function begin(id)
     local t = now()
-    if not t or not (icon or make()) then
+    if not t then
         return
+    end
+    if not icon then
+        make()
     end
     if not ticker then
         local newTicker = api(_G.C_Timer, "NewTicker")
@@ -169,7 +169,6 @@ local function begin(id)
         end
     end
     start = t
-    ns.View.UnderPlayer(icon, X, BELOW, "fivesecond")
     icon.art:SetTexture(textures[id] or FALLBACK)
     if icon.cooldown then
         call(icon.cooldown.SetCooldown, icon.cooldown, start, WINDOW)
