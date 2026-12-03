@@ -6537,8 +6537,8 @@ do
     ctx.fire("PLAYER_LOGIN")
     local timer = named(ctx, "TandemSwingTimer")
     local p = timer.points[1]
-    check("swing: a hidden 200x20 bar under the distance text", table.concat({ tostring(timer.shown), timer.width,
-        timer.height, p[1], p[3], p[4], p[5], tostring(timer.mouse) }, " "), "false 200 20 CENTER CENTER 0 -160 false")
+    check("swing: a hidden 200x20 bar under the hint row", table.concat({ tostring(timer.shown), timer.width,
+        timer.height, p[1], p[3], p[4], p[5], tostring(timer.mouse) }, " "), "false 200 20 CENTER CENTER 0 -116 false")
     check("swing: its own event frame", tostring(named(ctx, "TandemSwingEvents") ~= nil), "true")
     hit(ctx, 100)
     check("swing: nothing before auto attack", tostring(timer.shown), "false")
@@ -8239,9 +8239,9 @@ do
     unitEvent(ctx, "UNIT_AURA", "player")
     local icon = named(ctx, "TandemMaelstromIcon")
     local p = icon.points[1]
-    check("bolt icon: in combat a 0 cast time on the player's UNIT_AURA shows it, 40 px at the right slot (22, -106)",
+    check("bolt icon: in combat a 0 cast time on the player's UNIT_AURA shows it, 36 px alone in the hint row (0, -84)",
         ("%s %s %s %s %s %s %d %d"):format(tostring(icon.shown), p[1], p[2].name, p[3], p[4], p[5], icon.width,
-            icon.height), "true CENTER UIParent CENTER 22 -106 40 40")
+            icon.height), "true CENTER UIParent CENTER 0 -84 36 36")
     local art, glow
     for _, w in ipairs(ctx.ui.widgets) do
         if w.parent == icon and w.kind == "Texture" then
@@ -8254,8 +8254,7 @@ do
     end
     check("bolt icon: the Maelstrom Weapon texture under a yellow ADD glow 1.8 times the size",
         ("%s %s %s %d %d"):format(art.texture, glow.texture, glow.blend, glow.width, glow.height),
-        "maelstromIcon Interface\\Buttons\\UI-ActionButton-Border ADD 72 72")
-    check("bolt icon: its bottom sits above the distance text's top (-140 + 10)", p[5] - icon.height / 2 > -130, true)
+        "maelstromIcon Interface\\Buttons\\UI-ActionButton-Border ADD 65 65")
 
     b.info = { castTime = 900 }
     unitEvent(ctx, "UNIT_AURA", "target")
@@ -8352,10 +8351,10 @@ do
             end
         end
     end
-    check("strike icon: in combat and off cooldown it shows, 40 px at the left slot (-22, -106), the Maelstrom look",
+    check("strike icon: in combat and off cooldown it shows, 36 px in the hint row (0, -84), the Maelstrom look",
         ("%s %s %s %s %s %s %d %s %s %d"):format(tostring(strikeIcon.shown), p[1], p[2].name, p[3], p[4], p[5],
             strikeIcon.width, strikeArt.texture, strikeGlow.blend, strikeGlow.width),
-        "true CENTER UIParent CENTER -22 -106 40 strikeIcon ADD 72")
+        "true CENTER UIParent CENTER 0 -84 36 strikeIcon ADD 65")
 
     st.cd = { startTime = 100, duration = 1.5 }
     boltTicker(ctx).fn()
@@ -8540,15 +8539,20 @@ do
     ctx = start()
     local icon = named(ctx, "TandemShieldIcon")
     local p = icon.points[1]
-    local art
+    local art, glow
     for _, w in ipairs(ctx.ui.widgets) do
-        if w.parent == icon and w.kind == "Texture" and not w.blend then
-            art = w
+        if w.parent == icon and w.kind == "Texture" then
+            if w.blend then
+                glow = w
+            else
+                art = w
+            end
         end
     end
-    check("shield icon: no shield at login shows it out of combat without glow, 40 px at (-66, -106)",
-        ("%s %s %s %s %s %s %d %s"):format(tostring(icon.shown), tostring(glowing(ctx)), p[1], p[2].name, p[4],
-            p[5], icon.width, art.texture), "true false CENTER UIParent -66 -106 40 lsIcon")
+    check("shield icon: no shield at login shows it out of combat without glow, 36 px in the hint row at (0, -84)",
+        ("%s %s %s %s %s %s %d %d %s"):format(tostring(icon.shown), tostring(glowing(ctx)), p[1], p[2].name, p[4],
+            p[5], icon.width, icon.height, art.texture), "true false CENTER UIParent 0 -84 36 36 lsIcon")
+    check("shield icon: its glow keeps the 1.8 ratio at 36 px", ("%d %d"):format(glow.width, glow.height), "65 65")
     check("shield icon: the login read is logged", shieldLog(ctx), "shield: off via login")
 
     sh.buffs = { { name = "Lightning Shield", spellId = 325, auraInstanceID = 7 } }
@@ -8688,6 +8692,72 @@ do
     end
     check("shield icon: knowing only Water Shield shows its texture", wsArt and wsArt.texture, "wsIcon")
     sh.known = { [324] = true }
+
+    -- Charges (PLAN D5): with the id unknown, the player's WOUNDs in combat count the shield down.
+    local function hits(c, n, action, school)
+        for _ = 1, n do
+            unitEvent(c, "UNIT_COMBAT", "player", action or "WOUND", "", SECRET, school or 1)
+        end
+    end
+    ctx = start()
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
+    unitEvent(ctx, "UNIT_AURA", "player", SECRET)
+    hits(ctx, 2)
+    local two = shown(ctx)
+    hits(ctx, 1, "MISS")
+    hits(ctx, 1, "DODGE")
+    hits(ctx, 1, "WOUND", 4)
+    unitEvent(ctx, "UNIT_COMBAT", "target", "WOUND", "", SECRET, 1)
+    local ignored = shown(ctx)
+    hits(ctx, 1)
+    check("shield icon: in combat with the id unknown, 3 physical WOUNDs show it; misses, dodges, other schools and "
+        .. "units do not count", tostring(two) .. " " .. tostring(ignored) .. " " .. tostring(shown(ctx)),
+        "false false true")
+    check("shield icon: each charge is logged with its school", shieldLog(ctx):match("secret / (.*)$"),
+        "shield: charge 2 left via school 1 / shield: charge 1 left via school 1 / shield: charge 0 left via school 1"
+            .. " / shield: off via charges")
+
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
+    local recast = shown(ctx)
+    hits(ctx, 2)
+    local partial = shown(ctx)
+    hits(ctx, 1)
+    check("shield icon: a recast hides it and resets the count", tostring(recast) .. " " .. tostring(partial) .. " "
+        .. tostring(shown(ctx)), "false false true")
+
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 408510)
+    hits(ctx, 2, "WOUND", 8)
+    local wsTwo = shown(ctx)
+    hits(ctx, 1, "WOUND", 4)
+    check("shield icon: Water Shield counts any school", tostring(wsTwo) .. " " .. tostring(shown(ctx)),
+        "false true")
+
+    sh.combat = false
+    sh.buffs = { { name = "Lightning Shield", spellId = 324, auraInstanceID = 5, applications = 2 } }
+    ctx = start()
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    hits(ctx, 1)
+    local one = shown(ctx)
+    hits(ctx, 1)
+    check("shield icon: the scan's applications 2 make 2 hits suffice", tostring(one) .. " " .. tostring(shown(ctx)),
+        "false true")
+
+    sh.combat = false
+    sh.buffs = { { name = "Lightning Shield", spellId = 324, auraInstanceID = 5, applications = 4 } }
+    ctx = start()
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    hits(ctx, 4)
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
+    hits(ctx, 3)
+    local three = shown(ctx)
+    hits(ctx, 1)
+    check("shield icon: maxCharges is learnt from a larger applications; a cast then takes 4 hits",
+        tostring(three) .. " " .. tostring(shown(ctx)), "false true")
+    sh.combat, sh.buffs = false, {}
 end
 
 -- The range text (PLAN D1-D3): one coloured line at a fixed place under the player's character by band, nearest
@@ -9298,10 +9368,10 @@ do
     cast(ctx, 403)
     local icon = named(ctx, "TandemFiveSecondIcon")
     local p = icon.points[#icon.points]
-    check("five second: placed 8 px under the player frame, right of the proc icon, MEDIUM, not clickable",
-        p[1] .. " " .. tostring(p[2] == ctx.env.PlayerFrame) .. " " .. p[3] .. " " .. p[4] .. " " .. p[5] .. " "
-        .. icon.width .. "x" .. icon.height .. " " .. icon.strata .. " " .. tostring(icon.mouse) .. " "
-        .. tostring(icon.parent == ctx.env.UIParent), "TOP true BOTTOM 32 -8 28x28 MEDIUM false true")
+    check("five second: placed once in the hint row, alone at UIParent's centre (0, -84), MEDIUM, not clickable",
+        #icon.points .. " " .. p[1] .. " " .. tostring(p[2] == ctx.env.UIParent) .. " " .. p[3] .. " " .. p[4] .. " "
+        .. p[5] .. " " .. icon.width .. "x" .. icon.height .. " " .. icon.strata .. " " .. tostring(icon.mouse) .. " "
+        .. tostring(icon.parent == ctx.env.UIParent), "1 CENTER true CENTER 0 -84 36x36 MEDIUM false true")
     local cd = cooldownOf(icon)
     check("five second: a mana cast shows its texture, a 5 s swipe from now and 5 seconds left", state(ctx)
         .. " " .. cd.template .. " " .. (#ctx.tickers - tickers) .. " " .. ctx.tickers[#ctx.tickers].interval,
@@ -9415,9 +9485,23 @@ do
     end)
     check("five second: missing functions never raise and show nothing", tostring(ok) .. " " .. tostring(shown(ctx)),
         "true false")
+
+    local env = {}
+    for k, v in pairs(fsEnv) do
+        env[k] = v
+    end
+    env.PlayerFrame = nil
+    ctx = loadShaman({ class = "PRIEST", env = env })
+    ctx.fire("PLAYER_LOGIN")
+    cast(ctx, 403)
+    icon = named(ctx, "TandemFiveSecondIcon")
+    p = icon.points[#icon.points]
+    check("five second: without a player frame the icon still shows in the hint row (0, -84)",
+        ("%s %s %s %s %g %g"):format(tostring(icon.shown), p[1], p[2].name, p[3], p[4], p[5]),
+        "true CENTER UIParent CENTER 0 -84")
 end
 
--- Weapon enchant procs: an icon under the player frame with the main-hand enchant's procs per hit, counted from
+-- Weapon enchant procs: an icon in the centre column with the main-hand enchant's procs per hit, counted from
 -- UNIT_COMBAT on the target while auto attack is on, saved per character, reset by a right-click.
 local function loadProcs(opts)
     opts = opts or {}
@@ -9467,10 +9551,10 @@ do
     check("procs: hidden while the layout is off", icon.shown, false)
     ctx.run("layout on")
     local p = icon.points[#icon.points]
-    check("procs: shown centred 8 px under the player frame, with the enchant's icon, no rate yet",
-        tostring(icon.shown) .. " " .. p[1] .. " " .. tostring(p[2] == ctx.env.PlayerFrame) .. " " .. p[3] .. " "
+    check("procs: shown alone in the hint row at (0, -84), 36 px, with the enchant's icon, no rate yet",
+        tostring(icon.shown) .. " " .. p[1] .. " " .. p[2].name .. " " .. p[3] .. " "
         .. p[4] .. " " .. p[5] .. " " .. icon.icon.texture .. " " .. icon.rate.text .. " " .. icon.width,
-        "true TOP true BOTTOM 0 -8 Interface\\Icons\\Spell_Fire_FlameTounge - 28")
+        "true CENTER UIParent CENTER 0 -84 Interface\\Icons\\Spell_Fire_FlameTounge - 36")
     ctx.hit()
     ctx.hit(nil, "WOUND", 4)
     check("procs: nothing counted before auto attack starts", ctx.saved(), "")
@@ -9554,124 +9638,127 @@ do
         "觸發 0 / 命中 0（-） / 未命中 0 / 閃躲 0 / 招架 0 / 格擋 0 / 依你對目標的近戰命中計算；單人時才準確 / 右鍵重新計算")
 end
 
--- Icon placement (D6): the proc and five-second icons sit 8 px under the player frame's mana bar, found through
--- PlayerFrameManaBar, PlayerFrame_GetManaBar(), PlayerFrame.manabar or the content's ManaBarArea.ManaBar (the first
--- whose bottom, centre and scale read), with an x offset that keeps them where they were relative to the player
--- frame's centre at any scale; without a usable bar, 8 px under the player frame. Debug logs the anchor once.
-do
-    local function frame(name, y, cx, scale, extra)
-        local f = { name = name, GetBottom = function() return y end, GetCenter = function() return cx, 50 end,
-            GetEffectiveScale = function() return scale or 1 end }
-        for k, v in pairs(extra or {}) do
-            f[k] = v
-        end
+-- The hint row: the shown icons, by order, 36 px, packed 4 px apart and centred on the screen's centre line at -84.
+local function loadHintRow()
+    local addon, _, _, env = loadAddon("enUS", { toc = { "Locales/enUS.lua", "Store.lua", "HintRow.lua" },
+        env = { UIParent = { name = "UIParent" } } })
+    local ui = { widgets = {} }
+    local row = { HintRow = addon.HintRow, env = env, frames = {} }
+    -- Adds a hidden icon at order, as the modules do.
+    function row.add(name, order)
+        local f = newWidget(ui, "Frame", name, env.UIParent)
+        f:Hide()
+        addon.HintRow.Add(f, order)
+        row.frames[name] = f
         return f
     end
-    local function bar(y, cx, scale)
-        return frame("bar", y, cx, scale)
-    end
-    local function player(extra, scale)
-        return frame("PlayerFrame", 400, 300, scale, extra)
-    end
-    local function anchorLog(ctx, tag)
+    -- The shown icons' "name:x" left to right, each checked to sit at UIParent's CENTER at y -84.
+    function row.placed()
+        local shown = {}
+        for name, f in pairs(row.frames) do
+            if f.shown then
+                local p = f.points[#f.points]
+                local at = #f.points == 1 and p[1] == "CENTER" and p[2] == env.UIParent and p[3] == "CENTER"
+                    and p[5] == -84
+                shown[#shown + 1] = { x = p[4], text = name .. ":" .. (at and ("%g"):format(p[4]) or "off") }
+            end
+        end
+        table.sort(shown, function(a, b) return a.x < b.x end)
         local out = {}
-        for _, line in ipairs(ctx.env.TandemDebug.log or {}) do
-            out[#out + 1] = line:match("(" .. tag .. ": anchor=.*)$")
+        for i, e in ipairs(shown) do
+            out[i] = e.text
         end
-        return table.concat(out, " / ")
+        return table.concat(out, " ")
     end
-    local function point(ctx, w, to)
-        local p = w.points[#w.points]
-        local rel = p[2] == ctx.env.PlayerFrame and "PlayerFrame" or (p[2] == to and "bar" or tostring(p[2]))
-        return ("%s %s %s %g %g"):format(p[1], rel, p[3], p[4], p[5])
-    end
-    local function procsAt(env, to)
-        env.UnitName = function() return "Thrall" end
-        env.GetRealmName = function() return "Realm" end
-        local ctx = loadShaman({ env = env })
-        ctx.weapon = { true, 1800000, 0, 3, false, 0, 0, 0, n = 8 }
-        ctx.run("debug on")
-        ctx.fire("PLAYER_LOGIN")
-        ctx.run("layout on")
-        for _, w in ipairs(ctx.ui.widgets) do
-            if w.kind == "Button" and w.rate then
-                return ctx, point(ctx, w, to), w
-            end
-        end
-    end
+    return row
+end
 
-    local b = bar(430, 330)
-    local ctx, at = procsAt({ PlayerFrame = player(), PlayerFrameManaBar = b,
-        PlayerFrame_GetManaBar = function() return bar(410, 300) end }, b)
-    check("placement: the proc icon sits 8 px under PlayerFrameManaBar, centred on the player frame",
-        at .. " / " .. anchorLog(ctx, "procs"),
-        "TOP bar BOTTOM -30 -8 / procs: anchor=PlayerFrameManaBar frameBottom=400 barBottom=430")
-    ctx.run("layout off")
+do
+    local row = loadHintRow()
+    check("hint row: 36 px icons 4 px apart, centred at -84", ("%d %d %d"):format(row.HintRow.SIZE, row.HintRow.GAP,
+        row.HintRow.Y), "36 4 -84")
+    -- Added out of order, so the row sorts them.
+    local five = row.add("five", 5)
+    local strike = row.add("strike", 2)
+    local procs = row.add("procs", 4)
+    local shield = row.add("shield", 1)
+    local bolt = row.add("bolt", 3)
+    check("hint row: each icon is sized 36x36", ("%dx%d %dx%d"):format(five.width, five.height, shield.width,
+        shield.height), "36x36 36x36")
+    check("hint row: each icon hooks OnShow and OnHide once", ("%d %d"):format(bolt.hooks.OnShow, bolt.hooks.OnHide),
+        "1 1")
+    check("hint row: nothing shown places nothing", row.placed(), "")
+    for _, f in ipairs({ five, strike, procs, shield, bolt }) do
+        f:Show()
+    end
+    check("hint row: all five shown, in order, at -80, -40, 0, 40, 80", row.placed(),
+        "shield:-80 strike:-40 bolt:0 procs:40 five:80")
+    shield:Hide()
+    strike:Hide()
+    bolt:Hide()
+    check("hint row: proc and five-second icons alone pack to -20 and 20", row.placed(), "procs:-20 five:20")
+    five:Hide()
+    check("hint row: a single icon sits at 0", row.placed(), "procs:0")
+    strike:Show()
+    check("hint row: showing an icon lays the row out again, in order", row.placed(), "strike:-20 procs:20")
+    shield:Show()
+    check("hint row: an icon further left takes its place first", row.placed(), "shield:-40 strike:0 procs:40")
+    strike:Hide()
+    check("hint row: hiding an icon closes the gap", row.placed(), "shield:-20 procs:20")
+end
+
+-- The screen's centre column, top to bottom: the hint row (centre -84, 36 px icons, with all five shown at x -80 to
+-- 80), the swing bar (centre -116, 200x20) and the distance text (centre -140, 20 px font, a 300 px wide box), no two
+-- boxes overlapping. The proc and five-second icons shown alone sit at -20 and 20 in the hint row.
+do
+    local ctx = loadProcs()
+    ctx.env.UnitPowerType = function() return 0, "MANA" end
+    ctx.env.InCombatLockdown = function() return false end
+    ctx.env.C_Spell.GetSpellPowerCost = function() return { { type = 0, cost = 30, costPercent = 0 } } end
+    ctx.fire("PLAYER_LOGIN")
     ctx.run("layout on")
-    check("placement: the anchor is logged once", anchorLog(ctx, "procs"),
-        "procs: anchor=PlayerFrameManaBar frameBottom=400 barBottom=430")
-
-    b = bar(430, 330, 1.5)
-    local _, scaled = procsAt({ PlayerFrame = player(nil, 1.5), PlayerFrameManaBar = b }, b)
-    check("placement: a player frame at scale 1.5 keeps the icon centred under it", scaled, "TOP bar BOTTOM -45 -8")
-
-    b = bar(420, 310)
-    ctx, at = procsAt({ PlayerFrame = player(), PlayerFrameManaBar = { GetBottom = function() return nil end },
-        PlayerFrame_GetManaBar = function() return b end }, b)
-    check("placement: else under PlayerFrame_GetManaBar(), an unplaced bar skipped",
-        at .. " / " .. anchorLog(ctx, "procs"),
-        "TOP bar BOTTOM -10 -8 / procs: anchor=PlayerFrame_GetManaBar frameBottom=400 barBottom=420")
-    b = bar(425, 300)
-    ctx, at = procsAt({ PlayerFrame = player({ manabar = b }), PlayerFrame_GetManaBar = function()
-        error("blocked")
-    end }, b)
-    check("placement: else under PlayerFrame.manabar, a raising getter skipped", at .. " / " .. anchorLog(ctx, "procs"),
-        "TOP bar BOTTOM 0 -8 / procs: anchor=PlayerFrame.manabar frameBottom=400 barBottom=425")
-    b = bar(415, 290)
-    ctx, at = procsAt({ PlayerFrame = player({ PlayerFrameContent = { PlayerFrameContentMain = {
-        ManaBarArea = { ManaBar = b } } } }) }, b)
-    check("placement: else under the content's ManaBarArea.ManaBar", at .. " / " .. anchorLog(ctx, "procs"),
-        "TOP bar BOTTOM 10 -8 / procs: anchor=ManaBarArea.ManaBar frameBottom=400 barBottom=415")
-    ctx, at = procsAt({ PlayerFrame = player({ PlayerFrameContent = { PlayerFrameContentMain = {} } }) })
-    check("placement: without a mana bar, 8 px under the player frame", at .. " / " .. anchorLog(ctx, "procs"),
-        "TOP PlayerFrame BOTTOM 0 -8 / procs: anchor=PlayerFrame frameBottom=400 barBottom=nil")
-    ctx, at = procsAt({ PlayerFrame = { name = "PlayerFrame" }, PlayerFrameManaBar = bar(430, 330) })
-    check("placement: an unreadable player frame falls back to its own anchor", at .. " / " .. anchorLog(ctx, "procs"),
-        "TOP PlayerFrame BOTTOM 0 -8 / procs: anchor=PlayerFrame frameBottom=nil barBottom=430")
-
-    local function fiveAt(env, to)
-        env.UnitPowerType = function() return 0, "MANA" end
-        env.InCombatLockdown = function() return false end
-        env.C_Spell = { GetSpellPowerCost = function() return { { type = 0, cost = 30, costPercent = 0 } } end,
-            GetSpellTexture = function() return "boltIcon" end }
-        local c = loadShaman({ class = "PRIEST", env = env })
-        c.run("debug on")
-        c.fire("PLAYER_LOGIN")
-        function c.cast()
-            for _, w in ipairs(c.ui.widgets) do
-                if w.name == "TandemFiveSecondEvents" then
-                    w.scripts.OnEvent(w, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 403)
-                end
-            end
-            for _, w in ipairs(c.ui.widgets) do
-                if w.name == "TandemFiveSecondIcon" then
-                    return point(c, w, to)
-                end
+    local icon, timer, five = ctx.icon(), nil, nil
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.name == "TandemSwingTimer" then
+            timer = w
+        elseif w.name == "TandemFiveSecondEvents" then
+            w.scripts.OnEvent(w, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 403)
+        end
+    end
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.name == "TandemFiveSecondIcon" then
+            five = w
+        end
+    end
+    local p, q, r = icon.points[#icon.points], timer.points[#timer.points], five.points[#five.points]
+    check("centre column: the proc icon at (-20, -84) and the five-second icon at (20, -84) in the hint row, the swing"
+        .. " bar's centre at (0, -116)", ("%s %s %s %g %g / %s %s %s %g %g / %s %s %s %g %g"):format(p[1], p[2].name,
+        p[3], p[4], p[5], r[1], r[2].name, r[3], r[4], r[5], q[1], q[2].name, q[3], q[4], q[5]),
+        "CENTER UIParent CENTER -20 -84 / CENTER UIParent CENTER 20 -84 / CENTER UIParent CENTER 0 -116")
+    -- Name, centre x, centre y, width, height.
+    local boxes = { { "swing", q[4], q[5], timer.width, timer.height }, { "RangeText", 0, -140, 300, 20 } }
+    local row = loadHintRow()
+    for order = 1, 5 do
+        row.add("hint" .. order, order):Show()
+    end
+    for order = 1, 5 do
+        local f = row.frames["hint" .. order]
+        local at = f.points[#f.points]
+        boxes[#boxes + 1] = { f.name, at[4], at[5], f.width, f.height }
+    end
+    local function apart(a, aw, b, bw)
+        return a + aw / 2 <= b - bw / 2 or b + bw / 2 <= a - aw / 2
+    end
+    local overlaps = {}
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            local a, b = boxes[i], boxes[j]
+            if not (apart(a[2], a[4], b[2], b[4]) or apart(a[3], a[5], b[3], b[5])) then
+                overlaps[#overlaps + 1] = a[1] .. "/" .. b[1]
             end
         end
-        return c, c.cast()
     end
-    b = bar(430, 330)
-    ctx, at = fiveAt({ PlayerFrame = player(), PlayerFrameManaBar = b }, b)
-    check("placement: the five-second icon sits 8 px under the mana bar, 32 px right of the frame's centre",
-        at .. " / " .. anchorLog(ctx, "fivesecond"),
-        "TOP bar BOTTOM 2 -8 / fivesecond: anchor=PlayerFrameManaBar frameBottom=400 barBottom=430")
-    ctx.env.PlayerFrame.GetCenter = function() return 280, 50 end
-    check("placement: each window re-places the five-second icon", ctx.cast(), "TOP bar BOTTOM -18 -8")
-    ctx, at = fiveAt({ PlayerFrame = player() })
-    check("placement: without a mana bar the five-second icon sits 8 px under the player frame",
-        at .. " / " .. anchorLog(ctx, "fivesecond"),
-        "TOP PlayerFrame BOTTOM 32 -8 / fivesecond: anchor=PlayerFrame frameBottom=400 barBottom=nil")
+    check("centre column: no two boxes overlap", table.concat(overlaps, " "), "")
 end
 
 -- Swing outcomes: a miss, dodge, parry or block on the target is counted apart, whatever its school, and logged; a
