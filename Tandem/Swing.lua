@@ -20,9 +20,9 @@ ns.Swing = Swing
 
 local CLASSES = { WARRIOR = true, ROGUE = true, PALADIN = true, SHAMAN = true, DRUID = true }
 local WIDTH, HEIGHT = 200, 20
--- The bar's centre below the screen's centre: under the proc icon (Procs: centre -168, 28 px), which is under the
--- distance text (RangeText: centre -140, 20 px font); 4 px gaps.
-local Y = -196
+-- The bar's centre below the screen's centre: under the status row (Procs: centre -148, 28 px), which is under the
+-- distance text (RangeText: centre -120, 20 px font); 4 px gaps.
+local Y = -176
 local PHYSICAL = 1
 -- The physical outcomes that are a swing.
 local SWING = { WOUND = true, MISS = true, DODGE = true, PARRY = true, BLOCK = true, ABSORB = true, IMMUNE = true,

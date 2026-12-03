@@ -28,7 +28,7 @@ local FALLBACK_FONT = "Fonts\\FRIZQT__.TTF"
 local SIZE = 20
 local FLAGS = "THICKOUTLINE"
 -- The pixel drop from the screen's centre to the text, so it sits under the player's character; tuned by eye in game.
-local DROP = 140
+local DROP = 120
 local EVENTS = { "PLAYER_TARGET_CHANGED" }
 
 local call = ns.Store.Call

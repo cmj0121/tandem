@@ -95,7 +95,7 @@ Check.FEATURES = {
         { "C_Map.GetBestMapForUnit" }, { "C_Map.GetPlayerMapPosition" }, { "RequestTimePlayed" },
     } },
     { name = "Weapon procs", needs = {
-        { "GetWeaponEnchantInfo" }, { "PlayerFrame" }, { "GetTime" },
+        { "GetWeaponEnchantInfo" }, { "GetTime" },
     } },
     { name = "Eat button", needs = {
         { "InCombatLockdown" }, { "SecureActionButton_OnClick", "SecureActionButtonMixin" },

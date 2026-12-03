@@ -14,8 +14,8 @@ ns.FiveSecond = FiveSecond
 
 local WINDOW = 5
 local SIZE = 28
--- On the proc icon's row (centre -168, 28 px), right of it with a 4 px gap.
-local X, Y = 32, -168
+-- On the proc icon's row (centre -148, 28 px), right of it with a 4 px gap.
+local X, Y = 32, -148
 local TICK = 0.1
 local SLOTS = 180
 local MANA = 0

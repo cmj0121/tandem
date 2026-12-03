@@ -19,9 +19,9 @@ local Procs = {}
 ns.Procs = Procs
 
 local SIZE = 28
--- The icon's centre below the screen's centre: under the distance text (RangeText: centre -140, 20 px font), 4 px
--- clear of it, above the swing bar (Swing: centre -196).
-local Y = -168
+-- The icon's centre below the screen's centre: under the distance text (RangeText: centre -120, 20 px font), 4 px
+-- clear of it, above the swing bar (Swing: centre -176).
+local Y = -148
 -- UNIT_COMBAT schools.
 local PHYSICAL, FIRE, FROST = 1, 4, 16
 -- Seconds: a target event this close after one of the player's casts is that cast's; a physical swing this close
