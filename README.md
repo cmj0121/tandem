@@ -478,6 +478,21 @@ The client hides your mana, so Tandem judges each cast from the spell's cost, wh
 spells on your action bars; a free spell, or one it has not learnt yet, shows nothing. Clearcasting and other free
 casts still show the icon.
 
+## Swing timer
+
+A Warrior, Rogue, Paladin, Shaman or Druid sees a silver countdown bar, in the game's own tooltip border and casting bar
+style with its spark, under the target distance line while auto attack is on. It is full at each main-hand swing and
+drains to empty at the next one, with the seconds left on its right. It turns gold shortly before the swing: a fifth of
+your swing time, at least 0.45 and at most 0.9 seconds, so a slow weapon warns you earlier to face your target. It is
+empty and blank until the first swing of a fight and once a swing is due. It goes when auto attack stops.
+
+The client gives addons no combat log, so Tandem sees a swing as physical damage, a miss, dodge or parry on your
+target. A hit at the instant of one of your own casts (Stormstrike, Sinister Strike) is that ability's, not a swing;
+Heroic Strike, Cleave, Maul and Raptor Strike replace a swing, so they count as one. A swing that comes much sooner
+than your weapon speed (a Windfury attack, an off-hand swing) leaves the bar as it is. The client hides your weapon
+speed in combat, so Tandem reads it out of combat and, in combat, times the bar from the gap between your last two
+swings, so Flurry and other haste show. Another player hitting your target can restart the bar, so it is exact solo.
+
 ## Layout
 
 ```text

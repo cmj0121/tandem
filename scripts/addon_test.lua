@@ -6478,6 +6478,136 @@ local function loadShaman(opts)
     return ctx
 end
 
+-- The melee swing timer: for a melee class, a bar under the distance text while auto attack is on, counting down
+-- from the last main-hand swing seen on the target's UNIT_COMBAT; casts, Windfury and off-hand swings do not reset
+-- it, an on-next-swing cast does; the speed is read out of combat and the measured gap used in combat.
+do
+    local SECRET = setmetatable({}, { __index = function() error("secret") end })
+    local sw = { speed = 3.0 }
+    local names = { [78] = "Heroic Strike", [285] = "Heroic Strike", [17364] = "Stormstrike", [845] = "Cleave",
+        [6807] = "Maul", [2973] = "Raptor Strike" }
+    local swingEnv = {
+        issecretvalue = function(v) return rawequal(v, SECRET) end,
+        UnitAttackSpeed = function(unit) return unit == "player" and sw.speed or nil, nil end,
+        C_Spell = { GetSpellName = function(id) return names[id] end },
+    }
+    local function named(ctx, name)
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.name == name then
+                return w
+            end
+        end
+        return nil
+    end
+    local function find(ctx, kind)
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == kind then
+                return w
+            end
+        end
+    end
+    local function fire(ctx, event, ...)
+        local w = named(ctx, "TandemSwingEvents")
+        w.scripts.OnEvent(w, event, ...)
+    end
+    local function hit(ctx, t, action, school)
+        ctx.t = t
+        fire(ctx, "UNIT_COMBAT", "target", action or "WOUND", 0, 0, school or 1)
+    end
+    local function state(ctx, t)
+        ctx.t = t
+        local timer = named(ctx, "TandemSwingTimer")
+        timer.scripts.OnUpdate(timer)
+        local label
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "FontString" and w.parent == timer then
+                label = w
+            end
+        end
+        return ("%.2f %s"):format(find(ctx, "StatusBar").value, label.text)
+    end
+
+    local ctx = loadShaman({ class = "MAGE", env = swingEnv })
+    ctx.fire("PLAYER_LOGIN")
+    check("swing: a caster class gets no bar and no events", tostring(named(ctx, "TandemSwingTimer")) .. " "
+        .. tostring(named(ctx, "TandemSwingEvents")), "nil nil")
+
+    ctx = loadShaman({ class = "WARRIOR", env = swingEnv })
+    ctx.fire("PLAYER_LOGIN")
+    local timer = named(ctx, "TandemSwingTimer")
+    local p = timer.points[1]
+    check("swing: a hidden 200x20 bar under the distance text", table.concat({ tostring(timer.shown), timer.width,
+        timer.height, p[1], p[3], p[4], p[5], tostring(timer.mouse) }, " "), "false 200 20 CENTER CENTER 0 -160 false")
+    check("swing: its own event frame", tostring(named(ctx, "TandemSwingEvents") ~= nil), "true")
+    hit(ctx, 100)
+    check("swing: nothing before auto attack", tostring(timer.shown), "false")
+    ctx.t = 100
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    check("swing: auto attack shows it empty and blank", tostring(timer.shown) .. " " .. state(ctx, 100),
+        "true 0.00 ")
+    sw.speed = SECRET
+    hit(ctx, 101)
+    check("swing: a swing starts the countdown on the kept speed", state(ctx, 101) .. " | " .. state(ctx, 102.5),
+        "1.00 3.0 | 0.50 1.5")
+    hit(ctx, 101.3)
+    hit(ctx, 102, "WOUND", 4)
+    check("swing: a Windfury attack 0.3 s later and a fire hit leave it", state(ctx, 102), "0.67 2.0")
+    hit(ctx, 103.4, "DODGE")
+    check("swing: a dodge is a swing; a 2.4 s gap is the new period (haste)", state(ctx, 104.6), "0.50 1.2")
+    ctx.t = 105
+    fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 17364)
+    hit(ctx, 105.05)
+    hit(ctx, 105.08, "PARRY")
+    check("swing: an instant strike's hits leave it", state(ctx, 105.2), "0.25 0.6")
+    hit(ctx, 110.2, "MISS")
+    check("swing: a miss after unseen swings falls back to the kept speed", state(ctx, 110.2), "1.00 3.0")
+    ctx.t = 113
+    fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 285)
+    check("swing: Heroic Strike (any rank) is a swing", state(ctx, 113), "1.00 2.8")
+    local fill = find(ctx, "StatusBar")
+    local function tinted()
+        return table.concat(fill.barColor, ",")
+    end
+    local function look(t)
+        return (state(ctx, t) .. " " .. tinted()):gsub("0%.75,0%.75,0%.75", "silver")
+    end
+    local Warning = ctx.addon.Swing.Warning
+    check("swing: the warning is 0.2 of the period within 0.45..0.9 s", ("%.2f %.2f %.2f %.2f"):format(Warning(1.5),
+        Warning(2.8), Warning(3.6), Warning(5)), "0.45 0.56 0.72 0.90")
+    check("swing: gold with 0.5 s left of a 2.8 s period", look(115.3), "0.18 0.5 1,0.82,0")
+    local spark
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Texture" and w.texture == "Interface\\CastingBar\\UI-CastingBar-Spark" then
+            spark = w
+        end
+    end
+    check("swing: the casting bar spark rides the fill's edge", ("%s %s %.0f"):format(tostring(spark.shown),
+        spark.points[#spark.points][3], spark.points[#spark.points][4]), "true LEFT 35")
+    check("swing: silver with 0.6 s left", look(115.2), "0.21 0.6 silver")
+    check("swing: due: empty, silver and blank", look(115.9), "0.00  silver")
+    check("swing: no spark on an empty bar", tostring(spark.shown), "false")
+    check("swing: long overdue it stays empty and silver", look(117), "0.00  silver")
+    hit(ctx, 116.4)
+    check("swing: the next swing brings back the silver countdown", look(116.4), "1.00 3.4 silver")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("swing: auto attack off hides it", tostring(timer.shown), "false")
+    ctx.t = 117
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    check("swing: a new fight starts blank", state(ctx, 117), "0.00 ")
+    check("swing: no first swing stays empty and silver", look(118.9), "0.00  silver")
+    sw.speed = 2.0
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    hit(ctx, 118)
+    hit(ctx, 119.5)
+    check("swing: a plain speed read out of combat is kept; a 1.5 s gap is a swing on a 2.0 speed",
+        state(ctx, 119.5), "1.00 1.5")
+    hit(ctx, 120.3)
+    check("swing: an off-hand swing sooner than 0.7 of the speed leaves it", state(ctx, 120.3), "0.47 0.7")
+    fire(ctx, "UNIT_COMBAT", "player", "WOUND", 0, 0, 1)
+    fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "party1", "guid", 78)
+    check("swing: other units' events leave it", state(ctx, 120.3), "0.47 0.7")
+end
+
 -- The weapon enchant proc probe: for a Shaman with the recorder on, logs which candidate events register and each
 -- firing for the player or target; other classes register none.
 do

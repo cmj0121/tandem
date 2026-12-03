@@ -196,6 +196,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.Killers.OnLogin(self)
         ns.ItemReady.OnLogin(self)
         ns.Procs.OnLogin(self)
+        ns.Swing.OnLogin()
         ns.FiveSecond.OnLogin()
         ns.BagButton.OnLogin()
         -- Before the rod button, whose first update places the class macro button. Aura events only once it exists.
