@@ -455,48 +455,56 @@ the client gives no answer (a dead target, or right after login before the items
 friendly or neutral target you cannot attack shows nothing either. The line updates ten times a second and goes at
 once when you lose or change the target.
 
+The middle of the screen under your character holds, top to bottom: one row of hint icons, the [swing
+timer](#swing-timer) bar, then this distance line. The hint row holds, left to right, the [shield
+missing](#shield-missing), [Stormstrike ready](#stormstrike-ready), [instant Lightning Bolt](#instant-lightning-bolt),
+[weapon enchant proc](#weapon-enchant-procs) and [five-second rule](#five-second-rule) icons, all the same size. Only
+the icons showing take a place: they close up and stay centred, so a single icon sits in the middle.
+
 ## Instant Lightning Bolt
 
-In combat, a Shaman sees the Maelstrom Weapon icon with a yellow glow just above the target distance line while
-Maelstrom Weapon has made Lightning Bolt instant (five stacks), and it goes as soon as it is not or combat ends.
-Tandem reads the bolt's cast time, which the client answers in combat too, so it needs no buff reading. It sits in
-the right of the three icon slots. Out of combat the icon never shows.
+In combat, a Shaman sees the Maelstrom Weapon icon with a yellow glow in the hint row above the swing timer while
+Maelstrom Weapon has made Lightning Bolt instant (five stacks), and it goes as soon as it is not or combat ends. Tandem
+reads the bolt's cast time, which the client answers in combat too, so it needs no buff reading. It sits right of the
+Stormstrike icon. Out of combat the icon never shows.
 
 ## Stormstrike ready
 
-In combat, a Shaman who knows Stormstrike sees its icon, with the same yellow glow, in the left slot above the target
-distance line whenever Stormstrike is off cooldown, and it goes as soon as you cast it. The client hides cooldowns in
-combat, so Tandem reads the cooldown's length out of combat and times it from your cast; until it has read one, it
-counts 20 seconds. Out of combat the icon never shows.
+In combat, a Shaman who knows Stormstrike sees its icon, with the same yellow glow, in the hint row above the swing
+timer whenever Stormstrike is off cooldown, and it goes as soon as you cast it. The client hides cooldowns in combat, so
+Tandem reads the cooldown's length out of combat and times it from your cast; until it has read one, it counts 20
+seconds. Out of combat the icon never shows.
 
 ## Shield missing
 
-A Shaman who knows Lightning Shield or Water Shield sees the shield's icon in the far-left slot above the target
-distance line, left of the Stormstrike slot, whenever neither shield is on. It shows in and out of combat: out of combat
-without a glow, in combat with the same yellow glow. It goes as soon as a shield is on, and stays hidden while you are
-dead or a ghost.
+A Shaman who knows Lightning Shield or Water Shield sees the shield's icon at the left end of the hint row in the
+screen's centre whenever neither shield is on. It shows in and out of combat: out of combat without a glow, in combat
+with the same yellow glow. It goes as soon as a shield is on, and stays hidden while you are dead or a ghost.
 
 Out of combat Tandem reads your buffs, so the icon is exact. The client hides buffs in combat, so there Tandem works it
-out from your shield casts and from buffs being added to or taken off you. That is best effort: after you recast a
-shield in combat, losing it again may only show the icon once combat ends. With `/tandem debug on`, each change is
-logged as a `shield: ...` line in `TandemDebug`.
+out from your shield casts, from buffs being added to or taken off you, and by counting the shield's charges: each
+hit that lands on you uses one (Lightning Shield only physical hits, Water Shield any), and the icon shows once none
+are left. The count starts from the charges read out of combat, or after a recast from the most seen (3 until more
+are seen). That is best effort, and combat end reads your buffs again. With `/tandem debug on`, each change and each
+charge is logged as a `shield: ...` line in `TandemDebug`.
 
 ## Five-second rule
 
-After you cast a spell that costs mana, a class that uses mana sees that spell's icon just under the player frame's mana
-bar, right of the weapon enchant proc icon, with a five-second cooldown swipe and the whole seconds left until spirit
-regenerates mana again. Casting another mana spell restarts it with that spell's icon, and it goes when the five seconds
-are up. The client hides your mana, so Tandem judges each cast from the spell's cost, which it learns out of combat from
-the spells on your action bars; a free spell, or one it has not learnt yet, shows nothing. Clearcasting and other free
-casts still show the icon.
+After you cast a spell that costs mana, a class that uses mana sees that spell's icon in the middle of the screen, at
+the right end of the hint row above the swing timer, with a five-second cooldown swipe and the whole seconds left until
+spirit regenerates mana again. Casting another mana spell restarts it with that spell's icon, and it goes when the five
+seconds are up. The client hides your mana, so Tandem judges each cast from the spell's cost, which it learns out of
+combat from the spells on your action bars; a free spell, or one it has not learnt yet, shows nothing. Clearcasting and
+other free casts still show the icon.
 
 ## Swing timer
 
 A Warrior, Rogue, Paladin, Shaman or Druid sees a silver countdown bar, in the game's own tooltip border and casting bar
-style with its spark, under the target distance line while auto attack is on. It is full at each main-hand swing and
-drains to empty at the next one, with the seconds left on its right. It turns gold shortly before the swing: a fifth of
-your swing time, at least 0.45 and at most 0.9 seconds, so a slow weapon warns you earlier to face your target. It is
-empty and blank until the first swing of a fight and once a swing is due. It goes when auto attack stops.
+style with its spark, under the hint row and above the target distance line while auto attack is on. It is full at each
+main-hand swing and drains to empty at the next one, with the seconds left on its right. It turns gold shortly before
+the swing: a fifth of your swing time, at least 0.45 and at most 0.9 seconds, so a slow weapon warns you earlier to face
+your target. It is empty and blank until the first swing of a fight and once a swing is due. It goes when auto attack
+stops.
 
 The client gives addons no combat log, so Tandem sees a swing as physical damage, a miss, dodge or parry on your
 target. A hit at the instant of one of your own casts (Stormstrike, Sinister Strike) is that ability's, not a swing;
@@ -798,11 +806,11 @@ the layout off restores them.
 
 ### Weapon enchant procs
 
-For a Shaman whose main hand carries Windfury, Flametongue or Frostbrand, an icon just under the player frame's mana
-bar shows that enchant's icon and how often it procs: procs per melee hit that lands, as a percentage (`-`
-before the first hit). Hover it for the enchant's name and its procs / hits; right-click it to start counting again.
-The counts are kept per character and per enchant, across reloads and logins, so switching enchants keeps each one's
-numbers.
+For a Shaman whose main hand carries Windfury, Flametongue or Frostbrand, an icon in the hint row in the middle of the
+screen, above the swing timer, shows that enchant's icon and how often it procs: procs per melee hit that lands, as a
+percentage (`-` before the first hit). Hover it for the enchant's name and its procs / hits; right-click it to start
+counting again. The counts are kept per character and per enchant, across reloads and logins, so switching enchants
+keeps each one's numbers.
 
 The client gives addons no combat log, so the counts come from the damage your target takes, seen only while your
 auto attack is on: a physical hit is a hit, a fire hit (Flametongue) or frost hit (Frostbrand) is a proc, and for
