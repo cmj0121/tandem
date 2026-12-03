@@ -620,13 +620,19 @@ entry you have learned:
 
 - `Cure Poison / Cure Disease`, once you know both, casts Cure Poison on a left click and Cure Disease on a right click,
   on the friend under your mouse, else on your friendly target, else on yourself.
-- `Call of the Elements / Call of the Ancestors`, once you know both, casts Call of the Elements on a left click and
-  Call of the Ancestors on a right click.
+- `Call of the Elements / Call of the Ancestors / Call of the Spirits / Totemic Recall`, once you know Call of the
+  Elements, casts Call of the Elements on a left click or its key, Call of the Ancestors on a right click or Shift,
+  Call of the Spirits with Alt and Totemic Recall with Ctrl. A call you have not learned yet is left out of the row's
+  title and of the macro, so before level 30 every click casts Call of the Elements (or, with Ctrl, Totemic Recall).
 - `Lesser Healing Wave / Healing Wave`, once you know both (Lesser Healing Wave comes at level 20), casts Lesser
   Healing Wave on a left click or its key and Healing Wave on a right click or Shift with its key, on your friendly
   target, else on yourself; unlike the cure, it never follows the mouseover. `/cast` uses the highest rank you know. A
   `Tandem Heal` macro made earlier, when it followed the mouseover, is rewritten the next time Tandem refreshes it out
   of combat.
+- `Nature's Swiftness / Healing Wave / Lightning Bolt`, once you know Nature's Swiftness (a talent), casts Nature's
+  Swiftness and then, now instant, Healing Wave on a left click or its key (on your friendly target, else on yourself)
+  or Lightning Bolt on your target on a right click or Shift with its key. While Nature's Swiftness is on cooldown the
+  macro still casts the Healing Wave or Lightning Bolt, at its normal cast time.
 - `Lightning Bolt / Chain Lightning`, once you know Lightning Bolt, casts Lightning Bolt on your target on a left click
   or its key and Chain Lightning on a right click or Shift with its key. Until you learn Chain Lightning the row shows
   only `Lightning Bolt`, every click casts Lightning Bolt, and the tooltip says `Chain Lightning not learned yet`.
@@ -635,6 +641,13 @@ entry you have learned:
   every click casts Earth Shock, and the tooltip says `Flame Shock not learned yet`.
 - `Stormstrike` switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet
   fighting), starts attacking and casts Stormstrike.
+- `Lightning Shield / Water Shield`, once you know Lightning Shield, casts Lightning Shield on a left click or its key
+  and Water Shield on a right click or Shift with its key. Until you learn Water Shield the row shows only
+  `Lightning Shield`, every click casts Lightning Shield, and the tooltip says `Water Shield not learned yet`.
+- `Water Breathing / Water Walking`, once you know Water Breathing, casts Water Breathing on a left click or its key and
+  Water Walking on a right click or Shift with its key, on your friendly target, else on yourself. Until you learn
+  Water Walking the row shows only `Water Breathing`, every click casts Water Breathing, and the tooltip says
+  `Water Walking not learned yet`.
 - `Astral Recall` casts Astral Recall on a left click, or uses your Hearthstone while Astral Recall is on cooldown; a
   right click always uses your Hearthstone. When the client hides the cooldown, a left click tries Astral Recall and
   falls back to the Hearthstone. The switch happens out of combat, so a cooldown that starts or ends in a fight takes
@@ -643,9 +656,10 @@ entry you have learned:
   ends. With no Hearthstone in your bags combat changes nothing, Astral Recall still casts, and the tooltip says
   `No Hearthstone in your bags`.
 
-An entry that does something else with Shift and its key (`Tandem Heal`, `Tandem Bolt`, `Tandem Shocks`) gets Shift only
-while that Shift+key combination is not bound to anything else; by default Shift+1 to Shift+6 switch action bar pages,
-so with the macro on keys 1 to 6 those reach the bar pages instead.
+An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Shield`, `Tandem Water`) gets the modifier only while that modifier+key
+combination is not bound to anything else; by default Shift+1 to Shift+6 switch action bar pages, so with the macro on
+keys 1 to 6 those reach the bar pages instead.
 
 Click a row: it casts that entry, becomes the button's pick and the list closes. `Astral Recall` is the exception: it
 casts and closes the list but never becomes the pick. The pick is saved per character, so
