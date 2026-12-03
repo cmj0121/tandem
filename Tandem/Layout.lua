@@ -6,9 +6,9 @@ local _, ns = ...
 -- row well above them, left and right of centre (the unit row), moves the chat frame bottom-left, the micro menu
 -- bottom-right under the bag row and the minimap and buffs top-right (each only when the client's Edit Mode has its
 -- system) and hides the other bars. Blizzard frames move only through Edit Mode, anchored to UIParent or to each other;
--- a frame Edit Mode cannot hide is faded with SetAlpha(0) and EnableMouse(false), both undone on off. In the healer
--- mode (per character) the party and raid frames move above the unit row, the target frame fades and the target of
--- target is hidden.
+-- a frame Edit Mode cannot hide is faded with SetAlpha(0) and EnableMouse(false) (its child frames' mouse off too), all
+-- undone on off. In the healer mode (per character) the party and raid frames move above the unit row, the target
+-- frame fades and the target of target is hidden.
 local Layout = {}
 ns.Layout = Layout
 
@@ -148,15 +148,36 @@ local function frameOf(name)
     return type(f) == "table" and f or nil
 end
 
+-- Turns the mouse off on every child frame of f, at any depth: a faded frame's children (the bag bar's buttons) keep
+-- their own mouse and still catch clicks meant for what lies under them. kids maps each child turned off to its mouse
+-- state before the first fade, for unfadeOne.
+local function muteChildren(f, kids)
+    local list = { pcall(f.GetChildren, f) }
+    if not list[1] then
+        return
+    end
+    for i = 2, #list do
+        local child = list[i]
+        if type(child) == "table" then
+            if kids[child] == nil then
+                kids[child] = call(child.IsMouseEnabled, child) and true or false
+            end
+            pcall(child.EnableMouse, child, false)
+            muteChildren(child, kids)
+        end
+    end
+end
+
 local function fade()
     for name in pairs(concealed) do
         local f = frameOf(name)
         if type(f) == "table" then
             if not faded[name] then
-                faded[name] = { alpha = call(f.GetAlpha, f) or 1, mouse = call(f.IsMouseEnabled, f) }
+                faded[name] = { alpha = call(f.GetAlpha, f) or 1, mouse = call(f.IsMouseEnabled, f), kids = {} }
             end
             pcall(f.SetAlpha, f, 0)
             pcall(f.EnableMouse, f, false)
+            muteChildren(f, faded[name].kids)
         end
     end
 end
@@ -168,6 +189,9 @@ local function unfadeOne(name)
         if was.mouse ~= nil then
             pcall(f.EnableMouse, f, was.mouse)
         end
+    end
+    for child, mouse in pairs(was.kids or {}) do
+        pcall(child.EnableMouse, child, mouse)
     end
     faded[name] = nil
 end

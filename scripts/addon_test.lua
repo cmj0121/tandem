@@ -6240,6 +6240,28 @@ do
     check("bag row: hidden when the layout is off", ctx.row().shown, false)
     check("bag row: BagsBar restored", ctx.state.frames.BagsBar.alpha .. " "
         .. tostring(ctx.state.frames.BagsBar.mouse), "1 true")
+
+    -- The faded bag bar's buttons keep their own mouse, so they must go off too, or the invisible backpack button
+    -- catches clicks meant for the micro menu under it.
+    local function button(mouse, ...)
+        local kids = { ... }
+        local b = { mouse = mouse }
+        function b.IsMouseEnabled(self) return self.mouse end
+        function b.EnableMouse(self, m) self.mouse = m end
+        function b.GetChildren() return unpack(kids) end
+        return b
+    end
+    local icon = button(true)
+    local backpack, slot, odd = button(true, icon), button(false), button(true)
+    odd.GetChildren = function() error("forbidden") end
+    ctx.state.frames.BagsBar.GetChildren = function() return backpack, slot, "text", odd end
+    ctx.run("layout on")
+    check("bag row: BagsBar's buttons take no clicks", tostring(backpack.mouse) .. " " .. tostring(icon.mouse) .. " "
+        .. tostring(slot.mouse) .. " " .. tostring(odd.mouse), "false false false false")
+    ctx.run("layout off")
+    check("bag row: BagsBar's buttons get their mouse back", tostring(backpack.mouse) .. " " .. tostring(icon.mouse)
+        .. " " .. tostring(slot.mouse) .. " " .. tostring(odd.mouse), "true true false true")
+    ctx.state.frames.BagsBar.GetChildren = nil
     ctx.fire("BAG_UPDATE_DELAYED")
     check("bag row: events while off keep it hidden", ctx.row().shown, false)
     check("bag row: no Blizzard frame hidden or hooked", #ctx.state.touched .. " " .. tostring(ctx.state.hooked),
