@@ -1,7 +1,7 @@
 local _, ns = ...
 
 -- The five-second rule (PLAN D1-D5): after the player casts a spell that costs mana, mana regeneration from spirit
--- pauses for five seconds. A 28 px icon right of the weapon enchant proc icon, under the player frame, shows the cast
+-- pauses for five seconds. A 28 px icon under the player frame's mana bar, right of the frame's centre, shows the cast
 -- spell's icon with a five-second cooldown swipe and the whole seconds left, and hides when the window ends; a recast
 -- restarts it. Forever keeps UnitPower secret, so the signal is the player's UNIT_SPELLCAST_SUCCEEDED plus the spell's
 -- C_Spell.GetSpellPowerCost: a plain read with a mana entry over 0 shows the icon, a plain read without one is free.
@@ -14,7 +14,7 @@ ns.FiveSecond = FiveSecond
 
 local WINDOW = 5
 local SIZE = 28
--- Under the player frame's mana bar like the proc icon (Procs' BELOW), one icon and a 4 px gap to its right.
+-- 8 px under the player frame's mana bar, 32 px right of the frame's centre.
 local X, BELOW = 32, 8
 local TICK = 0.1
 local SLOTS = 180
