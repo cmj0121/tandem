@@ -1,21 +1,18 @@
 local _, ns = ...
 
 -- The five-second rule (PLAN D1-D5): after the player casts a spell that costs mana, mana regeneration from spirit
--- pauses for five seconds. A 28 px icon in the screen's centre column, right of the proc icon, shows the cast
--- spell's icon with a five-second cooldown swipe and the whole seconds left, and hides when the window ends; a recast
--- restarts it. Forever keeps UnitPower secret, so the signal is the player's UNIT_SPELLCAST_SUCCEEDED plus the spell's
+-- pauses for five seconds. An icon in the centre column's hint row (HintRow, rightmost) shows the cast spell's icon
+-- with a five-second cooldown swipe and the whole seconds left, and hides when the window ends; a recast restarts it.
+-- Forever keeps UnitPower secret, so the signal is the player's UNIT_SPELLCAST_SUCCEEDED plus the spell's
 -- C_Spell.GetSpellPowerCost: a plain read with a mana entry over 0 shows the icon, a plain read without one is free.
--- Every plain read is remembered per spell id; a secret, raising or missing read falls back to that memory, and a
--- spell never read plainly shows nothing. The memory is filled out of combat from the action bars' spells at login,
--- when spells or a bar slot change, and when combat ends. Mana users only (UnitPowerType 0 at the cast). Clearcasting
--- and other free casts are not told apart. The events go on this module's own frame.
+-- Every plain read is remembered per spell id; a secret, raising or missing read falls back to that memory, and a spell
+-- never read plainly shows nothing. The memory is filled out of combat from the action bars' spells at login, when
+-- spells or a bar slot change, and when combat ends. Mana users only (UnitPowerType 0 at the cast). Clearcasting and
+-- other free casts are not told apart. The events go on this module's own frame.
 local FiveSecond = {}
 ns.FiveSecond = FiveSecond
 
 local WINDOW = 5
-local SIZE = 28
--- On the proc icon's row (centre -148, 28 px), right of it with a 4 px gap.
-local X, Y = 32, -148
 local TICK = 0.1
 local SLOTS = 180
 local MANA = 0
@@ -104,13 +101,11 @@ local function warm(slot)
     end
 end
 
--- Makes the hidden icon at its place in the centre column.
+-- Makes the hidden icon in the hint row.
 local function make()
     local f = CreateFrame("Frame", "TandemFiveSecondIcon", _G.UIParent)
     f:SetFrameStrata("MEDIUM")
     call(f.EnableMouse, f, false)
-    f:SetSize(SIZE, SIZE)
-    f:SetPoint("CENTER", _G.UIParent, "CENTER", X, Y)
     f.art = f:CreateTexture(nil, "ARTWORK")
     f.art:SetAllPoints(f)
     local ok, cd = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
@@ -124,6 +119,7 @@ local function make()
     f.count = host:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     f.count:SetPoint("CENTER", f, "CENTER", 0, 0)
     f:Hide()
+    ns.HintRow.Add(f, 5)
     icon = f
 end
 

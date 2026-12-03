@@ -27,8 +27,9 @@ local TICK = 0.1
 local FALLBACK_FONT = "Fonts\\FRIZQT__.TTF"
 local SIZE = 20
 local FLAGS = "THICKOUTLINE"
--- The pixel drop from the screen's centre to the text, so it sits under the player's character; tuned by eye in game.
-local DROP = 120
+-- The pixel drop from the screen's centre to the text, so it sits under the player's character, below the hint row
+-- (HintRow: centre -84) and the swing bar (Swing: centre -116, 20 px), 4 px under the bar.
+local DROP = 140
 local EVENTS = { "PLAYER_TARGET_CHANGED" }
 
 local call = ns.Store.Call

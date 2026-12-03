@@ -23,6 +23,7 @@ Crafts.lua
 ActionBorders.lua
 Trainer.lua
 View.lua
+HintRow.lua
 Check.lua
 Layout.lua
 Debug.lua

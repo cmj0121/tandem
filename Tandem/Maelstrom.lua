@@ -1,21 +1,21 @@
 local _, ns = ...
 
--- The Shaman's icons, in fixed slots (PLAN D4-D7), each with a yellow glow 1.8 times its size, fading in and hiding at
--- once. Two 40 px icons sit just above the distance text. Right: the Maelstrom Weapon icon while Maelstrom Weapon
--- makes Lightning Bolt instant. Forever's overlay events are unusable, but C_Spell.GetSpellInfo(403).castTime reads
--- plainly in combat and drops 300 ms a stack, to 0 at five (Maelstrom probe, 2026-11-20), so it shows only while that
--- cast time is a plain 0 and the bolt is known; a missing, secret or raising read hides it. Left: Stormstrike's icon,
--- while Stormstrike is known and ready. Its cooldown is read when plain (out of combat), and its length remembered; in
--- combat the cooldown is secret, so readiness comes from the last Stormstrike cast seen plus that length (else
--- STRIKE_LENGTH). Both show in combat only. The shield icon, 28 px in the status row under the distance text, left of
--- the weapon proc icon: while Lightning Shield (any rank, by name) or Water Shield is known and neither is on the
--- player, alive, in and out of combat, glowing in combat only. Forever's aura API raises in combat, so the buff is
--- scanned only out of combat: at login, on the player's UNIT_AURA and on combat end (retried once 0.5 s later if that
--- read raises), remembering the shield's aura instance id. In combat a shield cast marks it on with the id unknown;
--- UNIT_AURA's addedAuras relearns the id and its removal marks it off; with the id unknown it stays on until combat
--- ends. No aura API is called in combat or from the ticker. The player's UNIT_AURA and casts go on this module's own
--- event frame so Tandem's other aura handlers stay as they were; combat start and end come from Tandem's frame through
--- Maelstrom.OnEvent; a ticker reads every TICK seconds while in combat or an icon shows.
+-- The Shaman's icons in the centre column's hint row (HintRow, PLAN D4), each with a yellow glow 1.8 times its size,
+-- fading in and hiding at once. The Maelstrom Weapon icon while Maelstrom Weapon makes Lightning Bolt instant.
+-- Forever's overlay events are unusable, but C_Spell.GetSpellInfo(403).castTime reads plainly in combat and drops
+-- 300 ms a stack, to 0 at five (Maelstrom probe, 2026-11-20), so it shows only while that cast time is a plain 0 and
+-- the bolt is known; a missing, secret or raising read hides it. Stormstrike's icon, while Stormstrike is known and
+-- ready. Its cooldown is read when plain (out of combat), and its length remembered; in combat the cooldown is secret,
+-- so readiness comes from the last Stormstrike cast seen plus that length (else STRIKE_LENGTH). Both show in combat
+-- only. The shield icon: while Lightning Shield (any rank, by name) or Water Shield is known and neither is on the
+-- player, alive, in and out of combat, glowing in combat only. In the row, left to right: shield, Stormstrike,
+-- Maelstrom. Forever's aura API raises in combat, so the buff is scanned only out of combat: at login, on the player's
+-- UNIT_AURA and on combat end (retried once 0.5 s later if that read raises), remembering the shield's aura instance
+-- id. In combat a shield cast marks it on with the id unknown; UNIT_AURA's addedAuras relearns the id and its removal
+-- marks it off; with the id unknown it stays on until combat ends. No aura API is called in combat or from the ticker.
+-- The player's UNIT_AURA and casts go on this module's own event frame so Tandem's other aura handlers stay as they
+-- were; combat start and end come from Tandem's frame through Maelstrom.OnEvent; a ticker reads every TICK seconds
+-- while in combat or an icon shows.
 local Maelstrom = {}
 ns.Maelstrom = Maelstrom
 
@@ -31,18 +31,8 @@ local LIGHTNING_SHIELD = 324
 local WATER_SHIELD = 408510
 local MAX_AURAS = 40
 local RETRY = 0.5
-local SIZE = 40
-local GLOW = 72
--- The icons' centre below the screen's centre: the distance text's line (RangeText's DROP, 120, size 20) has its top
--- near -110, so the icons' bottom sits 4 px above it. Fixed slots: Stormstrike left, Maelstrom right.
-local Y = -86
-local STRIKE_X = -22
-local MAELSTROM_X = 22
--- The shield icon's slot in the status row (Procs: centre (0, -148), 28 px), left of the proc icon with a 4 px gap;
--- its glow keeps the 1.8 ratio.
-local SHIELD_X, SHIELD_Y = -32, -148
-local SHIELD_SIZE = 28
-local SHIELD_GLOW = 50
+-- The glow's size at the hint row's 36 px (1.8 times).
+local GLOW = 65
 local FADE = 0.15
 local TICK = 0.2
 local GLOW_TEXTURE = "Interface\\Buttons\\UI-ActionButton-Border"
@@ -51,11 +41,12 @@ local UNIT_EVENTS = { "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED" }
 
 local call = ns.Store.Call
 local registered = {}
--- Each icon: its frame name, slot and texture ids in order of preference; frame and visible once made.
-local maelstrom = { name = "TandemMaelstromIcon", x = MAELSTROM_X, textures = { MAELSTROM, MAELSTROM_ALT, BOLT } }
-local strike = { name = "TandemStormstrikeIcon", x = STRIKE_X, textures = { STORMSTRIKE } }
-local shield = { name = "TandemShieldIcon", x = SHIELD_X, y = SHIELD_Y, size = SHIELD_SIZE, glowSize = SHIELD_GLOW,
-    textures = { LIGHTNING_SHIELD, WATER_SHIELD }, preferKnown = true }
+-- Each icon: its frame name, place in the hint row and texture ids in order of preference; frame and visible once
+-- made.
+local maelstrom = { name = "TandemMaelstromIcon", order = 3, textures = { MAELSTROM, MAELSTROM_ALT, BOLT } }
+local strike = { name = "TandemStormstrikeIcon", order = 2, textures = { STORMSTRIKE } }
+local shield = { name = "TandemShieldIcon", order = 1, textures = { LIGHTNING_SHIELD, WATER_SHIELD },
+    preferKnown = true }
 -- The last Stormstrike cast's GetTime, and its cooldown length from the last plain read.
 local lastStrike, strikeLength
 -- Whether a shield is on the player (nil until first read, counted as on), the remembered shield's aura instance id,
@@ -132,13 +123,12 @@ local function texture(item)
     end
 end
 
--- Makes the icon's hidden frame at its fixed slot and size, the first time it is to show.
+-- Makes the icon's hidden frame in the hint row, the first time it is to show.
 local function make(item)
     local f = CreateFrame("Frame", item.name, _G.UIParent)
     f:SetFrameStrata("HIGH")
     call(f.EnableMouse, f, false)
-    f:SetSize(item.size or SIZE, item.size or SIZE)
-    f:SetPoint("CENTER", _G.UIParent, "CENTER", item.x, item.y or Y)
+    ns.HintRow.Add(f, item.order)
     local art = f:CreateTexture(nil, "ARTWORK")
     art:SetAllPoints(f)
     art:SetTexture(texture(item))
@@ -147,7 +137,7 @@ local function make(item)
     glow:SetTexture(GLOW_TEXTURE)
     call(glow.SetBlendMode, glow, "ADD")
     call(glow.SetVertexColor, glow, 1, 0.9, 0.2)
-    glow:SetSize(item.glowSize or GLOW, item.glowSize or GLOW)
+    glow:SetSize(GLOW, GLOW)
     glow:SetPoint("CENTER", f, "CENTER", 0, 0)
     local fade = call(f.CreateAnimationGroup, f)
     local alpha = fade and call(fade.CreateAnimation, fade, "Alpha")
