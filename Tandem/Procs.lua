@@ -20,7 +20,7 @@ ns.Procs = Procs
 
 local SIZE = 28
 -- How far below the player frame's mana bar the icon's top sits.
-local BELOW = 2
+local BELOW = 8
 -- UNIT_COMBAT schools.
 local PHYSICAL, FIRE, FROST = 1, 4, 16
 -- Seconds: a target event this close after one of the player's casts is that cast's; a physical swing this close
