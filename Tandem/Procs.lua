@@ -19,7 +19,7 @@ local Procs = {}
 ns.Procs = Procs
 
 local SIZE = 28
--- How far below the player frame's bottom edge the icon's top sits: tight under it, over Blizzard's totem icons.
+-- How far below the player frame's mana bar the icon's top sits.
 local BELOW = 2
 -- UNIT_COMBAT schools.
 local PHYSICAL, FIRE, FROST = 1, 4, 16
@@ -164,15 +164,9 @@ local function create()
     button:Hide()
 end
 
--- Places the icon centred tight under the player frame, over its totem icons; false without one.
+-- Places the icon centred under the player frame, just under its mana bar; false without one.
 function place()
-    local player = _G.PlayerFrame
-    if not button or type(player) ~= "table" then
-        return false
-    end
-    button:ClearAllPoints()
-    button:SetPoint("TOP", player, "BOTTOM", 0, -BELOW)
-    return true
+    return button ~= nil and ns.View.UnderPlayer(button, 0, BELOW, "procs")
 end
 
 -- Reads the main hand's enchant into family (nil for none or one without procs); read when auto attack starts and
