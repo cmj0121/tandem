@@ -10707,8 +10707,8 @@ do
     check("flyout: the arrow and the list are secure handlers", arrow.template .. " " .. list.template .. " "
         .. tostring(arrow.parent == main) .. " " .. tostring(list.parent == main),
         "SecureHandlerClickTemplate SecureHandlerBaseTemplate true true")
-    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(7) ~= nil) .. " "
-        .. tostring(ctx.row(8) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
+    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(10) ~= nil) .. " "
+        .. tostring(ctx.row(11) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
         "true true SecureActionButtonTemplate true")
     check("flyout: aura events registered once it exists",
         tostring(ctx.frame.registered.UNIT_AURA) .. " " .. tostring(ctx.frame.registered.GROUP_ROSTER_UPDATE),
@@ -10755,16 +10755,17 @@ do
     check("flyout: the secure snippets are wired",
         tostring(arrow.attrs._onclick == ctx.addon.Flyout.SNIPPETS.arrow) .. " "
             .. tostring(arrow.refs.list == list) .. " " .. tostring(list.refs.main == main) .. " " .. #ctx.wraps,
-        "true true true 8")
+        "true true true 11")
     local wrapped = {}
     for _, w in ipairs(ctx.wraps) do
-        wrapped[#wrapped + 1] = (w.frame == main and "main" or tostring(w.frame.name):match("%d$")) .. ":"
+        wrapped[#wrapped + 1] = (w.frame == main and "main" or tostring(w.frame.name):match("%d+$")) .. ":"
             .. w.script .. ":" .. tostring(w.header == list) .. ":"
             .. tostring(w.pre == ctx.addon.Flyout.SNIPPETS[w.frame == main and "main" or "row"])
     end
     check("flyout: each row and the main button wrapped by the list", table.concat(wrapped, " "),
         "1:OnClick:true:true 2:OnClick:true:true 3:OnClick:true:true 4:OnClick:true:true 5:OnClick:true:true "
-            .. "6:OnClick:true:true 7:OnClick:true:true main:OnClick:true:true")
+            .. "6:OnClick:true:true 7:OnClick:true:true 8:OnClick:true:true 9:OnClick:true:true "
+            .. "10:OnClick:true:true main:OnClick:true:true")
 
     check("flyout: the list starts closed", list.shown, false)
     ctx.click(arrow)
@@ -10922,7 +10923,7 @@ do
         .. " " .. tostring(list.template) .. " " .. main.template .. " " .. ctx.row(1).template .. " " .. #ctx.wraps,
         "nil nil SecureActionButtonTemplate SecureActionButtonTemplate 0")
     check("flyout insecure: logged at login", debugText(ctx.env):match("flyout login: class=SHAMAN ready=true "
-        .. "secure=false rows=7") ~= nil, true)
+        .. "secure=false rows=10") ~= nil, true)
     ctx.click(arrow)
     check("flyout insecure: the arrow opens the list out of combat", list.shown, true)
     ctx.click(ctx.row(2))
@@ -11243,7 +11244,7 @@ do
     ctx.state.combat = false
     ctx.fire("PLAYER_REGEN_ENABLED")
     check("flyout: set up at combat's end", tostring(main.shown) .. " " .. main.attrs.entry .. " " .. #ctx.wraps,
-        "true cure 8")
+        "true cure 11")
 end
 
 -- Mute button: left of the class macro button (or the rod button, or the bag row) while the layout is on, flipping
@@ -11680,10 +11681,13 @@ local MACRO_NAMES = {
     enUS = { [526] = "Cure Poison", [2870] = "Cure Disease", [17364] = "Stormstrike", [556] = "Astral Recall",
         [66842] = "Call of the Elements", [66843] = "Call of the Ancestors", [8004] = "Lesser Healing Wave",
         [331] = "Healing Wave", [403] = "Lightning Bolt", [421] = "Chain Lightning", [8042] = "Earth Shock",
-        [8050] = "Flame Shock" },
+        [8050] = "Flame Shock", [66844] = "Call of the Spirits", [36936] = "Totemic Recall",
+        [16188] = "Nature's Swiftness", [324] = "Lightning Shield", [408510] = "Water Shield",
+        [131] = "Water Breathing", [546] = "Water Walking" },
     zhTW = { [526] = "解毒術", [2870] = "祛病術", [17364] = "風暴打擊", [556] = "星界傳送", [66842] = "元素召喚",
         [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波", [403] = "閃電箭", [421] = "閃電鏈",
-        [8042] = "地震術", [8050] = "烈焰震擊" },
+        [8042] = "地震術", [8050] = "烈焰震擊", [66844] = "靈魂召喚", [36936] = "圖騰召回", [16188] = "自然迅捷",
+        [324] = "閃電之盾", [408510] = "水之盾", [131] = "水下呼吸", [546] = "水上行走" },
 }
 local function loadClassMacros(opts)
     opts = opts or {}
@@ -11801,40 +11805,118 @@ do
     check("class macros debug: each totems spell logged, 66843 even with 66842 unknown",
         tostring(text:match("class macros: totems 66842 known=false") ~= nil) .. " "
             .. tostring(text:match("class macros: totems 66843 known=false") ~= nil), "true true")
-    check("class macros debug: totems logged once per login", select(2, text:gsub("totems %d+ known", "")), 2)
+    check("class macros debug: totems logged once per login", select(2, text:gsub("totems %d+ known", "")), 4)
 end
 
--- The totems entry (D1, D2): Call of the Elements on a left click, Call of the Ancestors on a right click, shown
--- once both are known.
+-- The heal entry's targeting clauses, also the water entry's: the first spell plain, the second on a right click or
+-- with Shift, each on the friendly living target, else the player.
+local HEAL_LEFT = "[nobtn:2,nomod:shift,@target,help,nodead][nobtn:2,nomod:shift,@player]"
+local HEAL_RIGHT = "[@target,help,nodead][@player]"
+
+-- The totems entry: Call of the Elements plain, Call of the Ancestors on a right click or with Shift, Call of the
+-- Spirits with Alt, Totemic Recall with Ctrl; shown once Call of the Elements is known, each other clause only while
+-- its spell is known.
 do
     local ctx = loadClassMacros()
     ctx.known[526], ctx.known[2870], ctx.known[17364] = true, true, true
-    ctx.known[66842] = true
-    check("totems: not shown with only Call of the Elements", ctx.ids(), "cure,stormstrike")
-    ctx.known[66842], ctx.known[66843] = nil, true
-    check("totems: not shown with only Call of the Ancestors", ctx.ids(), "cure,stormstrike")
-    ctx.known[66842] = true
-    check("totems: after cure once both are known", ctx.ids(), "cure,totems,stormstrike")
+    ctx.known[66843], ctx.known[66844], ctx.known[36936] = true, true, true
+    check("totems: not shown without Call of the Elements", ctx.ids(), "cure,stormstrike")
+    ctx.known[66842], ctx.known[66843], ctx.known[66844], ctx.known[36936] = true, nil, nil, nil
+    check("totems: after cure with only Call of the Elements", ctx.ids(), "cure,totems,stormstrike")
     local e = ctx.list()[2]
-    check("totems: fields, icon of 66842", table.concat({ e.title, e.icon, e.macro, #e.kinds }, " | "),
-        "Call of the Elements / Call of the Ancestors | icon66842 | Tandem Totems | 0")
-    check("totems: body", e.body, "#showtooltip\n/cast [btn:2] Call of the Ancestors; Call of the Elements")
-    check("totems: description", e.description,
-        "Left-click casts Call of the Elements, right-click casts Call of the Ancestors")
+    check("totems: one-call fields and body", table.concat({ e.title, e.icon, e.macro, #e.kinds, e.body }, " | "),
+        "Call of the Elements | icon66842 | Tandem Totems | 0 | #showtooltip\n/cast Call of the Elements")
+    ctx.known[36936] = true
+    e = ctx.list()[2]
+    check("totems: Totemic Recall joins before Call of the Ancestors", e.title .. " | " .. e.body,
+        "Call of the Elements / Totemic Recall | #showtooltip\n/cast [mod:ctrl] Totemic Recall; Call of the Elements")
+    ctx.known[66843] = true
+    e = ctx.list()[2]
+    check("totems: body without Call of the Spirits", e.body, "#showtooltip\n/cast [mod:ctrl] Totemic Recall; "
+        .. "[btn:2][mod:shift] Call of the Ancestors; Call of the Elements")
+    ctx.known[66844] = true
+    e = ctx.list()[2]
+    check("totems: all four", e.title .. " | " .. e.body, "Call of the Elements / Call of the Ancestors / Call of the "
+        .. "Spirits / Totemic Recall | #showtooltip\n/cast [mod:ctrl] Totemic Recall; [mod:alt] Call of the Spirits; "
+        .. "[btn:2][mod:shift] Call of the Ancestors; Call of the Elements")
+    check("totems: body fits the 255-byte macro limit", #e.body <= 255, true)
+    check("totems: description", e.description, "Left-click casts Call of the Elements, right-click or Shift casts "
+        .. "Call of the Ancestors, Alt casts Call of the Spirits, Ctrl casts Totemic Recall")
 end
 
 do
     local ctx = loadClassMacros({ locale = "zhTW" })
-    ctx.known[66842], ctx.known[66843] = true, true
+    ctx.known[66842], ctx.known[66843], ctx.known[66844], ctx.known[36936] = true, true, true, true
     local e = ctx.list()[1]
-    check("zhTW totems: body and description", e.body .. " | " .. e.description,
-        "#showtooltip\n/cast [btn:2] 先祖召喚; 元素召喚 | 左鍵施放元素召喚，右鍵施放先祖召喚")
+    check("zhTW totems: body and description", e.body .. " | " .. e.description, "#showtooltip\n/cast [mod:ctrl] "
+        .. "圖騰召回; [mod:alt] 靈魂召喚; [btn:2][mod:shift] 先祖召喚; 元素召喚 | 左鍵施放元素召喚，右鍵或 Shift 施放"
+        .. "先祖召喚，Alt 施放靈魂召喚，Ctrl 施放圖騰召回")
+    check("zhTW totems: body fits the 255-byte macro limit", #e.body <= 255, true)
+end
+
+-- The swift entry: Nature's Swiftness, then Healing Wave on the friendly living target, else the player, or Lightning
+-- Bolt on a right click or with Shift; shown once all three are known.
+do
+    local ctx = loadClassMacros()
+    ctx.known[331], ctx.known[403] = true, true
+    check("swift: not shown without Nature's Swiftness", ctx.ids(), "bolt")
+    ctx.known[16188], ctx.known[403] = true, nil
+    check("swift: not shown without Lightning Bolt", ctx.ids(), "")
+    ctx.known[403] = true
+    check("swift: after heal, before bolt", ctx.ids(), "swift,bolt")
+    local e = ctx.list()[1]
+    check("swift: fields", table.concat({ e.title, e.icon, e.macro, #e.kinds }, " | "),
+        "Nature's Swiftness / Healing Wave / Lightning Bolt | icon16188 | Tandem Swift | 0")
+    check("swift: body", e.body, "#showtooltip\n/cast Nature's Swiftness\n/cast [btn:2][mod:shift] Lightning Bolt; "
+        .. "[@target,help,nodead][@player] Healing Wave")
+    check("swift: description", e.description, "Casts Nature's Swiftness, then Healing Wave on a left click or your "
+        .. "key (on your friendly target, else yourself), Lightning Bolt on a right click or Shift with your key")
+end
+
+-- The shield and water entries: shown once the first spell is known, the one-spell body until the second is known;
+-- water casts on the friendly living target, else the player.
+do
+    local ctx = loadClassMacros()
+    ctx.known[408510], ctx.known[546] = true, true
+    check("shield/water: not shown with only the second spell", ctx.ids(), "")
+    ctx.known[408510], ctx.known[546] = nil, nil
+    ctx.known[324], ctx.known[131], ctx.known[556] = true, true, true
+    check("shield/water: in order before recall", ctx.ids(), "shield,water,recall")
+    local l = ctx.list()
+    local function fields(e)
+        return table.concat({ e.title, e.icon, e.macro, #e.kinds, tostring(e.note), e.body }, " | ")
+    end
+    check("shield: one-spell fields", fields(l[1]), "Lightning Shield | icon324 | Tandem Shield | 0 | Water Shield "
+        .. "not learned yet | #showtooltip\n/cast Lightning Shield")
+    check("water: one-spell fields", fields(l[2]), "Water Breathing | icon131 | Tandem Water | 0 | Water Walking "
+        .. "not learned yet | #showtooltip\n/cast [@target,help,nodead][@player] Water Breathing")
+    ctx.known[408510], ctx.known[546] = true, true
+    l = ctx.list()
+    check("shield: pair fields", fields(l[1]), "Lightning Shield / Water Shield | icon324 | Tandem Shield | 0 | nil | "
+        .. "#showtooltip\n/cast [btn:2][mod:shift] Water Shield; Lightning Shield")
+    check("water: pair fields", fields(l[2]), "Water Breathing / Water Walking | icon131 | Tandem Water | 0 | nil | "
+        .. "#showtooltip\n/cast " .. HEAL_LEFT .. " Water Breathing; " .. HEAL_RIGHT .. " Water Walking")
+    check("shield/water: descriptions", l[1].description .. " | " .. l[2].description, "Left-click or your key casts "
+        .. "Lightning Shield, right-click or Shift with your key casts Water Shield | Left-click or your key casts "
+        .. "Water Breathing, right-click or Shift with your key casts Water Walking, on your friendly target, else "
+        .. "yourself")
+end
+
+do
+    local ctx = loadClassMacros({ locale = "zhTW" })
+    ctx.known[16188], ctx.known[331], ctx.known[403], ctx.known[324], ctx.known[131] = true, true, true, true, true
+    local l = ctx.list()
+    check("zhTW swift/shield/water: notes and descriptions", table.concat({ l[1].description, l[3].note,
+        l[3].description, l[4].note, l[4].description }, " | "), "先施放自然迅捷，再以左鍵或按鍵施放治療波（對友方目標，"
+        .. "否則對自己），右鍵或 Shift 加按鍵施放閃電箭 | 尚未學會水之盾 | 左鍵或按鍵施放閃電之盾，右鍵或 Shift 加按鍵"
+        .. "施放水之盾 | 尚未學會水上行走 | 左鍵或按鍵施放水下呼吸，右鍵或 Shift 加按鍵施放水上行走，對友方目標施放，"
+        .. "否則對自己")
+    ctx.known[546] = true
+    check("zhTW water: pair body fits the 255-byte macro limit", #ctx.list()[4].body <= 255, true)
 end
 
 -- The heal entry (D1-D4): Lesser Healing Wave on a left click or the key, Healing Wave on a right click or with
 -- Shift, on the friendly living target, else the player (no mouseover); shown once both are known.
-local HEAL_LEFT = "[nobtn:2,nomod:shift,@target,help,nodead][nobtn:2,nomod:shift,@player]"
-local HEAL_RIGHT = "[@target,help,nodead][@player]"
 
 do
     local ctx = loadClassMacros()

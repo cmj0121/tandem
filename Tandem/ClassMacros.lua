@@ -9,7 +9,11 @@ local Cure = ns.Cure
 local call = ns.Store.Call
 
 local STORMSTRIKE = "#showtooltip %s\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast %s"
-local TOTEMS = "#showtooltip\n/cast [btn:2] %s; %s"
+-- Nature's Swiftness, then Healing Wave on the friendly living target, else the player; Lightning Bolt instead on a
+-- right click or with Shift.
+local SWIFT = "#showtooltip\n/cast %s\n/cast [btn:2][mod:shift] %s; [@target,help,nodead][@player] %s"
+-- One spell on the friendly living target, else the player.
+local FRIENDLY = "#showtooltip\n/cast [@target,help,nodead][@player] %s"
 -- The second spell on a right click or with Shift, else the first; the single form while only the first is known.
 local PAIR = "#showtooltip\n/cast [btn:2][mod:shift] %s; %s"
 local SINGLE = "#showtooltip\n/cast %s"
@@ -40,6 +44,28 @@ local function pair(names)
     return PAIR:format(names[2], names[1])
 end
 
+-- The totems body for the known calls: Call of the Elements plain, Call of the Ancestors on a right click or with
+-- Shift, Call of the Spirits with Alt and Totemic Recall with Ctrl, each clause only while its spell is known.
+local function totems(names)
+    local clauses = {}
+    for _, c in ipairs({ { 4, "[mod:ctrl] " }, { 3, "[mod:alt] " }, { 2, "[btn:2][mod:shift] " } }) do
+        if names[c[1]] then
+            clauses[#clauses + 1] = c[2] .. names[c[1]]
+        end
+    end
+    clauses[#clauses + 1] = names[1]
+    return "#showtooltip\n/cast " .. table.concat(clauses, "; ")
+end
+
+-- The first spell on a left click or the key, the second on a right click or with Shift, both on the friendly living
+-- target, else the player; the single form while only the first is known.
+local function friendlyPair(names)
+    if names[2] == nil then
+        return FRIENDLY:format(names[1])
+    end
+    return HEAL:format(names[1], names[2])
+end
+
 local function hearthCount()
     local n = call(C_Item and C_Item.GetItemCount, HEARTHSTONE)
     if n == nil then
@@ -59,6 +85,7 @@ ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 -- its character macro's name, the debuff types it cures, its description (an enUS locale key) and its macro body
 -- for the spells' localized names and the recall state (RecallState); optional = n lets the spells from index n on
 -- be unknown, the entry then showing with the known ones before the first unknown (names[n] and on nil); logKnown
+-- sparse = n lets each spell from index n on be unknown on its own, names[i] then nil and the others kept; logKnown
 -- debug-logs whether each of its spells is known, once per login; noPick keeps its row from becoming the pick;
 -- note(names) returns an enUS locale key the tooltip adds, or nil; combat returns whether its body has a combat
 -- clause, and combatIcon the icon the row then shows, or nil.
@@ -72,12 +99,11 @@ ClassMacros.ENTRIES = {
             end,
         },
         {
-            id = "totems", spells = { 66842, 66843 }, macro = "Tandem Totems", kinds = {}, logKnown = true,
-            description = "Left-click casts Call of the Elements, right-click casts Call of the "
-                .. "Ancestors",
-            body = function(names)
-                return TOTEMS:format(names[2], names[1])
-            end,
+            id = "totems", spells = { 66842, 66843, 66844, 36936 }, sparse = 2, macro = "Tandem Totems", kinds = {},
+            logKnown = true,
+            description = "Left-click casts Call of the Elements, right-click or Shift casts Call of the Ancestors, "
+                .. "Alt casts Call of the Spirits, Ctrl casts Totemic Recall",
+            body = totems,
         },
         {
             id = "heal", spells = { 8004, 331 }, macro = "Tandem Heal", kinds = {}, logKnown = true,
@@ -85,6 +111,14 @@ ClassMacros.ENTRIES = {
                 .. "Healing Wave",
             body = function(names)
                 return HEAL:format(names[1], names[2])
+            end,
+        },
+        {
+            id = "swift", spells = { 16188, 331, 403 }, macro = "Tandem Swift", kinds = {}, logKnown = true,
+            description = "Casts Nature's Swiftness, then Healing Wave on a left click or your key (on your friendly "
+                .. "target, else yourself), Lightning Bolt on a right click or Shift with your key",
+            body = function(names)
+                return SWIFT:format(names[1], names[3], names[2])
             end,
         },
         {
@@ -111,6 +145,25 @@ ClassMacros.ENTRIES = {
                 .. "not yet fighting), starts attacking and casts Stormstrike",
             body = function(names)
                 return STORMSTRIKE:format(names[1], names[1])
+            end,
+        },
+        {
+            id = "shield", spells = { 324, 408510 }, optional = 2, macro = "Tandem Shield", kinds = {},
+            logKnown = true,
+            description = "Left-click or your key casts Lightning Shield, right-click or Shift with your key casts "
+                .. "Water Shield",
+            body = pair,
+            note = function(names)
+                return names[2] == nil and "Water Shield not learned yet" or nil
+            end,
+        },
+        {
+            id = "water", spells = { 131, 546 }, optional = 2, macro = "Tandem Water", kinds = {}, logKnown = true,
+            description = "Left-click or your key casts Water Breathing, right-click or Shift with your key casts "
+                .. "Water Walking, on your friendly target, else yourself",
+            body = friendlyPair,
+            note = function(names)
+                return names[2] == nil and "Water Walking not learned yet" or nil
             end,
         },
         {
@@ -159,7 +212,8 @@ local function logKnown(e)
 end
 
 -- The localized names of the entry's spells and its first spell's icon, or nil when one is unknown or unnamed; for
--- an optional entry the names before its first unknown or unnamed optional spell.
+-- an optional entry the names before its first unknown or unnamed optional spell, for a sparse one every known and
+-- named spell's at its index.
 local function resolve(e)
     logKnown(e)
     local names, icon = {}, nil
@@ -170,12 +224,24 @@ local function resolve(e)
             if e.optional and i >= e.optional then
                 break
             end
-            return nil
+            if not (e.sparse and i >= e.sparse) then
+                return nil
+            end
+            name = nil
         end
         names[i] = name
-        icon = icon or spellIcon
+        icon = icon or (name and spellIcon)
     end
     return names, icon
+end
+
+-- The names in index order up to n, skipping a sparse entry's unknown ones.
+local function present(names, n)
+    local out = {}
+    for i = 1, n do
+        out[#out + 1] = names[i]
+    end
+    return out
 end
 
 local function copy(list)
@@ -243,7 +309,7 @@ function ClassMacros.List(classFile, state)
             local combat = e.combat and e.combat() or nil
             shown[#shown + 1] = {
                 id = e.id,
-                title = table.concat(names, " / "),
+                title = table.concat(present(names, #e.spells), " / "),
                 icon = icon,
                 body = body,
                 cast = (body:gsub("^#showtooltip[^\n]*\n", "")),

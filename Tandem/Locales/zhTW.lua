@@ -79,7 +79,17 @@ L["Character macros full: no room for this macro"] = "角色巨集已滿：沒�
 L["Click to choose the button's macro"] = "點擊選擇按鈕要用的巨集"
 L["Choosing waits until combat ends"] = "要等戰鬥結束才能選擇"
 L["Left-click cures poison, right-click cures disease"] = "左鍵解除中毒，右鍵解除疾病"
-L["Left-click casts Call of the Elements, right-click casts Call of the Ancestors"] = "左鍵施放元素召喚，右鍵施放先祖召喚"
+L["Left-click casts Call of the Elements, right-click or Shift casts Call of the Ancestors, Alt casts Call of the "
+    .. "Spirits, Ctrl casts Totemic Recall"] = "左鍵施放元素召喚，右鍵或 Shift 施放先祖召喚，Alt 施放靈魂召喚，Ctrl 施放圖騰召回"
+L["Casts Nature's Swiftness, then Healing Wave on a left click or your key (on your friendly target, else yourself), "
+    .. "Lightning Bolt on a right click or Shift with your key"] =
+    "先施放自然迅捷，再以左鍵或按鍵施放治療波（對友方目標，否則對自己），右鍵或 Shift 加按鍵施放閃電箭"
+L["Left-click or your key casts Lightning Shield, right-click or Shift with your key casts Water Shield"] =
+    "左鍵或按鍵施放閃電之盾，右鍵或 Shift 加按鍵施放水之盾"
+L["Water Shield not learned yet"] = "尚未學會水之盾"
+L["Left-click or your key casts Water Breathing, right-click or Shift with your key casts Water Walking, on your "
+    .. "friendly target, else yourself"] = "左鍵或按鍵施放水下呼吸，右鍵或 Shift 加按鍵施放水上行走，對友方目標施放，否則對自己"
+L["Water Walking not learned yet"] = "尚未學會水上行走"
 L["Left-click or your key casts Lesser Healing Wave, right-click or Shift with your key casts Healing Wave"] =
     "左鍵或按鍵施放次級治療波，右鍵或 Shift+按鍵施放治療波"
 L["Left-click or your key casts Lightning Bolt on your target, right-click or Shift with your key casts Chain "
