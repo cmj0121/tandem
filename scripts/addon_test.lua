@@ -1293,6 +1293,7 @@ local function newWidget(ui, kind, name, parent, template)
 end
 
 function WIDGET.CreateFontString(w) return newWidget(w.ui, "FontString", nil, w) end
+function WIDGET.GetEffectiveScale(w) return w.effectiveScale or 1 end
 function WIDGET.CreateTexture(w) return newWidget(w.ui, "Texture", nil, w) end
 function WIDGET.SetDataProvider(w, provider)
     w.provider = provider
@@ -8435,6 +8436,260 @@ do
     b.combat = false
 end
 
+-- The shield-missing icon (PLAN D1-D3): for a Shaman knowing Lightning Shield or Water Shield, at the far-left slot
+-- while neither buff is on the player and alive, in and out of combat, glowing in combat only. Buffs are scanned only
+-- out of combat (login, player UNIT_AURA, combat end with one retry); in combat a shield cast (by name, any rank)
+-- marks it on, UNIT_AURA's addedAuras relearns the instance id and its removal marks it off.
+do
+    local sh = { known = { [324] = true }, combat = false, dead = false, buffs = {}, auraCalls = 0, combatCalls = 0 }
+    local names = { [324] = "Lightning Shield", [325] = "Lightning Shield", [408510] = "Water Shield",
+        [403] = "Lightning Bolt", [8042] = "Earth Shock" }
+    local SECRET = setmetatable({}, { __eq = function() error("secret") end,
+        __concat = function() error("secret") end, __index = function() error("secret") end })
+    local function auraCall()
+        sh.auraCalls = sh.auraCalls + 1
+        if sh.combat then
+            sh.combatCalls = sh.combatCalls + 1
+            error("blocked")
+        end
+    end
+    local shieldEnv = {
+        issecretvalue = function(v) return rawequal(v, SECRET) end,
+        InCombatLockdown = function() return sh.combat end,
+        IsPlayerSpell = function(id) return sh.known[id] == true end,
+        UnitIsDeadOrGhost = function() return sh.dead end,
+        C_Spell = {
+            GetSpellInfo = function(id)
+                if id == 403 then return { castTime = 1500, name = names[id] } end
+                return names[id] and { name = names[id] } or nil
+            end,
+            GetSpellTexture = function(id) return ({ [324] = "lsIcon", [408510] = "wsIcon" })[id] end,
+        },
+        C_UnitAuras = {
+            GetAuraDataByIndex = function(unit, i, filter)
+                auraCall()
+                if sh.raise then error("raise") end
+                return unit == "player" and filter == "HELPFUL" and sh.buffs[i] or nil
+            end,
+            GetAuraDataBySpellName = auraCall, GetPlayerAuraBySpellID = auraCall,
+        },
+        UnitBuff = auraCall,
+        UnitAura = auraCall,
+    }
+    local function named(ctx, name)
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.name == name then
+                return w
+            end
+        end
+        return nil
+    end
+    local function shown(ctx)
+        local w = named(ctx, "TandemShieldIcon")
+        return w and w.shown or false
+    end
+    local function glowing(ctx)
+        local icon = named(ctx, "TandemShieldIcon")
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.parent == icon and w.kind == "Texture" and w.blend then
+                return w.shown
+            end
+        end
+    end
+    local function unitEvent(ctx, event, unit, ...)
+        local w = named(ctx, "TandemMaelstromEvents")
+        w.scripts.OnEvent(w, event, unit, ...)
+    end
+    local function tick(ctx)
+        for _, t in ipairs(ctx.tickers) do
+            if t.interval == 0.2 then
+                t.fn()
+            end
+        end
+    end
+    local function start(env)
+        local ctx = loadShaman({ env = env or shieldEnv, class = sh.class })
+        ctx.env.TandemDebug = { on = true, log = {} }
+        ctx.env.C_Timer.After = function(delay, fn) sh.after = { delay, fn } end
+        ctx.fire("PLAYER_LOGIN")
+        return ctx
+    end
+    local function shieldLog(ctx)
+        local lines = {}
+        for _, line in ipairs(ctx.env.TandemDebug.log) do
+            lines[#lines + 1] = line:match("(shield: .*)$")
+        end
+        return table.concat(lines, " / ")
+    end
+
+    sh.class = "WARRIOR"
+    local ctx = start()
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    check("shield icon: another class gets no icon and no aura read",
+        tostring(named(ctx, "TandemShieldIcon")) .. " " .. sh.auraCalls, "nil 0")
+    sh.class, sh.combat = nil, false
+
+    sh.known = {}
+    ctx = start()
+    unitEvent(ctx, "UNIT_AURA", "player")
+    check("shield icon: no shield known, no icon and no aura read", tostring(named(ctx, "TandemShieldIcon")) .. " "
+        .. sh.auraCalls, "nil 0")
+
+    sh.known = { [324] = true }
+    ctx = start()
+    local icon = named(ctx, "TandemShieldIcon")
+    local p = icon.points[1]
+    local art
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.parent == icon and w.kind == "Texture" and not w.blend then
+            art = w
+        end
+    end
+    check("shield icon: no shield at login shows it out of combat without glow, 40 px at (-66, -106)",
+        ("%s %s %s %s %s %s %d %s"):format(tostring(icon.shown), tostring(glowing(ctx)), p[1], p[2].name, p[4],
+            p[5], icon.width, art.texture), "true false CENTER UIParent -66 -106 40 lsIcon")
+    check("shield icon: the login read is logged", shieldLog(ctx), "shield: off via login")
+
+    sh.buffs = { { name = "Lightning Shield", spellId = 325, auraInstanceID = 7 } }
+    unitEvent(ctx, "UNIT_AURA", "player")
+    check("shield icon: a shield buff of another rank, by name, hides it out of combat", shown(ctx), false)
+    local calls = sh.auraCalls
+    for _ = 1, 5 do
+        tick(ctx)
+    end
+    sh.buffs = {}
+    tick(ctx)
+    check("shield icon: the ticker never reads auras", sh.auraCalls .. " " .. tostring(shown(ctx)), calls .. " false")
+
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    unitEvent(ctx, "UNIT_AURA", "player", { removedAuraInstanceIDs = { 3 } })
+    local other = shown(ctx)
+    unitEvent(ctx, "UNIT_AURA", "player", { removedAuraInstanceIDs = { 7 } })
+    check("shield icon: in combat another removal keeps it hidden; the remembered id's removal shows it with glow",
+        tostring(other) .. " " .. tostring(shown(ctx)) .. " " .. tostring(glowing(ctx)), "false true true")
+
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 408510)
+    local water = shown(ctx)
+    unitEvent(ctx, "UNIT_AURA", "player", { removedAuraInstanceIDs = { 7 } })
+    tick(ctx)
+    check("shield icon: a shield cast in combat hides it; with no id learnt it stays hidden",
+        tostring(water) .. " " .. tostring(shown(ctx)), "false false")
+
+    unitEvent(ctx, "UNIT_AURA", "player", { addedAuras = { { name = "Lightning Shield", spellId = 325,
+        auraInstanceID = 9 } } })
+    unitEvent(ctx, "UNIT_AURA", "player", { removedAuraInstanceIDs = { 9 } })
+    check("shield icon: an addedAuras shield relearns the id; its removal shows it", shown(ctx), true)
+
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 325)
+    local byName = shown(ctx)
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", SECRET)
+    unitEvent(ctx, "UNIT_AURA", "player", { addedAuras = { { name = SECRET, spellId = SECRET,
+        auraInstanceID = SECRET } }, removedAuraInstanceIDs = { SECRET } })
+    unitEvent(ctx, "UNIT_AURA", "player", SECRET)
+    check("shield icon: a cast of another rank hides it by name; secret casts and updateInfo keep it hidden",
+        tostring(byName) .. " " .. tostring(shown(ctx)), "false false")
+
+    sh.combat = false
+    ctx = start()
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 8042)
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "target", "guid", 324)
+    local kept = shown(ctx) and glowing(ctx)
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
+    tick(ctx)
+    local cast = shown(ctx)
+    sh.combat = false
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    check("shield icon: another spell or unit keeps it shown and glowing; a cast hides it; combat end reads again",
+        tostring(kept) .. " " .. tostring(cast) .. " " .. tostring(shown(ctx)) .. " " .. tostring(glowing(ctx)),
+        "true false true false")
+    check("shield icon: in combat no aura API is called", sh.combatCalls, 0)
+    check("shield icon: each change is logged once with its source",
+        shieldLog(ctx), "shield: off via login / shield: on via cast / shield: off via regen")
+
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    local glowOn = glowing(ctx)
+    sh.combat = false
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    check("shield icon: the glow toggles with combat while shown", tostring(glowOn) .. " " .. tostring(glowing(ctx))
+        .. " " .. tostring(shown(ctx)), "true false true")
+
+    sh.dead = true
+    tick(ctx)
+    local dead = shown(ctx)
+    sh.dead = false
+    tick(ctx)
+    check("shield icon: hidden while dead, back when alive", tostring(dead) .. " " .. tostring(shown(ctx)),
+        "false true")
+
+    ctx = start()
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    unitEvent(ctx, "UNIT_AURA", "player", SECRET)
+    unitEvent(ctx, "UNIT_AURA", "player", SECRET)
+    sh.buffs = { { name = "Water Shield", spellId = 408510, auraInstanceID = 4 } }
+    sh.combat, sh.raise = false, true
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    local raised = shown(ctx)
+    sh.raise = false
+    local delay = sh.after and sh.after[1]
+    sh.after[2]()
+    check("shield icon: a raising combat-end read retries once 0.5 s later, which hides it",
+        tostring(raised) .. " " .. tostring(delay) .. " " .. tostring(shown(ctx)), "true 0.5 false")
+    check("shield icon: a secret updateInfo is logged once per combat",
+        select(2, shieldLog(ctx):gsub("updateInfo secret", "")), 1)
+
+    sh.buffs, sh.after = {}, nil
+    ctx = start()
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    unitEvent(ctx, "UNIT_AURA", "player", nil)
+    unitEvent(ctx, "UNIT_AURA", "player", { addedAuras = { { name = "Lightning Shield", spellId = 325,
+        auraInstanceID = 11 } } })
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 325)
+    local early = shown(ctx)
+    unitEvent(ctx, "UNIT_AURA", "player", { removedAuraInstanceIDs = { 11 } })
+    check("shield icon: a cast after its addedAuras keeps the learnt id; its removal shows it",
+        tostring(early) .. " " .. tostring(shown(ctx)), "false true")
+    check("shield icon: a nil updateInfo is not logged as secret", shieldLog(ctx):find("secret", 1, true), nil)
+    unitEvent(ctx, "UNIT_AURA", "player", { addedAuras = { { name = "Lightning Shield", spellId = 325,
+        auraInstanceID = 12 } } })
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 325)
+    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 325)
+    unitEvent(ctx, "UNIT_AURA", "player", { removedAuraInstanceIDs = { 12 } })
+    check("shield icon: the learnt id covers only its own cast; a later cast before its add clears the old id",
+        shown(ctx), false)
+
+    sh.combat = false
+    sh.buffs = { { name = "Lightning Shield", spellId = 324, auraInstanceID = 5 } }
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    sh.buffs = { { name = SECRET, spellId = SECRET, auraInstanceID = SECRET } }
+    unitEvent(ctx, "UNIT_AURA", "player")
+    local unreadable = shown(ctx)
+    sh.combat = true
+    ctx.fire("PLAYER_REGEN_DISABLED")
+    sh.combat = false
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    check("shield icon: a present but unreadable buff is no missing shield; at combat end it is retried",
+        tostring(unreadable) .. " " .. tostring(shown(ctx)) .. " " .. tostring(sh.after and sh.after[1]),
+        "false false 0.5")
+
+    sh.buffs, sh.known = {}, { [408510] = true }
+    ctx = start()
+    local wsArt
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.parent == named(ctx, "TandemShieldIcon") and w.kind == "Texture" and not w.blend then
+            wsArt = w
+        end
+    end
+    check("shield icon: knowing only Water Shield shows its texture", wsArt and wsArt.texture, "wsIcon")
+    sh.known = { [324] = true }
+end
+
 -- The range text (PLAN D1-D3): one coloured line at a fixed place under the player's character by band, nearest
 -- first, from C_Item.IsItemInRange: 8149 "0 - 5" red, 10645 "5 - 20" green, 835 "20 - 30" blue, 835 false "30+" gray,
 -- else hidden; no spell or nameplate read, so any class. One 0.1 s ticker, idle and hidden without a target; a target
@@ -9043,10 +9298,10 @@ do
     cast(ctx, 403)
     local icon = named(ctx, "TandemFiveSecondIcon")
     local p = icon.points[#icon.points]
-    check("five second: placed 28 px under the player frame, right of the proc icon, MEDIUM, not clickable",
+    check("five second: placed 8 px under the player frame, right of the proc icon, MEDIUM, not clickable",
         p[1] .. " " .. tostring(p[2] == ctx.env.PlayerFrame) .. " " .. p[3] .. " " .. p[4] .. " " .. p[5] .. " "
         .. icon.width .. "x" .. icon.height .. " " .. icon.strata .. " " .. tostring(icon.mouse) .. " "
-        .. tostring(icon.parent == ctx.env.UIParent), "TOP true BOTTOM 32 -40 28x28 MEDIUM false true")
+        .. tostring(icon.parent == ctx.env.UIParent), "TOP true BOTTOM 32 -8 28x28 MEDIUM false true")
     local cd = cooldownOf(icon)
     check("five second: a mana cast shows its texture, a 5 s swipe from now and 5 seconds left", state(ctx)
         .. " " .. cd.template .. " " .. (#ctx.tickers - tickers) .. " " .. ctx.tickers[#ctx.tickers].interval,
@@ -9212,10 +9467,10 @@ do
     check("procs: hidden while the layout is off", icon.shown, false)
     ctx.run("layout on")
     local p = icon.points[#icon.points]
-    check("procs: shown centred under the player frame, below its totem icons, with the enchant's icon, no rate yet",
+    check("procs: shown centred 8 px under the player frame, with the enchant's icon, no rate yet",
         tostring(icon.shown) .. " " .. p[1] .. " " .. tostring(p[2] == ctx.env.PlayerFrame) .. " " .. p[3] .. " "
         .. p[4] .. " " .. p[5] .. " " .. icon.icon.texture .. " " .. icon.rate.text .. " " .. icon.width,
-        "true TOP true BOTTOM 0 -40 Interface\\Icons\\Spell_Fire_FlameTounge - 28")
+        "true TOP true BOTTOM 0 -8 Interface\\Icons\\Spell_Fire_FlameTounge - 28")
     ctx.hit()
     ctx.hit(nil, "WOUND", 4)
     check("procs: nothing counted before auto attack starts", ctx.saved(), "")
@@ -9297,6 +9552,126 @@ do
     ctx.icon().scripts.OnEnter(ctx.icon())
     check("zhTW procs tooltip", texts(ctx.tip),
         "觸發 0 / 命中 0（-） / 未命中 0 / 閃躲 0 / 招架 0 / 格擋 0 / 依你對目標的近戰命中計算；單人時才準確 / 右鍵重新計算")
+end
+
+-- Icon placement (D6): the proc and five-second icons sit 8 px under the player frame's mana bar, found through
+-- PlayerFrameManaBar, PlayerFrame_GetManaBar(), PlayerFrame.manabar or the content's ManaBarArea.ManaBar (the first
+-- whose bottom, centre and scale read), with an x offset that keeps them where they were relative to the player
+-- frame's centre at any scale; without a usable bar, 8 px under the player frame. Debug logs the anchor once.
+do
+    local function frame(name, y, cx, scale, extra)
+        local f = { name = name, GetBottom = function() return y end, GetCenter = function() return cx, 50 end,
+            GetEffectiveScale = function() return scale or 1 end }
+        for k, v in pairs(extra or {}) do
+            f[k] = v
+        end
+        return f
+    end
+    local function bar(y, cx, scale)
+        return frame("bar", y, cx, scale)
+    end
+    local function player(extra, scale)
+        return frame("PlayerFrame", 400, 300, scale, extra)
+    end
+    local function anchorLog(ctx, tag)
+        local out = {}
+        for _, line in ipairs(ctx.env.TandemDebug.log or {}) do
+            out[#out + 1] = line:match("(" .. tag .. ": anchor=.*)$")
+        end
+        return table.concat(out, " / ")
+    end
+    local function point(ctx, w, to)
+        local p = w.points[#w.points]
+        local rel = p[2] == ctx.env.PlayerFrame and "PlayerFrame" or (p[2] == to and "bar" or tostring(p[2]))
+        return ("%s %s %s %g %g"):format(p[1], rel, p[3], p[4], p[5])
+    end
+    local function procsAt(env, to)
+        env.UnitName = function() return "Thrall" end
+        env.GetRealmName = function() return "Realm" end
+        local ctx = loadShaman({ env = env })
+        ctx.weapon = { true, 1800000, 0, 3, false, 0, 0, 0, n = 8 }
+        ctx.run("debug on")
+        ctx.fire("PLAYER_LOGIN")
+        ctx.run("layout on")
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "Button" and w.rate then
+                return ctx, point(ctx, w, to), w
+            end
+        end
+    end
+
+    local b = bar(430, 330)
+    local ctx, at = procsAt({ PlayerFrame = player(), PlayerFrameManaBar = b,
+        PlayerFrame_GetManaBar = function() return bar(410, 300) end }, b)
+    check("placement: the proc icon sits 8 px under PlayerFrameManaBar, centred on the player frame",
+        at .. " / " .. anchorLog(ctx, "procs"),
+        "TOP bar BOTTOM -30 -8 / procs: anchor=PlayerFrameManaBar frameBottom=400 barBottom=430")
+    ctx.run("layout off")
+    ctx.run("layout on")
+    check("placement: the anchor is logged once", anchorLog(ctx, "procs"),
+        "procs: anchor=PlayerFrameManaBar frameBottom=400 barBottom=430")
+
+    b = bar(430, 330, 1.5)
+    local _, scaled = procsAt({ PlayerFrame = player(nil, 1.5), PlayerFrameManaBar = b }, b)
+    check("placement: a player frame at scale 1.5 keeps the icon centred under it", scaled, "TOP bar BOTTOM -45 -8")
+
+    b = bar(420, 310)
+    ctx, at = procsAt({ PlayerFrame = player(), PlayerFrameManaBar = { GetBottom = function() return nil end },
+        PlayerFrame_GetManaBar = function() return b end }, b)
+    check("placement: else under PlayerFrame_GetManaBar(), an unplaced bar skipped",
+        at .. " / " .. anchorLog(ctx, "procs"),
+        "TOP bar BOTTOM -10 -8 / procs: anchor=PlayerFrame_GetManaBar frameBottom=400 barBottom=420")
+    b = bar(425, 300)
+    ctx, at = procsAt({ PlayerFrame = player({ manabar = b }), PlayerFrame_GetManaBar = function()
+        error("blocked")
+    end }, b)
+    check("placement: else under PlayerFrame.manabar, a raising getter skipped", at .. " / " .. anchorLog(ctx, "procs"),
+        "TOP bar BOTTOM 0 -8 / procs: anchor=PlayerFrame.manabar frameBottom=400 barBottom=425")
+    b = bar(415, 290)
+    ctx, at = procsAt({ PlayerFrame = player({ PlayerFrameContent = { PlayerFrameContentMain = {
+        ManaBarArea = { ManaBar = b } } } }) }, b)
+    check("placement: else under the content's ManaBarArea.ManaBar", at .. " / " .. anchorLog(ctx, "procs"),
+        "TOP bar BOTTOM 10 -8 / procs: anchor=ManaBarArea.ManaBar frameBottom=400 barBottom=415")
+    ctx, at = procsAt({ PlayerFrame = player({ PlayerFrameContent = { PlayerFrameContentMain = {} } }) })
+    check("placement: without a mana bar, 8 px under the player frame", at .. " / " .. anchorLog(ctx, "procs"),
+        "TOP PlayerFrame BOTTOM 0 -8 / procs: anchor=PlayerFrame frameBottom=400 barBottom=nil")
+    ctx, at = procsAt({ PlayerFrame = { name = "PlayerFrame" }, PlayerFrameManaBar = bar(430, 330) })
+    check("placement: an unreadable player frame falls back to its own anchor", at .. " / " .. anchorLog(ctx, "procs"),
+        "TOP PlayerFrame BOTTOM 0 -8 / procs: anchor=PlayerFrame frameBottom=nil barBottom=430")
+
+    local function fiveAt(env, to)
+        env.UnitPowerType = function() return 0, "MANA" end
+        env.InCombatLockdown = function() return false end
+        env.C_Spell = { GetSpellPowerCost = function() return { { type = 0, cost = 30, costPercent = 0 } } end,
+            GetSpellTexture = function() return "boltIcon" end }
+        local c = loadShaman({ class = "PRIEST", env = env })
+        c.run("debug on")
+        c.fire("PLAYER_LOGIN")
+        function c.cast()
+            for _, w in ipairs(c.ui.widgets) do
+                if w.name == "TandemFiveSecondEvents" then
+                    w.scripts.OnEvent(w, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 403)
+                end
+            end
+            for _, w in ipairs(c.ui.widgets) do
+                if w.name == "TandemFiveSecondIcon" then
+                    return point(c, w, to)
+                end
+            end
+        end
+        return c, c.cast()
+    end
+    b = bar(430, 330)
+    ctx, at = fiveAt({ PlayerFrame = player(), PlayerFrameManaBar = b }, b)
+    check("placement: the five-second icon sits 8 px under the mana bar, 32 px right of the frame's centre",
+        at .. " / " .. anchorLog(ctx, "fivesecond"),
+        "TOP bar BOTTOM 2 -8 / fivesecond: anchor=PlayerFrameManaBar frameBottom=400 barBottom=430")
+    ctx.env.PlayerFrame.GetCenter = function() return 280, 50 end
+    check("placement: each window re-places the five-second icon", ctx.cast(), "TOP bar BOTTOM -18 -8")
+    ctx, at = fiveAt({ PlayerFrame = player() })
+    check("placement: without a mana bar the five-second icon sits 8 px under the player frame",
+        at .. " / " .. anchorLog(ctx, "fivesecond"),
+        "TOP PlayerFrame BOTTOM 32 -8 / fivesecond: anchor=PlayerFrame frameBottom=400 barBottom=nil")
 end
 
 -- Swing outcomes: a miss, dodge, parry or block on the target is counted apart, whatever its school, and logged; a
