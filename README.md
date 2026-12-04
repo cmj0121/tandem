@@ -477,16 +477,18 @@ seconds. Out of combat the icon never shows.
 
 ## Shield missing
 
-A Shaman who knows Lightning Shield or Water Shield sees the shield's icon at the left end of the hint row in the
-screen's centre whenever neither shield is on. It shows in and out of combat: out of combat without a glow, in combat
-with the same yellow glow. It goes as soon as a shield is on, and stays hidden while you are dead or a ghost.
+A Shaman who knows Lightning Shield or Water Shield sees a shield icon at the left end of the hint row in the screen's
+centre whenever neither shield is on: Water Shield's once you know it, else Lightning Shield's. It shows in and out of
+combat: out of combat without a glow, in combat with the same yellow glow. It goes as soon as a shield is on, and stays
+hidden while you are dead or a ghost.
 
 Out of combat Tandem reads your buffs, so the icon is exact. The client hides buffs in combat, so there Tandem works it
-out from your shield casts, from buffs being added to or taken off you, and by counting the shield's charges: each
-hit that lands on you uses one (Lightning Shield only physical hits, Water Shield any), and the icon shows once none
-are left. The count starts from the charges read out of combat, or after a recast from the most seen (3 until more
-are seen). That is best effort, and combat end reads your buffs again. With `/tandem debug on`, each change and each
-charge is logged as a `shield: ...` line in `TandemDebug`.
+out from your shield casts, from buffs being added to or taken off you, and by counting the shield's charges: Water
+Shield loses one to each hit that lands on you; Lightning Shield is counted from its discharge, one for each nature hit
+your target or another enemy nameplate takes that is not from your own spell. The icon shows once none are left. The
+count starts from the charges read out of combat, or after a recast from the most seen (3 until more are seen). That is
+best effort, and combat end reads your buffs again. With `/tandem debug on`, each change and each charge is logged as a
+`shield: ...` line in `TandemDebug`.
 
 ## Five-second rule
 
@@ -676,9 +678,10 @@ entry you have learned:
   every click casts Earth Shock, and the tooltip says `Flame Shock not learned yet`.
 - `Stormstrike` switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet
   fighting), starts attacking and casts Stormstrike.
-- `Lightning Shield / Water Shield`, once you know Lightning Shield, casts Lightning Shield on a left click or its key
-  and Water Shield on a right click or Shift with its key. Until you learn Water Shield the row shows only
-  `Lightning Shield`, every click casts Lightning Shield, and the tooltip says `Water Shield not learned yet`.
+- `Water Shield / Lightning Shield`, once you know Lightning Shield, casts Water Shield on a left click or its key and
+  Lightning Shield on a right click or Shift with its key, and shows Water Shield's icon. Until you learn Water Shield
+  the row shows only `Lightning Shield`, every click casts Lightning Shield, and the tooltip says
+  `Water Shield not learned yet`.
 - `Water Breathing / Water Walking`, once you know Water Breathing, casts Water Breathing on a left click or its key and
   Water Walking on a right click or Shift with its key, on your friendly target, else on yourself. Until you learn
   Water Walking the row shows only `Water Breathing`, every click casts Water Breathing, and the tooltip says
