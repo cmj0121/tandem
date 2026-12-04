@@ -64,7 +64,7 @@ local registered = {}
 -- made.
 local maelstrom = { name = "TandemMaelstromIcon", order = 3, textures = { MAELSTROM, MAELSTROM_ALT, BOLT } }
 local strike = { name = "TandemStormstrikeIcon", order = 2, textures = { STORMSTRIKE } }
-local shield = { name = "TandemShieldIcon", order = 1, textures = { LIGHTNING_SHIELD, WATER_SHIELD },
+local shield = { name = "TandemShieldIcon", order = 1, textures = { WATER_SHIELD, LIGHTNING_SHIELD },
     preferKnown = true }
 -- The last Stormstrike cast's GetTime, and its cooldown length from the last plain read.
 local lastStrike, strikeLength
@@ -157,7 +157,7 @@ local function make(item)
     ns.HintRow.Add(f, item.order)
     local art = f:CreateTexture(nil, "ARTWORK")
     art:SetAllPoints(f)
-    art:SetTexture(texture(item))
+    item.art = art
     local glow = f:CreateTexture(nil, "OVERLAY")
     item.glow = glow
     glow:SetTexture(GLOW_TEXTURE)
@@ -196,6 +196,7 @@ local function show(item)
         return
     end
     item.visible = true
+    item.art:SetTexture(texture(item))
     call(item.frame.Show, item.frame)
     if item.fade then
         call(item.fade.Play, item.fade)

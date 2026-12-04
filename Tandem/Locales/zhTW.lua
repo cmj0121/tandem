@@ -86,6 +86,8 @@ L["Casts Nature's Swiftness, then Healing Wave on a left click or your key (on y
     "先施放自然迅捷，再以左鍵或按鍵施放治療波（對友方目標，否則對自己），右鍵或 Shift 加按鍵施放閃電箭"
 L["Left-click or your key casts Lightning Shield, right-click or Shift with your key casts Water Shield"] =
     "左鍵或按鍵施放閃電之盾，右鍵或 Shift 加按鍵施放水之盾"
+L["Left-click or your key casts Water Shield, right-click or Shift with your key casts Lightning Shield"] =
+    "左鍵或按鍵施放水之盾，右鍵或 Shift 加按鍵施放閃電之盾"
 L["Water Shield not learned yet"] = "尚未學會水之盾"
 L["Left-click or your key casts Water Breathing, right-click or Shift with your key casts Water Walking, on your "
     .. "friendly target, else yourself"] = "左鍵或按鍵施放水下呼吸，右鍵或 Shift 加按鍵施放水上行走，對友方目標施放，否則對自己"

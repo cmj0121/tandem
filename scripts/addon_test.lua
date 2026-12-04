@@ -135,7 +135,12 @@ do
     end
     for _, entries in pairs(addon.ClassMacros.ENTRIES) do
         for _, e in ipairs(entries) do
-            need(e.description)
+            if type(e.description) == "function" then
+                need(e.description({ "first" }))
+                need(e.description({ "first", "second" }))
+            else
+                need(e.description)
+            end
             if e.note then
                 for _, n in ipairs({ 0, 1 }) do
                     hearths = n
@@ -8691,6 +8696,31 @@ do
         end
     end
     check("shield icon: knowing only Water Shield shows its texture", wsArt and wsArt.texture, "wsIcon")
+
+    local function shieldArt(c)
+        for _, w in ipairs(c.ui.widgets) do
+            if w.parent == named(c, "TandemShieldIcon") and w.kind == "Texture" and not w.blend then
+                return w
+            end
+        end
+    end
+    sh.known = { [324] = true, [408510] = true }
+    ctx = start()
+    check("shield icon: knowing both shields shows Water Shield's texture", shieldArt(ctx).texture, "wsIcon")
+
+    sh.known = { [324] = true }
+    ctx = start()
+    local before = shieldArt(ctx).texture
+    sh.known[408510] = true
+    unitEvent(ctx, "UNIT_AURA", "player")
+    local stillShown = shieldArt(ctx).texture
+    sh.buffs = { { name = "Lightning Shield", spellId = 324, auraInstanceID = 3 } }
+    unitEvent(ctx, "UNIT_AURA", "player")
+    sh.buffs = {}
+    unitEvent(ctx, "UNIT_AURA", "player")
+    check("shield icon: learning Water Shield while shown switches the texture on its next show",
+        ("%s %s %s %s"):format(before, stillShown, tostring(shown(ctx)), shieldArt(ctx).texture),
+        "lsIcon lsIcon true wsIcon")
     sh.known = { [324] = true }
 
     -- Charges (PLAN D5): with the id unknown, a Lightning Shield charge goes on each enemy's nature WOUND (the
@@ -12563,14 +12593,18 @@ do
         .. "not learned yet | #showtooltip\n/cast [@target,help,nodead][@player] Water Breathing")
     ctx.known[408510], ctx.known[546] = true, true
     l = ctx.list()
-    check("shield: pair fields", fields(l[1]), "Lightning Shield / Water Shield | icon324 | Tandem Shield | 0 | nil | "
-        .. "#showtooltip\n/cast [btn:2][mod:shift] Water Shield; Lightning Shield")
+    check("shield: pair fields lead with Water Shield and its own icon", fields(l[1]), "Water Shield / Lightning "
+        .. "Shield | icon408510 | Tandem Shield | 0 | nil | #showtooltip\n/cast [btn:2][mod:shift] Lightning Shield; "
+        .. "Water Shield")
     check("water: pair fields", fields(l[2]), "Water Breathing / Water Walking | icon131 | Tandem Water | 0 | nil | "
         .. "#showtooltip\n/cast " .. HEAL_LEFT .. " Water Breathing; " .. HEAL_RIGHT .. " Water Walking")
     check("shield/water: descriptions", l[1].description .. " | " .. l[2].description, "Left-click or your key casts "
-        .. "Lightning Shield, right-click or Shift with your key casts Water Shield | Left-click or your key casts "
+        .. "Water Shield, right-click or Shift with your key casts Lightning Shield | Left-click or your key casts "
         .. "Water Breathing, right-click or Shift with your key casts Water Walking, on your friendly target, else "
         .. "yourself")
+    ctx.known[408510] = nil
+    check("shield: one-spell description unchanged", ctx.list()[1].description, "Left-click or your key casts "
+        .. "Lightning Shield, right-click or Shift with your key casts Water Shield")
 end
 
 do
@@ -12584,6 +12618,9 @@ do
         .. "否則對自己")
     ctx.known[546] = true
     check("zhTW water: pair body fits the 255-byte macro limit", #ctx.list()[4].body <= 255, true)
+    ctx.known[408510] = true
+    check("zhTW shield: the function description is localized", ctx.list()[3].description,
+        "左鍵或按鍵施放水之盾，右鍵或 Shift 加按鍵施放閃電之盾")
 end
 
 -- The heal entry (D1-D4): Lesser Healing Wave on a left click or the key, Healing Wave on a right click or with

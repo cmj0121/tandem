@@ -88,7 +88,9 @@ ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 -- sparse = n lets each spell from index n on be unknown on its own, names[i] then nil and the others kept; logKnown
 -- debug-logs whether each of its spells is known, once per login; noPick keeps its row from becoming the pick;
 -- note(names) returns an enUS locale key the tooltip adds, or nil; combat returns whether its body has a combat
--- clause, and combatIcon the icon the row then shows, or nil.
+-- clause, and combatIcon the icon the row then shows, or nil; lead = n, once names[n] resolves, gives the row
+-- spells[n]'s icon and lists names[n] first in its title, the others after in index order; description may also be a
+-- function(names) returning the enUS locale key.
 ClassMacros.ENTRIES = {
     SHAMAN = {
         {
@@ -148,11 +150,22 @@ ClassMacros.ENTRIES = {
             end,
         },
         {
-            id = "shield", spells = { 324, 408510 }, optional = 2, macro = "Tandem Shield", kinds = {},
+            id = "shield", spells = { 324, 408510 }, optional = 2, lead = 2, macro = "Tandem Shield", kinds = {},
             logKnown = true,
-            description = "Left-click or your key casts Lightning Shield, right-click or Shift with your key casts "
-                .. "Water Shield",
-            body = pair,
+            description = function(names)
+                if names[2] then
+                    return "Left-click or your key casts Water Shield, right-click or Shift with your key casts "
+                        .. "Lightning Shield"
+                end
+                return "Left-click or your key casts Lightning Shield, right-click or Shift with your key casts "
+                    .. "Water Shield"
+            end,
+            body = function(names)
+                if names[2] == nil then
+                    return SINGLE:format(names[1])
+                end
+                return PAIR:format(names[1], names[2])
+            end,
             note = function(names)
                 return names[2] == nil and "Water Shield not learned yet" or nil
             end,
@@ -244,6 +257,22 @@ local function present(names, n)
     return out
 end
 
+-- The row's title and icon: for a lead entry whose lead spell resolved, that spell's name first and its own icon.
+local function lead(e, names, icon)
+    local n = e.lead
+    if not (n and names[n]) then
+        return table.concat(present(names, #e.spells), " / "), icon
+    end
+    local order = { names[n] }
+    for i = 1, #e.spells do
+        if i ~= n then
+            order[#order + 1] = names[i]
+        end
+    end
+    local _, leadIcon = Cure.SpellInfo(e.spells[n])
+    return table.concat(order, " / "), leadIcon or icon
+end
+
 local function copy(list)
     local out = {}
     for i, v in ipairs(list) do
@@ -307,14 +336,19 @@ function ClassMacros.List(classFile, state)
             local note = e.note and e.note(names)
             local body = e.body(names, state)
             local combat = e.combat and e.combat() or nil
+            local title, rowIcon = lead(e, names, icon)
+            local description = e.description
+            if type(description) == "function" then
+                description = description(names)
+            end
             shown[#shown + 1] = {
                 id = e.id,
-                title = table.concat(present(names, #e.spells), " / "),
-                icon = icon,
+                title = title,
+                icon = rowIcon,
                 body = body,
                 cast = (body:gsub("^#showtooltip[^\n]*\n", "")),
                 macro = e.macro,
-                description = ns.L[e.description],
+                description = ns.L[description],
                 kinds = copy(e.kinds),
                 noPick = e.noPick,
                 note = note and ns.L[note] or nil,
