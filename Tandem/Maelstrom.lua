@@ -12,10 +12,13 @@ local _, ns = ...
 -- Maelstrom. Forever's aura API raises in combat, so the buff is scanned only out of combat: at login, on the player's
 -- UNIT_AURA and on combat end (retried once 0.5 s later if that read raises), remembering the shield's aura instance
 -- id. In combat a shield cast marks it on with the id unknown; UNIT_AURA's addedAuras relearns the id and its removal
--- marks it off; with the id unknown it stays on until combat ends. No aura API is called in combat or from the ticker.
--- The player's UNIT_AURA and casts go on this module's own event frame so Tandem's other aura handlers stay as they
--- were; combat start and end come from Tandem's frame through Maelstrom.OnEvent; a ticker reads every TICK seconds
--- while in combat or an icon shows.
+-- marks it off. Charges also count it down, id known or not: the scan sets them from the shield's applications (plain
+-- read) and keeps the most seen as maxCharges (else 3), a cast sets maxCharges, and in combat each of the player's
+-- UNIT_COMBAT WOUNDs takes one, physical (school 1) only for Lightning Shield, any school for Water Shield; at 0 it is
+-- off. Combat end scans again. No aura API is called in combat or from the ticker.
+-- The player's UNIT_AURA, UNIT_COMBAT and casts go on this module's own event frame so Tandem's other aura handlers
+-- stay as they were; combat start and end come from Tandem's frame through Maelstrom.OnEvent; a ticker reads every
+-- TICK seconds while in combat or an icon shows.
 local Maelstrom = {}
 ns.Maelstrom = Maelstrom
 
@@ -37,7 +40,8 @@ local FADE = 0.15
 local TICK = 0.2
 local GLOW_TEXTURE = "Interface\\Buttons\\UI-ActionButton-Border"
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
-local UNIT_EVENTS = { "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED" }
+local UNIT_EVENTS = { "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_COMBAT" }
+local PHYSICAL = 1
 
 local call = ns.Store.Call
 local registered = {}
@@ -53,6 +57,9 @@ local lastStrike, strikeLength
 -- whether that id came from addedAuras since the last removal or scan, and whether this combat's secret updateInfo
 -- was logged.
 local shielded, shieldInstance, shieldLearnt, secretLogged
+-- Whether the shield on is Water Shield, its charges left, and the most applications seen on a shield.
+local water, charges
+local maxCharges = 3
 local events, ticker
 
 local function api(t, key)
@@ -205,6 +212,24 @@ local function isShield(id, name)
     return type(name) == "string" and (name == spellName(LIGHTNING_SHIELD) or name == spellName(WATER_SHIELD))
 end
 
+local function isWater(id, name)
+    if type(name) ~= "string" then
+        name = type(id) == "number" and spellName(id) or nil
+    end
+    return id == WATER_SHIELD or (type(name) == "string" and name == spellName(WATER_SHIELD))
+end
+
+-- Remembers the shield on and its charges: a plain applications count, else maxCharges.
+local function charge(id, name, applications)
+    water = isWater(id, name)
+    if type(applications) == "number" and applications > 0 then
+        maxCharges = math.max(maxCharges, applications)
+        charges = applications
+    else
+        charges = maxCharges
+    end
+end
+
 local function setShield(on, via)
     if shielded ~= on and ns.Debug.IsOn() then
         ns.Debug.Log("shield: " .. (on and "on" or "off") .. " via " .. via)
@@ -227,18 +252,20 @@ local function scanShield(via)
     end
     local byIndex = field(_G.C_UnitAuras, "GetAuraDataByIndex")
     for i = 1, MAX_AURAS do
-        local ok, present, id, name, instance
+        local ok, present, id, name, instance, applications
         if type(byIndex) == "function" then
             local aura
             ok, aura = pcall(byIndex, "player", i, "HELPFUL")
             present = ok and type(aura) ~= "nil"
             aura = ok and ns.Store.Safe(aura) or nil
             id, name, instance = field(aura, "spellId"), field(aura, "name"), field(aura, "auraInstanceID")
+            applications = field(aura, "applications")
         else
             local spellId
-            ok, name, _, _, _, _, _, _, _, _, spellId = pcall(_G.UnitBuff, "player", i)
+            ok, name, _, applications, _, _, _, _, _, _, spellId = pcall(_G.UnitBuff, "player", i)
             present = ok and type(name) ~= "nil"
             name, id = ok and ns.Store.Safe(name) or nil, ok and ns.Store.Safe(spellId) or nil
+            applications = ok and ns.Store.Safe(applications) or nil
         end
         if not ok or (present and name == nil and id == nil) then
             return false
@@ -248,6 +275,7 @@ local function scanShield(via)
         end
         if isShield(id, name) then
             shieldInstance, shieldLearnt = instance, false
+            charge(id, name, applications)
             setShield(true, via)
             return true
         end
@@ -301,6 +329,24 @@ local function auraUpdate(raw)
     end
 end
 
+-- In combat, a WOUND on the player takes one charge of the shield on: Lightning Shield's from a physical hit only.
+local function wound(action, school)
+    if shielded ~= true or type(charges) ~= "number" or not inCombat() or action ~= "WOUND" then
+        return
+    end
+    if not water and school ~= PHYSICAL then
+        return
+    end
+    charges = math.max(charges - 1, 0)
+    if ns.Debug.IsOn() then
+        ns.Debug.Log("shield: charge " .. charges .. " left via school " .. tostring(school or "?"))
+    end
+    if charges == 0 then
+        shieldInstance, shieldLearnt = nil, false
+        setShield(false, "charges")
+    end
+end
+
 local function update()
     local combat = inCombat()
     set(maelstrom, combat and known(BOLT) and instant(), true)
@@ -324,10 +370,11 @@ local function tick()
     end
 end
 
--- The player's UNIT_AURA and casts, on this module's own frame; a Stormstrike cast starts its own cooldown timer, a
--- shield cast in combat marks the shield on, its instance id unknown unless addedAuras gave it just before; UNIT_AURA
--- scans the buffs out of combat and reads its updateInfo in combat.
-local function onUnitEvent(_, event, unit, arg, spellId)
+-- The player's UNIT_AURA, UNIT_COMBAT and casts, on this module's own frame; a Stormstrike cast starts its own
+-- cooldown timer, a shield cast in combat marks the shield on with maxCharges, its instance id unknown unless
+-- addedAuras gave it just before; UNIT_AURA scans the buffs out of combat and reads its updateInfo in combat;
+-- UNIT_COMBAT takes charges.
+local function onUnitEvent(_, event, unit, arg, spellId, _, school)
     if ns.Store.Safe(unit) ~= "player" then
         return
     end
@@ -341,6 +388,7 @@ local function onUnitEvent(_, event, unit, arg, spellId)
                 shieldInstance = nil
             end
             shieldLearnt = false
+            charge(spellId)
             setShield(true, "cast")
         end
     elseif event == "UNIT_AURA" then
@@ -349,6 +397,8 @@ local function onUnitEvent(_, event, unit, arg, spellId)
         else
             pcall(scanShield, "aura")
         end
+    elseif event == "UNIT_COMBAT" then
+        pcall(wound, ns.Store.Safe(arg), ns.Store.Safe(school))
     end
     safely()
 end
@@ -379,8 +429,8 @@ function Maelstrom.OnEvent(event)
     end
 end
 
--- PLAYER_LOGIN: for a Shaman, registers combat start and end on frame (Tandem's), the player's UNIT_AURA and casts
--- on this module's own frame, and starts the ticker, once; other classes get nothing.
+-- PLAYER_LOGIN: for a Shaman, registers combat start and end on frame (Tandem's), the player's UNIT_AURA, UNIT_COMBAT
+-- and casts on this module's own frame, and starts the ticker, once; other classes get nothing.
 function Maelstrom.OnLogin(frame)
     local _, classFile = call(_G.UnitClass, "player")
     if ticker or events or classFile ~= "SHAMAN" then
