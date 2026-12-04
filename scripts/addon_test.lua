@@ -8693,69 +8693,148 @@ do
     check("shield icon: knowing only Water Shield shows its texture", wsArt and wsArt.texture, "wsIcon")
     sh.known = { [324] = true }
 
-    -- Charges (PLAN D5): with the id unknown, the player's WOUNDs in combat count the shield down.
+    -- Charges (PLAN D5): with the id unknown, a Lightning Shield charge goes on each enemy's nature WOUND (the
+    -- discharge, seen in game 0.2-1 s before the player's own WOUND); Water Shield's on each player WOUND.
+    names[421] = "Chain Lightning"
+    names[10391] = "Lightning Bolt"
     local function hits(c, n, action, school)
         for _ = 1, n do
             unitEvent(c, "UNIT_COMBAT", "player", action or "WOUND", "", SECRET, school or 1)
         end
     end
+    local function nature(c, unit)
+        unitEvent(c, "UNIT_COMBAT", unit or "target", "WOUND", "", SECRET, 8)
+    end
+    -- n discharges 1 s apart: the attacker's nature hit, then the player's hit 0.3 s later.
+    local function discharges(c, n, unit)
+        for _ = 1, n do
+            c.t = c.t + 1
+            nature(c, unit)
+            c.t = c.t + 0.3
+            hits(c, 1)
+        end
+    end
+    local function castSpell(c, id)
+        unitEvent(c, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id)
+    end
     ctx = start()
     sh.combat = true
     ctx.fire("PLAYER_REGEN_DISABLED")
-    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
+    castSpell(ctx, 324)
     unitEvent(ctx, "UNIT_AURA", "player", SECRET)
-    hits(ctx, 2)
+    discharges(ctx, 1)
+    ctx.t = ctx.t + 1
+    nature(ctx, "nameplate3")
     local two = shown(ctx)
+    ctx.t = ctx.t + 1
+    hits(ctx, 3)
     hits(ctx, 1, "MISS")
-    hits(ctx, 1, "DODGE")
     hits(ctx, 1, "WOUND", 4)
-    unitEvent(ctx, "UNIT_COMBAT", "target", "WOUND", "", SECRET, 1)
+    unitEvent(ctx, "UNIT_COMBAT", "target", "WOUND", "", SECRET, 4)
+    unitEvent(ctx, "UNIT_COMBAT", "target", "MISS", "", SECRET, 8)
+    nature(ctx, "party1")
+    nature(ctx, "player")
     local ignored = shown(ctx)
-    hits(ctx, 1)
-    check("shield icon: in combat with the id unknown, 3 physical WOUNDs show it; misses, dodges, other schools and "
-        .. "units do not count", tostring(two) .. " " .. tostring(ignored) .. " " .. tostring(shown(ctx)),
+    discharges(ctx, 1)
+    check("shield icon: in combat with the id unknown, 3 enemy nature hits show it; player hits, misses, other schools "
+        .. "and units do not count", tostring(two) .. " " .. tostring(ignored) .. " " .. tostring(shown(ctx)),
         "false false true")
-    check("shield icon: each charge is logged with its school", shieldLog(ctx):match("secret / (.*)$"),
-        "shield: charge 2 left via school 1 / shield: charge 1 left via school 1 / shield: charge 0 left via school 1"
+    check("shield icon: each charge is logged with its source", shieldLog(ctx):match("secret / (.*)$"),
+        "shield: charge 2 left via discharge / shield: charge 1 left via discharge"
+            .. " / shield: charge 0 left via discharge"
             .. " / shield: off via charges")
+    local channel = ctx.env.TandemDebug.shield
+    check("shield icon: the evidence goes to its own channel",
+        tostring(channel and channel[3]:match("combat=true (.*)$")) .. " " .. tostring(channel and #channel > 5),
+        "cast 324 charges 3 true")
 
-    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
+    castSpell(ctx, 324)
     local recast = shown(ctx)
-    hits(ctx, 2)
+    discharges(ctx, 2)
     local partial = shown(ctx)
-    hits(ctx, 1)
+    discharges(ctx, 1)
     check("shield icon: a recast hides it and resets the count", tostring(recast) .. " " .. tostring(partial) .. " "
         .. tostring(shown(ctx)), "false false true")
 
-    unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 408510)
+    castSpell(ctx, 324)
+    ctx.t = ctx.t + 1
+    castSpell(ctx, 8042)
+    nature(ctx)
+    ctx.t = ctx.t + 1
+    nature(ctx)
+    castSpell(ctx, 8042)
+    ctx.t = ctx.t + 1
+    nature(ctx)
+    castSpell(ctx, 17364)
+    discharges(ctx, 1)
+    local spells = shown(ctx)
+    discharges(ctx, 1)
+    check("shield icon: a nature hit at a nature spell cast, before or after its event, is no discharge; another "
+        .. "cast refunds nothing", tostring(spells) .. " " .. tostring(shown(ctx)), "false true")
+
+    castSpell(ctx, 324)
+    discharges(ctx, 2)
+    ctx.t = ctx.t + 1
+    nature(ctx)
+    castSpell(ctx, 8042)
+    check("shield icon: the last charge refunded by a shock cast just after hides it again", shown(ctx), false)
+
+    castSpell(ctx, 324)
+    ctx.t = ctx.t + 1
+    castSpell(ctx, 10391)
+    ctx.t = ctx.t + 0.8
+    nature(ctx)
+    nature(ctx, "nameplate2")
+    ctx.t = ctx.t + 0.7
+    hits(ctx, 1)
+    local flight = shown(ctx)
+    castSpell(ctx, 421)
+    ctx.t = ctx.t + 0.5
+    nature(ctx)
+    ctx.t = ctx.t + 0.3
+    hits(ctx, 1)
+    ctx.t = ctx.t + 2
+    ctx.env.UnitIsUnit = function(a, b) return a == "nameplate2" and b == "target" end
+    nature(ctx, "nameplate2")
+    local targetPlate = shown(ctx)
+    ctx.env.UnitIsUnit = nil
+    discharges(ctx, 2)
+    check("shield icon: in a bolt's flight a nature hit counts only with a player hit 0.6 s after; the target's "
+        .. "nameplate is left to the target's event",
+        tostring(flight) .. " " .. tostring(targetPlate) .. " " .. tostring(shown(ctx)), "false false true")
+
+    castSpell(ctx, 408510)
     hits(ctx, 2, "WOUND", 8)
     local wsTwo = shown(ctx)
+    ctx.t = ctx.t + 5
+    nature(ctx)
+    local wsEnemy = shown(ctx)
     hits(ctx, 1, "WOUND", 4)
-    check("shield icon: Water Shield counts any school", tostring(wsTwo) .. " " .. tostring(shown(ctx)),
-        "false true")
+    check("shield icon: Water Shield counts any school, enemies' hits not",
+        tostring(wsTwo) .. " " .. tostring(wsEnemy) .. " " .. tostring(shown(ctx)), "false false true")
 
     sh.combat = false
     sh.buffs = { { name = "Lightning Shield", spellId = 324, auraInstanceID = 5, applications = 2 } }
     ctx = start()
     sh.combat = true
     ctx.fire("PLAYER_REGEN_DISABLED")
-    hits(ctx, 1)
+    discharges(ctx, 1)
     local one = shown(ctx)
-    hits(ctx, 1)
-    check("shield icon: the scan's applications 2 make 2 hits suffice", tostring(one) .. " " .. tostring(shown(ctx)),
-        "false true")
+    discharges(ctx, 1)
+    check("shield icon: the scan's applications 2 make 2 discharges suffice",
+        tostring(one) .. " " .. tostring(shown(ctx)), "false true")
 
     sh.combat = false
     sh.buffs = { { name = "Lightning Shield", spellId = 324, auraInstanceID = 5, applications = 4 } }
     ctx = start()
     sh.combat = true
     ctx.fire("PLAYER_REGEN_DISABLED")
-    hits(ctx, 4)
+    discharges(ctx, 4)
     unitEvent(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 324)
-    hits(ctx, 3)
+    discharges(ctx, 3)
     local three = shown(ctx)
-    hits(ctx, 1)
-    check("shield icon: maxCharges is learnt from a larger applications; a cast then takes 4 hits",
+    discharges(ctx, 1)
+    check("shield icon: maxCharges is learnt from a larger applications; a cast then takes 4 discharges",
         tostring(three) .. " " .. tostring(shown(ctx)), "false true")
     sh.combat, sh.buffs = false, {}
 end

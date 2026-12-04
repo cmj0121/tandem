@@ -13,9 +13,15 @@ local _, ns = ...
 -- UNIT_AURA and on combat end (retried once 0.5 s later if that read raises), remembering the shield's aura instance
 -- id. In combat a shield cast marks it on with the id unknown; UNIT_AURA's addedAuras relearns the id and its removal
 -- marks it off. Charges also count it down, id known or not: the scan sets them from the shield's applications (plain
--- read) and keeps the most seen as maxCharges (else 3), a cast sets maxCharges, and in combat each of the player's
--- UNIT_COMBAT WOUNDs takes one, physical (school 1) only for Lightning Shield, any school for Water Shield; at 0 it is
--- off. Combat end scans again. No aura API is called in combat or from the ticker.
+-- read) and keeps the most seen as maxCharges (else 3), a cast sets maxCharges, and in combat a charge goes when the
+-- shield fires: for Water Shield on each of the player's UNIT_COMBAT WOUNDs, any school; for Lightning Shield on each
+-- enemy's nature (school 8) WOUND, the discharge on the attacker, which in game comes 0.2-1 s before the player's own
+-- WOUND and sometimes without one (TandemDebug.shield, 2026-12-04). The enemy is the target or a nameplate unit other
+-- than the target. A nature WOUND within CAST_GUARD of one of the player's casts, either side, is the spell's; within
+-- FLIGHT after a Lightning Bolt or Chain Lightning cast (any rank, by name) it may be the bolt landing, so it counts
+-- only if a player WOUND follows within AFTER. At 0 charges it is off. Combat end scans
+-- again. No aura API is called in combat or from the ticker. The shield's evidence also goes to TandemDebug.shield
+-- (the last LOG_LIMIT), which login does not flush.
 -- The player's UNIT_AURA, UNIT_COMBAT and casts go on this module's own event frame so Tandem's other aura handlers
 -- stay as they were; combat start and end come from Tandem's frame through Maelstrom.OnEvent; a ticker reads every
 -- TICK seconds while in combat or an icon shows.
@@ -40,8 +46,17 @@ local FADE = 0.15
 local TICK = 0.2
 local GLOW_TEXTURE = "Interface\\Buttons\\UI-ActionButton-Border"
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
-local UNIT_EVENTS = { "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_COMBAT" }
-local PHYSICAL = 1
+local UNIT_EVENTS = { "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED" }
+local NATURE = 8
+-- An enemy nature hit this close in seconds to a player cast is that spell's; this long after a bolt cast it may be
+-- the bolt, and then counts only with a player hit at most AFTER seconds later.
+local CAST_GUARD = 0.1
+local FLIGHT = 1.5
+local AFTER = 0.6
+local BOLTS = { 403, 421 }
+-- The player's nature damage spells: Lightning Bolt, Chain Lightning and Earth Shock.
+local NATURE_SPELLS = { 403, 421, 8042 }
+local LOG_LIMIT = 200
 
 local call = ns.Store.Call
 local registered = {}
@@ -61,6 +76,10 @@ local shielded, shieldInstance, shieldLearnt, secretLogged
 local water, charges
 local maxCharges = 3
 local events, ticker
+-- The times of enemies' nature hits that may be a bolt's, not yet confirmed by a player hit; the last player cast's
+-- and bolt cast's times; and the last discharge counted, its time and whether it set the shield off.
+local suspects, castAt, boltAt = {}, nil, nil
+local spentAt, spentOff
 
 local function api(t, key)
     return type(t) == "table" and t[key] or nil
@@ -230,9 +249,25 @@ local function charge(id, name, applications)
     end
 end
 
+-- While debugging, appends one line (time, combat, what) to TandemDebug.shield, keeping the last LOG_LIMIT.
+local function shieldLog(what)
+    if not ns.Debug.IsOn() then
+        return
+    end
+    if type(TandemDebug.shield) ~= "table" then
+        TandemDebug.shield = {}
+    end
+    local out = TandemDebug.shield
+    out[#out + 1] = ("%.2f combat=%s %s"):format(tonumber((call(_G.GetTime))) or 0, tostring(inCombat()), what)
+    while #out > LOG_LIMIT do
+        table.remove(out, 1)
+    end
+end
+
 local function setShield(on, via)
     if shielded ~= on and ns.Debug.IsOn() then
         ns.Debug.Log("shield: " .. (on and "on" or "off") .. " via " .. via)
+        shieldLog((on and "on" or "off") .. " via " .. via .. " charges " .. tostring(charges))
     end
     shielded = on
 end
@@ -329,21 +364,105 @@ local function auraUpdate(raw)
     end
 end
 
--- In combat, a WOUND on the player takes one charge of the shield on: Lightning Shield's from a physical hit only.
-local function wound(action, school)
-    if shielded ~= true or type(charges) ~= "number" or not inCombat() or action ~= "WOUND" then
-        return
-    end
-    if not water and school ~= PHYSICAL then
-        return
-    end
+-- Takes one charge of the shield on, logged with its source; at 0 the shield is off.
+local function spend(via)
     charges = math.max(charges - 1, 0)
     if ns.Debug.IsOn() then
-        ns.Debug.Log("shield: charge " .. charges .. " left via school " .. tostring(school or "?"))
+        ns.Debug.Log("shield: charge " .. charges .. " left via " .. via)
+        shieldLog("charge " .. charges .. " left via " .. via)
     end
     if charges == 0 then
         shieldInstance, shieldLearnt = nil, false
         setShield(false, "charges")
+    end
+end
+
+-- Drops times older than window before now from list; returns whether one is left, removing it.
+local function takeRecent(list, now, window)
+    while list[1] ~= nil and now - list[1] > window do
+        table.remove(list, 1)
+    end
+    if list[1] ~= nil then
+        table.remove(list, 1)
+        return true
+    end
+    return false
+end
+
+-- Whether the shield on counts charges in combat now.
+local function counting()
+    return shielded == true and type(charges) == "number" and inCombat()
+end
+
+-- In combat, a WOUND on the player: takes one Water Shield charge, or confirms a suspect nature hit as a Lightning
+-- Shield discharge.
+local function wound(action, school)
+    if action ~= "WOUND" or not counting() then
+        return
+    end
+    if water then
+        spend("water school " .. tostring(school or "?"))
+        return
+    end
+    local now = tonumber((call(_G.GetTime))) or 0
+    shieldLog("hit school " .. tostring(school or "?"))
+    if takeRecent(suspects, now, AFTER) then
+        spend("confirmed discharge")
+    end
+end
+
+-- Whether unit is an enemy whose hits Lightning Shield's discharge may land on: the target, or a nameplate unit that
+-- is not the target (whose hits the target's event already gives).
+local function enemyUnit(unit)
+    if unit == "target" then
+        return true
+    end
+    return type(unit) == "string" and unit:match("^nameplate%d+$") ~= nil
+        and call(_G.UnitIsUnit, unit, "target") ~= true
+end
+
+-- In combat, an enemy's nature WOUND not from a player cast is a Lightning Shield discharge, or a suspect while a
+-- bolt may be landing.
+local function enemyHit(unit, action, school)
+    if action ~= "WOUND" or school ~= NATURE or water or not counting() or not enemyUnit(unit) then
+        return
+    end
+    local now = tonumber((call(_G.GetTime))) or 0
+    if castAt ~= nil and now - castAt <= CAST_GUARD then
+        shieldLog("nature on " .. unit .. " from a cast")
+        return
+    end
+    if boltAt ~= nil and now - boltAt <= FLIGHT then
+        shieldLog("nature on " .. unit .. " suspect bolt")
+        suspects[#suspects + 1] = now
+        return
+    end
+    shieldLog("nature on " .. unit)
+    spentAt, spentOff = now, charges == 1
+    spend("discharge")
+end
+
+-- Whether a plain spell id is one of list's spells, any rank by name.
+local function isAny(id, list)
+    local name = spellName(id)
+    for _, spell in ipairs(list) do
+        if id == spell or (type(name) == "string" and name == spellName(spell)) then
+            return true
+        end
+    end
+    return false
+end
+
+-- A player nature spell cast just after a discharge counted: that nature hit was the spell's, so its charge comes back.
+local function refund(now)
+    if spentAt == nil or now - spentAt > CAST_GUARD or type(charges) ~= "number" then
+        return
+    end
+    spentAt = nil
+    charges = charges + 1
+    shieldLog("refund to " .. charges .. " for a cast")
+    if spentOff then
+        setShield(true, "refund")
     end
 end
 
@@ -373,15 +492,35 @@ end
 -- The player's UNIT_AURA, UNIT_COMBAT and casts, on this module's own frame; a Stormstrike cast starts its own
 -- cooldown timer, a shield cast in combat marks the shield on with maxCharges, its instance id unknown unless
 -- addedAuras gave it just before; UNIT_AURA scans the buffs out of combat and reads its updateInfo in combat;
--- UNIT_COMBAT takes charges.
+-- the player's UNIT_COMBAT and enemies' nature hits take charges (see wound and enemyHit).
 local function onUnitEvent(_, event, unit, arg, spellId, _, school)
-    if ns.Store.Safe(unit) ~= "player" then
+    unit = ns.Store.Safe(unit)
+    if unit ~= "player" then
+        if event == "UNIT_COMBAT" and shielded == true then
+            pcall(enemyHit, unit, ns.Store.Safe(arg), ns.Store.Safe(school))
+            if shielded == false then
+                safely()
+            end
+        end
         return
     end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         spellId = ns.Store.Safe(spellId)
+        local now = call(_G.GetTime)
+        if type(now) == "number" and spellId ~= nil then
+            castAt = now
+            -- A spell's nature hit can come just before its cast event: it is no discharge either.
+            if inCombat() and isAny(spellId, NATURE_SPELLS) then
+                pcall(refund, now)
+            end
+            if isAny(spellId, BOLTS) then
+                boltAt = now
+            end
+            if inCombat() then
+                shieldLog("player cast " .. spellId)
+            end
+        end
         if spellId == STORMSTRIKE then
-            local now = call(_G.GetTime)
             lastStrike = type(now) == "number" and now or lastStrike
         elseif spellId ~= nil and inCombat() and isShield(spellId) then
             if not shieldLearnt then
@@ -389,6 +528,8 @@ local function onUnitEvent(_, event, unit, arg, spellId, _, school)
             end
             shieldLearnt = false
             charge(spellId)
+            suspects, spentAt = {}, nil
+            shieldLog("cast " .. spellId .. " charges " .. tostring(charges))
             setShield(true, "cast")
         end
     elseif event == "UNIT_AURA" then
@@ -406,6 +547,7 @@ end
 -- Combat end: scans the buffs again, retrying once RETRY seconds later if that read fails.
 local function regen()
     secretLogged = nil
+    suspects, spentAt = {}, nil
     local ok, read = pcall(scanShield, "regen")
     if ok and read then
         return
@@ -429,8 +571,9 @@ function Maelstrom.OnEvent(event)
     end
 end
 
--- PLAYER_LOGIN: for a Shaman, registers combat start and end on frame (Tandem's), the player's UNIT_AURA, UNIT_COMBAT
--- and casts on this module's own frame, and starts the ticker, once; other classes get nothing.
+-- PLAYER_LOGIN: for a Shaman, registers combat start and end on frame (Tandem's), the player's UNIT_AURA, every unit's
+-- UNIT_COMBAT and the player's casts on this module's own frame, and starts the ticker, once; other classes get
+-- nothing.
 function Maelstrom.OnLogin(frame)
     local _, classFile = call(_G.UnitClass, "player")
     if ticker or events or classFile ~= "SHAMAN" then
@@ -443,6 +586,8 @@ function Maelstrom.OnLogin(frame)
     for _, event in ipairs(UNIT_EVENTS) do
         ns.Store.RegisterUnitEvent(events, event, "player")
     end
+    -- Every unit's hits, for the enemies' Lightning Shield discharges.
+    ns.Store.RegisterEvent(events, "UNIT_COMBAT")
     events:SetScript("OnEvent", onUnitEvent)
     local newTicker = api(_G.C_Timer, "NewTicker")
     if type(newTicker) == "function" then
