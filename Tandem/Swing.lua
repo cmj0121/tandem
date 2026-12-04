@@ -1,10 +1,10 @@
 local _, ns = ...
 
--- The melee swing timer: for a melee class (Warrior, Rogue, Paladin, Shaman, Druid), a silver bar below the distance
--- text, shown while auto attack is on, that counts down: full at a main-hand swing, it drains to empty at the next one,
--- with the seconds left, turning gold just before it, in Blizzard's tooltip border and casting bar art. Forever gives
--- addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing arrives as a physical
--- WOUND, MISS, DODGE or PARRY with a readable school, the amount secret):
+-- The melee swing timer: for a melee class (Warrior, Rogue, Paladin, Shaman, Druid), a silver bar between the hint
+-- row and the distance text, shown while auto attack is on, that counts down: full at a main-hand swing, it drains to
+-- empty at the next one, with the seconds left, turning gold just before it, in Blizzard's tooltip border and casting
+-- bar art. Forever gives addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing
+-- arrives as a physical WOUND, MISS, DODGE or PARRY with a readable school, the amount secret):
 -- - a swing is a physical swing outcome on the target while auto attack is on, not at the instant of one of the
 --   player's own casts (Stormstrike, Sinister Strike), which UNIT_SPELLCAST_SUCCEEDED marks; an on-next-swing ability
 --   (Heroic Strike, Cleave, Maul, Raptor Strike) replaces a swing, so its cast counts as one;
@@ -20,8 +20,9 @@ ns.Swing = Swing
 
 local CLASSES = { WARRIOR = true, ROGUE = true, PALADIN = true, SHAMAN = true, DRUID = true }
 local WIDTH, HEIGHT = 200, 20
--- The bar's centre below the screen's centre: under the distance text (RangeText: centre -140, 20 px font).
-local Y = -160
+-- The bar's centre below the screen's centre: under the hint row (HintRow: centre -84, 36 px), above the distance text
+-- (RangeText: centre -140, 20 px font); 4 px gaps.
+local Y = -116
 local PHYSICAL = 1
 -- The physical outcomes that are a swing.
 local SWING = { WOUND = true, MISS = true, DODGE = true, PARRY = true, BLOCK = true, ABSORB = true, IMMUNE = true,

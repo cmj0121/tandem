@@ -1,21 +1,18 @@
 local _, ns = ...
 
 -- The five-second rule (PLAN D1-D5): after the player casts a spell that costs mana, mana regeneration from spirit
--- pauses for five seconds. A 28 px icon right of the weapon enchant proc icon, under the player frame, shows the cast
--- spell's icon with a five-second cooldown swipe and the whole seconds left, and hides when the window ends; a recast
--- restarts it. Forever keeps UnitPower secret, so the signal is the player's UNIT_SPELLCAST_SUCCEEDED plus the spell's
+-- pauses for five seconds. An icon in the centre column's hint row (HintRow, rightmost) shows the cast spell's icon
+-- with a five-second cooldown swipe and the whole seconds left, and hides when the window ends; a recast restarts it.
+-- Forever keeps UnitPower secret, so the signal is the player's UNIT_SPELLCAST_SUCCEEDED plus the spell's
 -- C_Spell.GetSpellPowerCost: a plain read with a mana entry over 0 shows the icon, a plain read without one is free.
--- Every plain read is remembered per spell id; a secret, raising or missing read falls back to that memory, and a
--- spell never read plainly shows nothing. The memory is filled out of combat from the action bars' spells at login,
--- when spells or a bar slot change, and when combat ends. Mana users only (UnitPowerType 0 at the cast). Clearcasting
--- and other free casts are not told apart. The events go on this module's own frame.
+-- Every plain read is remembered per spell id; a secret, raising or missing read falls back to that memory, and a spell
+-- never read plainly shows nothing. The memory is filled out of combat from the action bars' spells at login, when
+-- spells or a bar slot change, and when combat ends. Mana users only (UnitPowerType 0 at the cast). Clearcasting and
+-- other free casts are not told apart. The events go on this module's own frame.
 local FiveSecond = {}
 ns.FiveSecond = FiveSecond
 
 local WINDOW = 5
-local SIZE = 28
--- Under the player frame's mana bar like the proc icon (Procs' BELOW), one icon and a 4 px gap to its right.
-local X, BELOW = 32, 8
 local TICK = 0.1
 local SLOTS = 180
 local MANA = 0
@@ -104,15 +101,11 @@ local function warm(slot)
     end
 end
 
--- Makes the hidden, unplaced icon; false without a player frame.
+-- Makes the hidden icon in the hint row.
 local function make()
-    if type(_G.PlayerFrame) ~= "table" then
-        return false
-    end
     local f = CreateFrame("Frame", "TandemFiveSecondIcon", _G.UIParent)
     f:SetFrameStrata("MEDIUM")
     call(f.EnableMouse, f, false)
-    f:SetSize(SIZE, SIZE)
     f.art = f:CreateTexture(nil, "ARTWORK")
     f.art:SetAllPoints(f)
     local ok, cd = pcall(CreateFrame, "Cooldown", nil, f, "CooldownFrameTemplate")
@@ -126,8 +119,8 @@ local function make()
     f.count = host:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     f.count:SetPoint("CENTER", f, "CENTER", 0, 0)
     f:Hide()
+    ns.HintRow.Add(f, 5)
     icon = f
-    return true
 end
 
 local function stop()
@@ -150,12 +143,15 @@ local function tick()
     icon.count:SetText(tostring(math.ceil(WINDOW - (t - start))))
 end
 
--- Starts the window for the spell: the ticker, its place under the mana bar, its texture and the swipe from now.
+-- Starts the window for the spell: the ticker, its texture and the swipe from now.
 -- Without a ticker nothing would hide the icon, so it does not show.
 local function begin(id)
     local t = now()
-    if not t or not (icon or make()) then
+    if not t then
         return
+    end
+    if not icon then
+        make()
     end
     if not ticker then
         local newTicker = api(_G.C_Timer, "NewTicker")
@@ -169,7 +165,6 @@ local function begin(id)
         end
     end
     start = t
-    ns.View.UnderPlayer(icon, X, BELOW, "fivesecond")
     icon.art:SetTexture(textures[id] or FALLBACK)
     if icon.cooldown then
         call(icon.cooldown.SetCooldown, icon.cooldown, start, WINDOW)

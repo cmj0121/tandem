@@ -1,10 +1,10 @@
 local _, ns = ...
 
--- Weapon enchant procs (Shaman): an icon under the player frame, while the Tandem layout is on and the main hand
--- carries Windfury, Flametongue or Frostbrand, shows how often that enchant procs: procs per landed melee hit, saved
--- per character and enchant, reset by a right-click. Forever gives addons no combat log, so the counts come from
--- UNIT_COMBAT on the target (verified in game 2026-11-16: it fires for every swing with its school, the amount kept
--- secret):
+-- Weapon enchant procs (Shaman): an icon in the centre column's hint row (HintRow, place 4), while the Tandem layout is
+-- on and the main hand carries Windfury, Flametongue or Frostbrand, shows how often that enchant procs: procs per
+-- landed melee hit, saved per character and enchant, reset by a right-click. Forever gives addons no combat log, so the
+-- counts come from UNIT_COMBAT on the target (verified in game 2026-11-16: it fires for every swing with its school,
+-- the amount kept secret):
 -- - a hit is a physical WOUND on the target while auto attack is on, not at the instant of one of the player's own
 --   casts (Stormstrike, a shock), which UNIT_SPELLCAST_SUCCEEDED marks;
 -- - a Flametongue proc is a fire WOUND, a Frostbrand proc a frost WOUND, neither at a cast's instant; fire within
@@ -18,9 +18,6 @@ local _, ns = ...
 local Procs = {}
 ns.Procs = Procs
 
-local SIZE = 28
--- How far below the player frame's mana bar the icon's top sits.
-local BELOW = 8
 -- UNIT_COMBAT schools.
 local PHYSICAL, FIRE, FROST = 1, 4, 16
 -- Seconds: a target event this close after one of the player's casts is that cast's; a physical swing this close
@@ -115,13 +112,11 @@ local function showTooltip(self)
     tip:Show()
 end
 
-local place
-
 local function render()
     if not button then
         return
     end
-    if not (layoutOn and family and place()) then
+    if not (layoutOn and family) then
         button:Hide()
         return
     end
@@ -151,7 +146,6 @@ local function create()
         return
     end
     button = CreateFrame("Button", nil, UIParent)
-    button:SetSize(SIZE, SIZE)
     button:SetFrameStrata("MEDIUM")
     button:RegisterForClicks("RightButtonUp")
     button.icon = button:CreateTexture(nil, "ARTWORK")
@@ -162,11 +156,7 @@ local function create()
     button:SetScript("OnEnter", showTooltip)
     button:SetScript("OnLeave", ns.View.HideTooltip)
     button:Hide()
-end
-
--- Places the icon centred under the player frame, just under its mana bar; false without one.
-function place()
-    return button ~= nil and ns.View.UnderPlayer(button, 0, BELOW, "procs")
+    ns.HintRow.Add(button, 4)
 end
 
 -- Reads the main hand's enchant into family (nil for none or one without procs); read when auto attack starts and
