@@ -14,7 +14,8 @@ local _, ns = ...
 -- id. In combat a shield cast marks it on with the id unknown; UNIT_AURA's addedAuras relearns the id and its removal
 -- marks it off. Charges also count it down, id known or not: the scan sets them from the shield's applications (plain
 -- read) and keeps the most seen as maxCharges (else 3), a cast sets maxCharges, and in combat a charge goes when the
--- shield fires: for Water Shield on each of the player's UNIT_COMBAT WOUNDs, any school; for Lightning Shield on each
+-- shield fires: for Water Shield on a player's UNIT_COMBAT WOUND, any school, at least WATER_GAP after the last charge
+-- it took (hits 2 s apart cost one charge, 4 s apart two: TandemDebug.shield, 2026-12-05); for Lightning Shield on each
 -- enemy's nature (school 8) WOUND, the discharge on the attacker, which in game comes 0.2-1 s before the player's own
 -- WOUND and sometimes without one (TandemDebug.shield, 2026-12-04). The enemy is the target or a nameplate unit other
 -- than the target. A nature WOUND within CAST_GUARD of one of the player's casts, either side, is the spell's; within
@@ -57,6 +58,8 @@ local BOLTS = { 403, 421 }
 -- The player's nature damage spells: Lightning Bolt, Chain Lightning and Earth Shock.
 local NATURE_SPELLS = { 403, 421, 8042 }
 local LOG_LIMIT = 200
+-- Water Shield takes a charge at most once in this many seconds.
+local WATER_GAP = 3
 
 local call = ns.Store.Call
 local registered = {}
@@ -80,6 +83,8 @@ local events, ticker
 -- and bolt cast's times; and the last discharge counted, its time and whether it set the shield off.
 local suspects, castAt, boltAt = {}, nil, nil
 local spentAt, spentOff
+-- The time Water Shield last took a charge.
+local waterAt
 
 local function api(t, key)
     return type(t) == "table" and t[key] or nil
@@ -401,11 +406,18 @@ local function wound(action, school)
     if action ~= "WOUND" or not counting() then
         return
     end
+    local now = tonumber((call(_G.GetTime))) or 0
     if water then
-        spend("water school " .. tostring(school or "?"))
+        local gap = waterAt ~= nil and now - waterAt or nil
+        if gap ~= nil and gap < WATER_GAP then
+            shieldLog(string.format("water hit school %s gap %.2f kept", tostring(school or "?"), gap))
+            return
+        end
+        waterAt = now
+        spend(string.format("water school %s gap %s", tostring(school or "?"),
+            gap ~= nil and string.format("%.2f", gap) or "-"))
         return
     end
-    local now = tonumber((call(_G.GetTime))) or 0
     shieldLog("hit school " .. tostring(school or "?"))
     if takeRecent(suspects, now, AFTER) then
         spend("confirmed discharge")
