@@ -484,11 +484,11 @@ hidden while you are dead or a ghost.
 
 Out of combat Tandem reads your buffs, so the icon is exact. The client hides buffs in combat, so there Tandem works it
 out from your shield casts, from buffs being added to or taken off you, and by counting the shield's charges: Water
-Shield loses one to each hit that lands on you; Lightning Shield is counted from its discharge, one for each nature hit
-your target or another enemy nameplate takes that is not from your own spell. The icon shows once none are left. The
-count starts from the charges read out of combat, or after a recast from the most seen (3 until more are seen). That is
-best effort, and combat end reads your buffs again. With `/tandem debug on`, each change and each charge is logged as a
-`shield: ...` line in `TandemDebug`.
+Shield loses one to a hit that lands on you, at most one every 3 seconds; Lightning Shield is counted from its
+discharge, one for each nature hit your target or another enemy nameplate takes that is not from your own spell. The
+icon shows once none are left. The count starts from the charges read out of combat, or after a recast from the most
+seen (3 until more are seen). That is best effort, and combat end reads your buffs again. With
+`/tandem debug on`, each change and each charge is logged as a `shield: ...` line in `TandemDebug`.
 
 ## Five-second rule
 

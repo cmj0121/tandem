@@ -8834,7 +8834,9 @@ do
         tostring(flight) .. " " .. tostring(targetPlate) .. " " .. tostring(shown(ctx)), "false false true")
 
     castSpell(ctx, 408510)
-    hits(ctx, 2, "WOUND", 8)
+    hits(ctx, 1, "WOUND", 8)
+    ctx.t = ctx.t + 3
+    hits(ctx, 1, "WOUND", 8)
     local wsTwo = shown(ctx)
     ctx.t = ctx.t + 5
     nature(ctx)
@@ -8842,6 +8844,22 @@ do
     hits(ctx, 1, "WOUND", 4)
     check("shield icon: Water Shield counts any school, enemies' hits not",
         tostring(wsTwo) .. " " .. tostring(wsEnemy) .. " " .. tostring(shown(ctx)), "false false true")
+
+    -- Water Shield takes a charge at most once in 3 s (in game hits 2 s apart cost one charge, 4 s apart two).
+    ctx.t = ctx.t + 10
+    castSpell(ctx, 408510)
+    hits(ctx, 1)
+    ctx.t = ctx.t + 2
+    hits(ctx, 1)
+    ctx.t = ctx.t + 2
+    hits(ctx, 1)
+    local wsGap = shown(ctx)
+    ctx.t = ctx.t + 2
+    hits(ctx, 1)
+    ctx.t = ctx.t + 1
+    hits(ctx, 1)
+    check("shield icon: Water Shield hits within 3 s of its last charge keep the charge",
+        tostring(wsGap) .. " " .. tostring(shown(ctx)), "false true")
 
     sh.combat = false
     sh.buffs = { { name = "Lightning Shield", spellId = 324, auraInstanceID = 5, applications = 2 } }
