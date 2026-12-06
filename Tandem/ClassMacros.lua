@@ -78,6 +78,100 @@ local function hearthIcon()
     return call(C_Item and C_Item.GetItemIconByID, HEARTHSTONE) or call(_G.GetItemIcon, HEARTHSTONE)
 end
 
+local function log(text)
+    if ns.Debug ~= nil and ns.Debug.IsOn() then
+        ns.Debug.Log(text)
+    end
+end
+
+-- A bag item of this class and subclass is a mount (miscellaneous / mount); only these, as a mount item's spell
+-- check would also take the Hearthstone.
+local MOUNT_CLASS, MOUNT_SUBCLASS = 15, 5
+-- The wolf bodies: Ghost Wolf on a plain click, the mount on a right click or with Shift (out of Ghost Wolf first, as
+-- a shapeshifted player cannot mount), and dismounting while mounted; Ghost Wolf alone without a mount.
+-- The dismount line comes last, so no [nomounted] line runs on the press that dismounts.
+local WOLF = "#showtooltip\n/cast [nomounted,nobtn:2,nomod:shift] %s\n"
+    .. "/cancelform [form,btn:2][form,mod:shift]\n%s\n/dismount [mounted]"
+local WOLF_ONLY = "#showtooltip\n/cast [nomounted] %s\n/dismount [mounted]"
+local MOUNT_LINE = {
+    spell = "/cast [nomounted,btn:2][nomounted,mod:shift] %s",
+    item = "/use [nomounted,btn:2][nomounted,mod:shift] item:%d",
+}
+-- The level a player can ride from; below it a missing mount is no news.
+local RIDING_LEVEL = 40
+local loggedMount, loggedBagItems = nil, {}
+-- The mount resolved in this List pass, { kind, value }; List clears it, so the body and the note share one lookup.
+local passMount
+
+-- The localized spell name of the first collected journal mount not hidden on this character, or nil; collected, not
+-- usable, as usability changes indoors and in combat while the body is rebuilt only on events.
+local function journalMount()
+    local journal = type(C_MountJournal) == "table" and C_MountJournal or {}
+    local ids = call(journal.GetMountIDs)
+    if type(ids) ~= "table" then
+        return nil
+    end
+    for _, mountID in ipairs(ids) do
+        local _, spellID, _, _, _, _, _, _, _, hidden, isCollected = call(journal.GetMountInfoByID, mountID)
+        if isCollected == true and hidden ~= true and type(spellID) == "number" then
+            local name = Cure.SpellInfo(spellID)
+            if name then
+                return name
+            end
+        end
+    end
+    return nil
+end
+
+-- The ID of the first mount item in bags 0..4, or nil; debug-logs each class 15 bag item once per login.
+local function bagMount()
+    local c = type(C_Container) == "table" and C_Container or {}
+    local numSlots = c.GetContainerNumSlots or _G.GetContainerNumSlots
+    local itemID = c.GetContainerItemID or _G.GetContainerItemID
+    for bag = 0, 4 do
+        local n = call(numSlots, bag)
+        for slot = 1, type(n) == "number" and n or 0 do
+            local id = call(itemID, bag, slot)
+            if type(id) == "number" then
+                local classID, subclassID = select(6, call(C_Item and C_Item.GetItemInfoInstant, id))
+                if classID == MOUNT_CLASS then
+                    if not loggedBagItems[id] then
+                        loggedBagItems[id] = true
+                        log(("class macros: bag item %d class=%s subclass=%s"):format(id, tostring(classID),
+                            tostring(subclassID)))
+                    end
+                    if subclassID == MOUNT_SUBCLASS then
+                        return id
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- mount() -> "spell", name | "item", id | nil: the mount the wolf macro summons, a collected journal mount first,
+-- else a mount item in the bags, looked up once per List pass. Debug-logs the source once per change.
+local function mount()
+    if passMount then
+        return passMount[1], passMount[2]
+    end
+    local kind, value = "spell", journalMount()
+    if value == nil then
+        kind, value = "item", bagMount()
+    end
+    if value == nil then
+        kind = nil
+    end
+    local line = ("class macros: mount source=%s value=%s"):format(tostring(kind), tostring(value))
+    if line ~= loggedMount then
+        loggedMount = line
+        log(line)
+    end
+    passMount = { kind, value }
+    return kind, value
+end
+
 -- The hyperlink of the item the recall macro shows in combat, for the flyout row's combat tooltip.
 ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 
@@ -180,6 +274,25 @@ ClassMacros.ENTRIES = {
             end,
         },
         {
+            id = "wolf", spells = { 2645 }, macro = "Tandem Wolf", kinds = {}, logKnown = true,
+            description = "Left-click or your key casts Ghost Wolf; right-click summons your mount, leaving Ghost Wolf "
+                .. "first (Shift with your key too, unless Shift switches your bar page); while mounted it dismounts",
+            body = function(names)
+                local kind, value = mount()
+                if kind == nil then
+                    return WOLF_ONLY:format(names[1])
+                end
+                return WOLF:format(names[1], MOUNT_LINE[kind]:format(value))
+            end,
+            note = function()
+                if mount() ~= nil then
+                    return nil
+                end
+                local level = tonumber((call(_G.UnitLevel, "player")))
+                return level ~= nil and level >= RIDING_LEVEL and "No mount found" or nil
+            end,
+        },
+        {
             id = "recall", spells = { ASTRAL_RECALL }, macro = "Tandem Recall", kinds = {}, noPick = true,
             description = "Left-click casts Astral Recall, or uses your Hearthstone while it is on cooldown; "
                 .. "right-click uses your Hearthstone; in combat both use your Hearthstone",
@@ -201,12 +314,6 @@ ClassMacros.ENTRIES = {
 }
 
 local loggedKnown, loggedRecall = {}, nil
-
-local function log(text)
-    if ns.Debug ~= nil and ns.Debug.IsOn() then
-        ns.Debug.Log(text)
-    end
-end
 
 -- Debug-logs, once per login, whether each of the logKnown entry's spells is known.
 local function logKnown(e)
@@ -329,6 +436,7 @@ end
 -- bodies for the recall state (read now when nil); empty for a class without entries.
 function ClassMacros.List(classFile, state)
     local shown = {}
+    passMount = nil
     for _, e in ipairs(ClassMacros.ENTRIES[classFile] or {}) do
         local names, icon = resolve(e)
         if names then
