@@ -26,7 +26,8 @@ end
 -- registering any of them raise as a client that does not know the event would.
 -- opts.toc replaces the toc's file list; its missing files are skipped, as WoW does. A missing file the real toc
 -- lists fails the load. opts.widgets, a function(kind, name, parent, template), makes every other CreateFrame call
--- than the event frame's; without it a named frame is an inert stub whose every method does nothing.
+-- than the event frame's; without it a named frame, or one of another kind than "Frame", is an inert stub whose every
+-- method does nothing.
 local function inert()
     return setmetatable({}, { __index = function()
         return function()
@@ -57,7 +58,7 @@ local function loadAddon(locale, opts)
             if opts.widgets and (kind ~= "Frame" or name or parent or template) then
                 return opts.widgets(kind, name, parent, template)
             end
-            if name then
+            if name or kind ~= "Frame" then
                 return inert()
             end
             return frame
@@ -3129,7 +3130,7 @@ do
     local ok = pcall(ctx.fire, "PLAYER_LOGIN")
     check("borders: missing API raises nothing", ok, true)
     check("borders: missing API leaves buttons untouched", ctx.border("ActionButton1"), "none")
-    check("borders: missing API makes no frames", #ctx.ui.widgets, 40)
+    check("borders: missing API makes no frames", #ctx.ui.widgets, 51)
 end
 
 do
@@ -6484,9 +6485,11 @@ local function loadShaman(opts)
     return ctx
 end
 
--- The melee swing timer: for a melee class, a bar under the distance text while auto attack is on, counting down
--- from the last main-hand swing seen on the target's UNIT_COMBAT; casts, Windfury and off-hand swings do not reset
--- it, an on-next-swing cast does; the speed is read out of combat and the measured gap used in combat.
+-- The swing timer: for every class, a bar under the hint row while in combat or while auto attack is on, hidden
+-- otherwise; empty with auto attack off, else counting down from the last main-hand swing seen on the target's
+-- UNIT_COMBAT; casts, Windfury and off-hand swings do not reset it, an on-next-swing cast does; the speed is read out
+-- of combat and the measured gap used in combat. A white marker on it is the global cooldown; a cast or channel with
+-- no live swing takes the fill, with the spell's icon, and with a live swing gets a blue marker at its end.
 do
     local SECRET = setmetatable({}, { __index = function() error("secret") end })
     local sw = { speed = 3.0 }
@@ -6494,7 +6497,11 @@ do
         [6807] = "Maul", [2973] = "Raptor Strike" }
     local swingEnv = {
         issecretvalue = function(v) return rawequal(v, SECRET) end,
-        UnitAttackSpeed = function(unit) return unit == "player" and sw.speed or nil, nil end,
+        UnitAttackSpeed = function(unit)
+            if unit == "player" then
+                return sw.speed, sw.off
+            end
+        end,
         C_Spell = { GetSpellName = function(id) return names[id] end },
     }
     local function named(ctx, name)
@@ -6534,9 +6541,57 @@ do
     end
 
     local ctx = loadShaman({ class = "MAGE", env = swingEnv })
+    local register, registered = WIDGET.RegisterEvent, {}
+    WIDGET.RegisterEvent = function(w, ev)
+        if w.name == "TandemSwingEvents" then
+            registered[ev] = true
+        end
+    end
     ctx.fire("PLAYER_LOGIN")
-    check("swing: a caster class gets no bar and no events", tostring(named(ctx, "TandemSwingTimer")) .. " "
-        .. tostring(named(ctx, "TandemSwingEvents")), "nil nil")
+    WIDGET.RegisterEvent = register
+    check("swing: its event frame registers combat entered and left", tostring(registered.PLAYER_REGEN_DISABLED) .. " "
+        .. tostring(registered.PLAYER_REGEN_ENABLED), "true true")
+    local mage = named(ctx, "TandemSwingTimer")
+    local Mode = ctx.addon.Swing.Mode
+    check("swing: a caster class gets the hidden bar and its events, idle", tostring(mage.shown) .. " "
+        .. tostring(named(ctx, "TandemSwingEvents") ~= nil) .. " " .. Mode(), "false true idle")
+    ctx.t = 50
+    fire(ctx, "PLAYER_REGEN_DISABLED")
+    check("swing: entering combat shows it empty, blank and silver", tostring(mage.shown) .. " " .. state(ctx, 50)
+        .. " " .. table.concat(find(ctx, "StatusBar").barColor, ",") .. " " .. Mode(), "true 0.00  0.75,0.75,0.75 idle")
+    hit(ctx, 51)
+    check("swing: a hit with auto attack off leaves it empty", state(ctx, 51), "0.00 ")
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 52)
+    check("swing: a caster's auto attack counts down in swing mode", state(ctx, 52) .. " " .. Mode(), "1.00 3.0 swing")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("swing: auto attack off in combat keeps it shown, empty and blank", tostring(mage.shown) .. " "
+        .. state(ctx, 52.5) .. " " .. Mode(), "true 0.00  idle")
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    check("swing: leaving combat with auto attack off hides it", tostring(mage.shown), "false")
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    fire(ctx, "PLAYER_REGEN_DISABLED")
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    check("swing: leaving combat with auto attack on keeps it shown", tostring(mage.shown), "true")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("swing: then auto attack off hides it", tostring(mage.shown), "false")
+
+    swingEnv.InCombatLockdown = function() return true end
+    ctx = loadShaman({ class = "MAGE", env = swingEnv })
+    ctx.fire("PLAYER_LOGIN")
+    check("swing: a login in combat shows it at once", tostring(named(ctx, "TandemSwingTimer").shown), "true")
+    swingEnv.InCombatLockdown = function() return SECRET end
+    swingEnv.UnitAffectingCombat = function(unit) return unit == "player" end
+    ctx = loadShaman({ class = "PRIEST", env = swingEnv })
+    ctx.fire("PLAYER_LOGIN")
+    check("swing: a login in combat by UnitAffectingCombat shows it too",
+        tostring(named(ctx, "TandemSwingTimer").shown), "true")
+    swingEnv.UnitAffectingCombat = function() return SECRET end
+    ctx = loadShaman({ class = "PRIEST", env = swingEnv })
+    ctx.fire("PLAYER_LOGIN")
+    check("swing: secret combat reads at login leave it hidden", tostring(named(ctx, "TandemSwingTimer").shown),
+        "false")
+    swingEnv.InCombatLockdown, swingEnv.UnitAffectingCombat = nil, nil
 
     ctx = loadShaman({ class = "WARRIOR", env = swingEnv })
     ctx.fire("PLAYER_LOGIN")
@@ -6612,6 +6667,687 @@ do
     fire(ctx, "UNIT_COMBAT", "player", "WOUND", 0, 0, 1)
     fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "party1", "guid", 78)
     check("swing: other units' events leave it", state(ctx, 120.3), "0.47 0.7")
+
+    -- The global cooldown: Cast works it out from the player's cast events, and a white marker on the bar shows it.
+    local SENT, START, DONE = "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED"
+    local base, painted = {}, nil
+    swingEnv.GetSpellBaseCooldown = function(id)
+        local ms = base[id]
+        return ms and 0 or nil, ms
+    end
+    -- Loads a class, logged in with the recorder on; returns the bar and its marker.
+    local function gcdLoad(class)
+        ctx = loadShaman({ class = class, env = swingEnv })
+        ctx.run("debug on")
+        local paintWith = WIDGET.SetColorTexture
+        WIDGET.SetColorTexture = function(w, ...) w.painted = table.concat({ ... }, ",") end
+        ctx.fire("PLAYER_LOGIN")
+        WIDGET.SetColorTexture = paintWith
+        local bar = named(ctx, "TandemSwingTimer")
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "Texture" and w.width == 2 and w.parent == find(ctx, "StatusBar") then
+                painted = w
+            end
+        end
+        return bar, painted
+    end
+    local function logged(what)
+        local n = 0
+        for _, line in ipairs(ctx.env.TandemDebug.log) do
+            n = n + (line:find(what, 1, true) and 1 or 0)
+        end
+        return n
+    end
+    -- A pressed cast at t: its SENT (with the target before the GUID), then the event.
+    local function press(t, id, event)
+        ctx.t = t
+        fire(ctx, SENT, "player", "Target", "guid" .. id, id)
+        fire(ctx, event or DONE, "player", "guid" .. id, id)
+    end
+    local gbar, mark
+    -- The marker at t: hidden (itself or with the bar), or its x from the bar's left.
+    local function at(t)
+        state(ctx, t)
+        local pt = mark.points[#mark.points]
+        return gbar.shown and mark.shown and ("%s %.1f"):format(pt[3], pt[4]) or "hidden"
+    end
+    local function mode()
+        return ctx.addon.Swing.Mode()
+    end
+    local Gcd = function(t)
+        local left, length = ctx.addon.Cast.Gcd(t)
+        return left and ("%.2f/%.2f"):format(left, length) or "none"
+    end
+
+    base[100], base[200], base[300], base[17364] = 1500, 0, 1000, 1500
+    gbar, mark = gcdLoad("MAGE")
+    check("gcd: a 2 px white marker over the bar's inner height, hidden", ("%s %s %s %s"):format(tostring(mark.shown),
+        mark.width, mark.height, mark.painted), "false 2 14 1,1,1,0.9")
+    press(10, 100)
+    check("gcd: an instant cast out of combat shows the bar, the marker at the right end", tostring(gbar.shown) .. " "
+        .. at(10) .. " " .. mode(), "true LEFT 194.0 idle")
+    check("gcd: half way 0.75 s later; the fill stays empty and blank", at(10.75) .. " | " .. state(ctx, 10.75),
+        "LEFT 97.0 | 0.00 ")
+    check("gcd: at 1.5 s the marker is hidden and the bar hides again", at(11.5) .. " " .. tostring(gbar.shown),
+        "hidden false")
+    check("gcd: a pressed cast logs no missing SENT", logged("gcd: no SENT"), 0)
+    press(20, 200)
+    check("gcd: an off-GCD spell (base cooldown 0) starts none", Gcd(20) .. " " .. tostring(gbar.shown), "none false")
+    ctx.t = 30
+    fire(ctx, DONE, "player", "proc", 100)
+    check("gcd: a SUCCEEDED with no SENT (a proc) starts none", Gcd(30) .. " " .. at(30), "none hidden")
+    ctx.t = 31.5
+    fire(ctx, DONE, "player", "guid100", 100)
+    check("gcd: a SENT more than 1 s old no longer counts", Gcd(31.5), "none")
+    press(40, 300)
+    check("gcd: the length is the spell's base cooldown", Gcd(40.25), "0.75/1.00")
+    press(50, 78)
+    check("gcd: an on-next-swing ability starts none", Gcd(50), "none")
+    ctx.t = 60
+    fire(ctx, SENT, "party1", "Target", "guid100", 100)
+    fire(ctx, DONE, "party1", "guid100", 100)
+    check("gcd: another unit's cast starts none", Gcd(60), "none")
+
+    press(70, 100, START)
+    check("gcd: a cast-time spell starts it at the cast's start", Gcd(70.5), "1.00/1.50")
+    ctx.t = 72.5
+    fire(ctx, DONE, "player", "guid100", 100)
+    check("gcd: that cast's SUCCEEDED starts no second one", Gcd(72.5), "none")
+    press(80, 100, START)
+    ctx.t = 80.4
+    fire(ctx, "UNIT_SPELLCAST_FAILED", "player", "other", 100)
+    check("gcd: another cast's failure leaves it", Gcd(80.4), "1.10/1.50")
+    fire(ctx, "UNIT_SPELLCAST_INTERRUPTED", "player", "guid100", 100)
+    check("gcd: an interrupt of the started cast ends it and hides the bar", Gcd(80.4) .. " " .. at(80.4) .. " "
+        .. tostring(gbar.shown), "none hidden false")
+    press(90, 100, START)
+    ctx.t = 90.2
+    fire(ctx, SENT, "player", "Target", SECRET, 100)
+    fire(ctx, "UNIT_SPELLCAST_FAILED", "player", SECRET, 100)
+    check("gcd: a failure with a secret GUID (the same spell pressed again mid-cast) leaves it", Gcd(90.2),
+        "1.30/1.50")
+    ctx.t = 91.9
+    fire(ctx, SENT, "player", "Target", SECRET, 100)
+    fire(ctx, "UNIT_SPELLCAST_FAILED", "player", SECRET, 100)
+    ctx.t = 92
+    fire(ctx, DONE, "player", "guid100", 100)
+    check("gcd: and the cast's own SUCCEEDED after such a press starts no second one", Gcd(92), "none")
+    press(93, 100, START)
+    ctx.t = 93.2
+    fire(ctx, "UNIT_SPELLCAST_INTERRUPTED", "player", SECRET, 100)
+    check("gcd: an interrupt with a secret GUID is matched by spell id", Gcd(93.2), "none")
+    press(95, 100)
+    ctx.t = 95.2
+    fire(ctx, "UNIT_SPELLCAST_FAILED", "player", "guid100", 100)
+    check("gcd: a failed press does not end an instant's GCD", Gcd(95.2), "1.30/1.50")
+
+    base[100] = SECRET
+    press(100, 100)
+    check("gcd: a secret base cooldown uses the length read before", Gcd(100), "1.50/1.50")
+    base[300] = 1000
+    press(110, 400)
+    press(113, 500)
+    check("gcd: an unreadable, never read base cooldown is 1.5 s, logged once", Gcd(113.5) .. " "
+        .. logged("gcd: base cooldown unreadable"), "1.00/1.50 1")
+
+    -- The idle -> swing switch: the marker moves from the GCD's own scale to the swing's.
+    sw.speed, base[100] = 3.0, 1500
+    gbar, mark = gcdLoad("WARRIOR")
+    press(200, 100)
+    check("gcd: idle, 0.75 s left of 1.5 s: half way", at(200.75), "LEFT 97.0")
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    check("gcd: auto attack on, before the first swing: 0.75 s on the kept 3.0 s speed", at(200.75) .. " " .. mode(),
+        "LEFT 48.5 swing")
+    hit(ctx, 201)
+    hit(ctx, 203.4)
+    press(203.9, 17364)
+    check("gcd: in swing mode its x is the GCD left over the 2.4 s period", at(204.4) .. " | " .. state(ctx, 204.4),
+        "LEFT 80.8 | 0.58 1.4")
+    check("gcd: the cast did not reset the swing; the marker is left of the fill's edge, ready before the swing",
+        at(205.3) .. " | " .. state(ctx, 205.3), "LEFT 8.1 | 0.21 0.5")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("gcd: auto attack off out of combat keeps the bar until the GCD ends", tostring(gbar.shown) .. " "
+        .. at(205.3) .. " / " .. at(205.5) .. " " .. tostring(gbar.shown), "true LEFT 12.9 / hidden false")
+
+    -- No SENT ever seen (the event missing): every START and SUCCEEDED counts.
+    gbar, mark = gcdLoad("MAGE")
+    ctx.t = 300
+    fire(ctx, DONE, "player", "guid100", 100)
+    check("gcd: with no SENT this session a SUCCEEDED starts one", Gcd(300) .. " " .. at(300),
+        "1.50/1.50 LEFT 194.0")
+    ctx.t = 302
+    fire(ctx, START, "player", "guid100", 100)
+    check("gcd: and so does a START; logged once", Gcd(302) .. " " .. logged("gcd: no SENT"), "1.50/1.50 1")
+    ctx.t = 304
+    fire(ctx, DONE, "player", "guid100", 100)
+    press(310, 300)
+    ctx.t = 312
+    fire(ctx, DONE, "player", "proc", 100)
+    check("gcd: once a SENT is seen the rule is gated again", Gcd(310.5) .. " " .. Gcd(312), "0.50/1.00 none")
+    -- A SENT whose spell id is secret (in combat) is a press of an unknown spell.
+    for _, t in ipairs({ 320, 325 }) do
+        ctx.t = t
+        fire(ctx, SENT, "player", "Target", "guid100", SECRET)
+        fire(ctx, DONE, "player", "guid100", 100)
+    end
+    check("gcd: a SENT with a secret id lets the next SUCCEEDED start one; logged once", Gcd(325) .. " " .. at(325)
+        .. " " .. logged("gcd: secret SENT"), "1.50/1.50 LEFT 194.0 1")
+    ctx.t = 327
+    fire(ctx, DONE, "player", "proc", 100)
+    check("gcd: a secret SENT more than 1 s old no longer counts", Gcd(327), "none")
+
+    -- Casts and channels: Cast keeps the one under way, and with no live swing its time left is the bar's fill.
+    local STOP, CUT, DELAYED = "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED"
+    local CHANNEL, CHANNEL_UPDATE = "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_UPDATE"
+    local CHANNEL_STOP = "UNIT_SPELLCAST_CHANNEL_STOP"
+    -- What UnitCastingInfo and UnitChannelInfo give: { start ms, end ms, texture }; the spell data by id.
+    local casts, spellInfo, textures = {}, {}, {}
+    local HIDDEN = { SECRET, SECRET, SECRET }
+    local function casting(key)
+        return function(unit)
+            local c = unit == "player" and casts[key]
+            if c then
+                return "Name", "Text", c[3], c[1], c[2]
+            end
+        end
+    end
+    swingEnv.UnitCastingInfo, swingEnv.UnitChannelInfo = casting("cast"), casting("channel")
+    swingEnv.C_Spell.GetSpellInfo = function(id) return spellInfo[id] end
+    swingEnv.C_Spell.GetSpellTexture = function(id) return textures[id] end
+    local icon, blue
+    -- Loads a class as gcdLoad does, and finds the spell icon and the cast-end marker too.
+    local function castLoad(class)
+        gbar, mark = gcdLoad(class)
+        icon, blue = nil, nil
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "Texture" and w.parent == gbar and w.width == 20 then
+                icon = w
+            elseif w.kind == "Texture" and w.painted == "0.3,0.7,1,0.9" then
+                blue = w
+            end
+        end
+    end
+    -- The fill, the seconds, the fill's colour and the mode at t.
+    local function show(t)
+        return ("%s %s %s"):format(state(ctx, t), table.concat(find(ctx, "StatusBar").barColor, ","), mode())
+    end
+    local function iconAt(t)
+        state(ctx, t)
+        return gbar.shown and icon.shown and tostring(icon.texture) or "hidden"
+    end
+    local function blueAt(t)
+        state(ctx, t)
+        local pt = blue.points[#blue.points]
+        return blue.shown and ("%s %.1f"):format(pt[3], pt[4]) or "hidden"
+    end
+    local Casting = function(t)
+        local left, duration, texture, channel = ctx.addon.Cast.Casting(t)
+        return left and ("%.2f/%.2f %s %s"):format(left, duration, tostring(texture), tostring(channel)) or "none"
+    end
+    local function event(t, name, id, guid)
+        ctx.t = t
+        fire(ctx, name, "player", guid or ("guid" .. id), id)
+    end
+
+    local registerUnit, units = WIDGET.RegisterUnitEvent, {}
+    WIDGET.RegisterUnitEvent = function(w, ev, unit)
+        if w.name == "TandemSwingEvents" then
+            units[#units + 1] = ev:gsub("UNIT_SPELLCAST_", "") .. "=" .. unit
+        end
+    end
+    base[133], base[5143] = 1500, 1500
+    castLoad("MAGE")
+    WIDGET.RegisterUnitEvent = registerUnit
+    table.sort(units)
+    check("cast: the event frame takes the player's cast, pushback and channel events", table.concat(units, " "),
+        "CHANNEL_START=player CHANNEL_STOP=player CHANNEL_UPDATE=player DELAYED=player FAILED=player"
+        .. " INTERRUPTED=player SENT=player START=player STOP=player SUCCEEDED=player UNIT_COMBAT=target")
+    local at2 = icon.points[#icon.points]
+    check("cast: a hidden 20x20 icon 2 px left of the frame, a hidden 2 px blue marker under the white one",
+        ("%s %s %s %s %s %g %g / %s %s %s"):format(tostring(icon.shown), icon.width, icon.height, at2[1], at2[3],
+        at2[4], at2[5], tostring(blue.shown), blue.width, blue.height), "false 20 20 RIGHT LEFT -2 0 / false 2 14")
+    check("cast: none runs", Casting(399), "none")
+
+    casts.cast = { 400000, 402500, "infoIcon" }
+    press(400, 133, START)
+    check("cast: a 2.5 s cast out of combat shows the bar, full in the casting bar's gold, in cast mode",
+        tostring(gbar.shown) .. " " .. show(400), "true 1.00 2.5 1,0.7,0 cast")
+    check("cast: its times come from UnitCastingInfo, its icon from there when the spell's is unreadable",
+        Casting(400.5) .. " / " .. iconAt(400.5), "2.00/2.50 infoIcon false / infoIcon")
+    check("cast: the GCD marker runs on the cast's length", at(400.75), "LEFT 58.2")
+    check("cast: it drains with the seconds left", show(401.5), "0.40 1.0 1,0.7,0 cast")
+    local edge
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Texture" and w.texture == "Interface\\CastingBar\\UI-CastingBar-Spark" then
+            edge = w
+        end
+    end
+    check("cast: the spark rides the fill's edge; no cast-end marker in cast mode", ("%s %.1f %s"):format(
+        tostring(edge.shown), edge.points[#edge.points][4], blueAt(401.5)), "true 77.6 hidden")
+    casts.cast = { 400000, 403000, "infoIcon" }
+    event(401.5, DELAYED, 133)
+    check("cast: a pushback takes the new times", show(401.5) .. " / " .. Casting(401.5),
+        "0.50 1.5 1,0.7,0 cast / 1.50/3.00 infoIcon false")
+    casts.cast = HIDDEN
+    event(402, DELAYED, 133)
+    check("cast: a pushback with secret times keeps the old end", show(402.5), "0.17 0.5 1,0.7,0 cast")
+    check("cast: past that end it stays, empty and blank, with its icon", show(403.5) .. " " .. iconAt(403.5) .. " "
+        .. tostring(gbar.shown) .. " " .. tostring(edge.shown), "0.00  1,0.7,0 cast infoIcon true false")
+    event(403.6, STOP, 133)
+    check("cast: its STOP ends it and hides the bar and the icon", Casting(403.6) .. " " .. mode() .. " "
+        .. tostring(gbar.shown) .. " " .. iconAt(403.6), "none idle false hidden")
+
+    casts.cast, textures[133] = { 410000, 412500, "infoIcon" }, "fireball"
+    fire(ctx, "PLAYER_REGEN_DISABLED")
+    press(410, 133, START)
+    check("cast: the spell's own icon comes first", iconAt(411), "fireball")
+    event(411, "UNIT_SPELLCAST_FAILED", 133, "other")
+    check("cast: another cast's failure leaves it", show(411), "0.60 1.5 1,0.7,0 cast")
+    event(411, STOP, 133, "other")
+    event(411, STOP, 116)
+    check("cast: so does another cast's STOP", show(411), "0.60 1.5 1,0.7,0 cast")
+    event(411, CUT, 133)
+    check("cast: an interrupt empties it", Casting(411) .. " | " .. show(411) .. " " .. iconAt(411),
+        "none | 0.00  0.75,0.75,0.75 idle hidden")
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    press(413, 133, START)
+    event(415.5, DONE, 133)
+    check("cast: its SUCCEEDED ends it", Casting(415.5) .. " " .. mode(), "none idle")
+    check("cast: UnitCastingInfo as the source is logged once", logged("cast: source=info"), 1)
+
+    casts.cast, spellInfo[133] = HIDDEN, { castTime = 2500 }
+    press(420, 133, START)
+    check("cast: secret casting info falls back to the spell's cast time from now; logged", show(421) .. " / "
+        .. Casting(421) .. " " .. logged("cast: source=spellinfo"),
+        "0.60 1.5 1,0.7,0 cast / 1.50/2.50 fireball false 1")
+    event(421, STOP, 133, SECRET)
+    check("cast: a STOP with a secret GUID ends it by spell id", Casting(421), "none")
+    casts.cast = nil
+    press(425, 133, START)
+    check("cast: missing casting info falls back the same way", Casting(426), "1.50/2.50 fireball false")
+    event(426, STOP, SECRET, SECRET)
+    check("cast: a STOP with a secret spell id ends it too", Casting(426), "none")
+    spellInfo[133] = { castTime = SECRET }
+    press(430, 133, START)
+    check("cast: with a secret cast time too none is shown; logged; the GCD still runs", Casting(430.5) .. " "
+        .. mode() .. " " .. logged("cast: source=none") .. " " .. Gcd(430.5), "none idle 1 1.00/1.50")
+    event(431, CUT, 133)
+    spellInfo[133] = { castTime = 0 }
+    press(435, 133, START)
+    check("cast: a cast time of 0 shows none", Casting(435), "none")
+    event(435, CUT, 133)
+    spellInfo[133] = SECRET
+    press(437, 133, START)
+    check("cast: secret spell data shows none; each source logged once", Casting(437) .. " "
+        .. logged("cast: source="), "none 3")
+    event(437, CUT, 133)
+
+    casts.channel = { 440000, 443000, "channelIcon" }
+    ctx.t = 440
+    fire(ctx, SENT, "player", "Target", "guid5143", 5143)
+    fire(ctx, CHANNEL, "player", "guid5143", 5143)
+    fire(ctx, DONE, "player", "guid5143", 5143)
+    check("cast: a channel is green and outlasts its SUCCEEDED, which starts its GCD", show(441.5) .. " / "
+        .. Casting(441.5) .. " / " .. Gcd(440.5), "0.50 1.5 0,1,0 cast / 1.50/3.00 channelIcon true / 1.00/1.50")
+    event(441.5, STOP, 5143)
+    event(441.5, DELAYED, 5143)
+    check("cast: a cast's STOP and pushback leave a channel", Casting(441.5), "1.50/3.00 channelIcon true")
+    casts.channel = { 440000, 442500, "channelIcon" }
+    event(441.5, CHANNEL_UPDATE, 5143)
+    check("cast: a channel's pushback takes the new times", show(441.5), "0.40 1.0 0,1,0 cast")
+    casts.channel = HIDDEN
+    event(441.6, CHANNEL_UPDATE, 5143)
+    check("cast: one with secret times keeps the old end", Casting(442), "0.50/2.50 channelIcon true")
+    event(442, CHANNEL_STOP, 5143)
+    check("cast: CHANNEL_STOP ends it", Casting(442) .. " " .. mode(), "none idle")
+    event(445, CHANNEL, 5143)
+    check("cast: a channel with secret times shows none", Casting(445) .. " " .. logged("cast: source=none"),
+        "none 1")
+    casts.channel = { 450000, 453000, "channelIcon" }
+    event(450, CHANNEL, 5143)
+    event(451, CUT, 5143)
+    check("cast: an interrupt ends a channel", Casting(451), "none")
+    casts.cast, spellInfo[133] = { 460000, 462500, "infoIcon" }, nil
+    press(460, 133, START)
+    ctx.t = 461
+    fire(ctx, START, "party1", "guid133", 133)
+    fire(ctx, STOP, "party1", "guid133", 133)
+    check("cast: another unit's events leave it", Casting(461) .. " " .. mode(), "1.50/2.50 fireball false cast")
+    event(462.5, STOP, 133)
+
+    -- With a live swing the fill stays the swing's and a blue marker stands at the cast's end.
+    sw.speed = 3.0
+    castLoad("WARRIOR")
+    ctx.t = 500
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 501)
+    hit(ctx, 503.4)
+    casts.cast = { 504000, 505500, "infoIcon" }
+    press(504, 133, START)
+    check("cast: with a live swing the fill stays the swing's, silver, with no icon", show(504.4) .. " "
+        .. iconAt(504.4), "0.58 1.4 0.75,0.75,0.75 swing hidden")
+    check("cast: the blue marker is at the cast's time left over the 2.4 s period", blueAt(504.4), "LEFT 88.9")
+    check("cast: left of the fill's edge: the cast ends before the swing", blueAt(505.3) .. " | " .. state(ctx, 505.3),
+        "LEFT 16.2 | 0.21 0.5")
+    event(505.5, STOP, 133)
+    event(505.5, DONE, 133)
+    check("cast: the marker goes with the cast; no swing straddled one yet", blueAt(505.5) .. " "
+        .. logged("swing: straddle"), "hidden 0")
+    hit(ctx, 505.8)
+    check("cast: a swing whose gap held a cast is logged with the gap, the period and the cast's length",
+        logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
+    hit(ctx, 508.2)
+    check("cast: a gap with no cast in it is not", logged("swing: straddle"), 1)
+    casts.cast = { 509000, 515000, "infoIcon" }
+    press(509, 133, START)
+    hit(ctx, 510.6)
+    check("cast: a swing during a cast is logged too", logged("swing: straddle gap=2.40 period=2.40 cast=6.00"), 1)
+    check("cast: a cast longer than the period puts the marker at the right end", blueAt(511), "LEFT 194.0")
+    check("cast: the mode holds while the cast runs, the swing long overdue", show(514.5) .. " " .. blueAt(514.5),
+        "0.00  0.75,0.75,0.75 swing LEFT 40.4")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("cast: auto attack off hands the fill to the cast", show(514.5) .. " " .. iconAt(514.5) .. " "
+        .. blueAt(514.5), "0.08 0.5 1,0.7,0 cast fireball hidden")
+    event(515, DONE, 133)
+    ctx.t = 520
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 521)
+    casts.cast = { 526000, 528500, "infoIcon" }
+    press(526, 133, START)
+    check("cast: a swing seen more than 1.5 periods ago is not live: cast mode", show(526), "1.00 2.5 1,0.7,0 cast")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- A caster who right-clicked a mob: auto attack on, no swing seen.
+    castLoad("MAGE")
+    ctx.t = 600
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    casts.cast = { 600000, 602500, "infoIcon" }
+    press(600, 133, START)
+    check("cast: auto attack on with no swing seen is cast mode", show(600.5) .. " " .. iconAt(600.5),
+        "0.80 2.0 1,0.7,0 cast fireball")
+    hit(ctx, 601)
+    check("cast: a swing during the cast does not flip the mode", show(601.5), "0.40 1.0 1,0.7,0 cast")
+    event(602.5, STOP, 133)
+    check("cast: the swing has the fill once the cast ends", show(602.5), "0.50 1.5 0.75,0.75,0.75 swing")
+    casts.cast = { 603000, 605500, "infoIcon" }
+    press(603, 133, START)
+    check("cast: the next cast, the swing live, is in swing mode", mode() .. " " .. blueAt(603), "swing LEFT 161.7")
+    event(603.5, CUT, 133)
+
+    -- No SENT this session: the SUCCEEDED after a cast's STOP is still that cast's.
+    castLoad("MAGE")
+    casts.cast = { 700000, 702500, "infoIcon" }
+    event(700, START, 133)
+    event(702.5, STOP, 133)
+    event(702.5, DONE, 133)
+    check("cast: the SUCCEEDED after a cast's STOP starts no second GCD", Gcd(702.5) .. " " .. Casting(702.5),
+        "none none")
+
+    -- An end event that never comes (a loading screen): the record is dropped 5 s past the cast's end.
+    casts.cast = { 800000, 802500, "infoIcon" }
+    press(800, 133, START)
+    check("cast: with no end event it holds empty for 5 s past its end", show(807.4) .. " " .. tostring(gbar.shown),
+        "0.00  1,0.7,0 cast true")
+    check("cast: then it is dropped and the bar hides out of combat", Casting(807.6) .. " " .. iconAt(807.6) .. " "
+        .. tostring(gbar.shown) .. " " .. mode(), "none hidden false idle")
+    ctx.t = 810
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 811)
+    hit(ctx, 813.4)
+    check("cast: and no later swing straddles it", logged("swing: straddle"), 0)
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    -- A cancel whose INTERRUPTED id is secret leaves a stale record; it must not swallow a later instant's GCD.
+    casts.cast = { 820000, 821500, "infoIcon" }
+    press(820, 133, START)
+    event(820.5, STOP, 133)
+    event(820.5, CUT, SECRET, SECRET)
+    press(822, 133)
+    check("cast: 1.5 s after a cancelled cast's STOP the same spell cast instantly starts its GCD", Gcd(822),
+        "1.50/1.50")
+    casts.cast = nil
+    press(840, 133, START)
+    event(840.5, STOP, 133)
+    press(842, 133)
+    check("cast: and so it does when the cancelled cast's times were unreadable", Gcd(842), "1.50/1.50")
+    -- The other side of the expiry: a long cast or channel is not dropped while it runs.
+    casts.cast = { 850000, 862000, "infoIcon" }
+    press(850, 133, START)
+    check("cast: a 12 s cast is still shown 11.9 s in", Casting(861.9), "0.10/12.00 fireball false")
+    event(862, DONE, 133)
+    casts.channel = { 870000, 882000, "channelIcon" }
+    event(870, CHANNEL, 5143)
+    check("cast: and so is a 12 s channel", Casting(881.9), "0.10/12.00 channelIcon true")
+    event(882, CHANNEL_STOP, 5143)
+    casts.cast, casts.channel = nil, nil
+    press(890, 133, START)
+    local CastTime = ctx.addon.Cast.CastTime
+    check("cast: one with unreadable times is under way 10.5 s after its START, dropped after 15 s",
+        tostring(CastTime(900.5)) .. " " .. tostring(CastTime(905.1)), "true false")
+
+    -- A cast whose times cannot be read still counts for the straddle line, by its START and end events.
+    castLoad("WARRIOR")
+    ctx.t = 900
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 901)
+    hit(ctx, 903.4)
+    press(904, 133, START)
+    check("cast: an unreadable cast shows nothing on the bar", Casting(904) .. " " .. blueAt(904) .. " "
+        .. logged("cast: source=none"), "none hidden 1")
+    event(905.5, DONE, 133)
+    hit(ctx, 905.8)
+    check("cast: but a swing whose gap held it is logged, with the length measured from START to its end",
+        logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
+    hit(ctx, 908.2)
+    press(909, 133, START)
+    hit(ctx, 910.6)
+    check("cast: one still running is logged with the time since its START", logged("swing: straddle gap=2.40 "
+        .. "period=2.40 cast=1.60"), 1)
+    hit(ctx, 913)
+    state(ctx, 924.5)
+    hit(ctx, 925)
+    hit(ctx, 928)
+    check("cast: with no end event it straddles until it is dropped, 15 s after its START",
+        logged("swing: straddle"), 4)
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- The off-hand: with two weapon speeds read out of combat, a thin line in a dark groove along the bar's bottom
+    -- counts its swings down; a swing goes to the hand whose due time is nearest, and one neither hand may take is
+    -- left out.
+    local line, groove
+    local function dualLoad(main, off)
+        sw.speed, sw.off = main, off
+        gbar = gcdLoad("WARRIOR")
+        line, groove = nil, nil
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "Texture" and w.parent == find(ctx, "StatusBar") then
+                if w.height == 3 then
+                    line = w
+                elseif w.height == 4 then
+                    groove = w
+                end
+            end
+        end
+    end
+    -- The line at t: hidden, or its width.
+    local function lineAt(t)
+        state(ctx, t)
+        return line.shown and ("%.1f"):format(line.width) or "hidden"
+    end
+    dualLoad(2.6, 1.8)
+    local lp = line.points[1]
+    check("off-hand: a 3 px near-white line at the bar's inner bottom left, hidden", ("%s %s %s %s %s %s"):format(
+        tostring(line.shown), line.painted, lp[1], lp[3], lp[4], lp[5]),
+        "false 0.9,0.9,0.9,1 BOTTOMLEFT BOTTOMLEFT 0 0")
+    check("off-hand: under it a 4 px black groove across the inner bottom, hidden", ("%s %s %s %s %s"):format(
+        tostring(groove.shown), groove.painted, groove.points[1][1], groove.points[2][1], #groove.points),
+        "false 0,0,0,0.8 BOTTOMLEFT BOTTOMRIGHT 2")
+    ctx.t = 1000
+    fire(ctx, "PLAYER_REGEN_DISABLED")
+    check("off-hand: no groove with auto attack off", tostring(gbar.shown) .. " " .. tostring(groove.shown),
+        "true false")
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    check("off-hand: auto attack shows the groove, empty", tostring(groove.shown) .. " " .. lineAt(1000),
+        "true hidden")
+    sw.speed, sw.off = SECRET, SECRET
+    fire(ctx, "PLAYER_EQUIPMENT_CHANGED")
+    hit(ctx, 1000)
+    check("off-hand: a fight's first swing is the main hand's", state(ctx, 1000) .. " " .. lineAt(1000),
+        "1.00 2.6 hidden")
+    hit(ctx, 1000.3)
+    check("off-hand: a hit 0.3 s after it is Windfury's, not the off-hand's first", state(ctx, 1000.3) .. " "
+        .. lineAt(1000.3), "0.88 2.3 hidden")
+    hit(ctx, 1000.9)
+    check("off-hand: a swing 0.9 s after the main hand's starts the line and leaves the bar", lineAt(1000.9) .. " "
+        .. state(ctx, 1000.9), "194.0 0.65 1.7")
+    hit(ctx, 1001.2)
+    check("off-hand: a hit 0.3 s later is neither hand's", lineAt(1001.2) .. " " .. state(ctx, 1001.2),
+        "161.7 0.54 1.4")
+    hit(ctx, 1002.6)
+    check("off-hand: with both hands near due, the swing is the hand's whose due time is nearest: the main",
+        state(ctx, 1002.6) .. " " .. lineAt(1002.6), "1.00 2.6 10.8")
+    hit(ctx, 1002.7)
+    check("off-hand: then the off-hand's, which leaves the bar", lineAt(1002.7) .. " " .. state(ctx, 1002.7),
+        "194.0 0.96 2.5")
+    hit(ctx, 1002.9)
+    check("off-hand: a hit 0.3 s after a main swing with neither hand due is left out", state(ctx, 1002.9) .. " "
+        .. lineAt(1002.9), "0.88 2.3 172.4")
+    hit(ctx, 1004.4)
+    check("off-hand: its 1.7 s gap is its own period; the main hand's stays", lineAt(1004.4) .. " "
+        .. lineAt(1005.25) .. " " .. state(ctx, 1004.4), "194.0 97.0 0.31 0.8")
+    hit(ctx, 1005.2)
+    check("off-hand: the main hand swings on, the line drains on", state(ctx, 1005.2) .. " " .. lineAt(1005.2),
+        "1.00 2.6 102.7")
+    check("off-hand: due, the line is hidden and the bar runs on", lineAt(1006.2) .. " " .. state(ctx, 1006.2),
+        "hidden 0.62 1.6")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("off-hand: auto attack off hides the line and the groove on the shown bar", tostring(gbar.shown) .. " "
+        .. tostring(line.shown) .. " " .. tostring(groove.shown), "true false false")
+    check("off-hand: the fight's line counts its swings", logged("swing: fight swings=3 skipped=3 off=3 period=2.60"),
+        1)
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    sw.speed, sw.off = 2.6, nil
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    ctx.t = 1100
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 1100)
+    hit(ctx, 1100.9)
+    check("off-hand: a missing off-hand speed keeps the last one until the equipment changes", lineAt(1100.9), "194.0")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    fire(ctx, "PLAYER_EQUIPMENT_CHANGED")
+    ctx.t = 1200
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 1200)
+    hit(ctx, 1200.9)
+    check("off-hand: with the off-hand gone there is no lane and the swing is left out as before", lineAt(1200.9)
+        .. " " .. tostring(groove.shown) .. " " .. state(ctx, 1200.9), "hidden false 0.65 1.7")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("off-hand: and none is counted", logged("swing: fight swings=1 skipped=1 off=0 period=2.60"), 1)
+
+    -- An off-hand that never swings takes none of the main hand's swings, early or late.
+    dualLoad(2.6, 1.8)
+    ctx.t = 1500
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 1500)
+    hit(ctx, 1502.5)
+    check("off-hand: before its first swing, a swing 2.5 s after the main hand's is the main hand's",
+        state(ctx, 1502.5) .. " " .. lineAt(1502.5), "1.00 2.5 hidden")
+    hit(ctx, 1505.2)
+    check("off-hand: and so is one 2.7 s later", state(ctx, 1505.2) .. " " .. lineAt(1505.2), "1.00 2.7 hidden")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("off-hand: none is counted for it", logged("swing: fight swings=3 skipped=0 off=0 period=2.70"), 1)
+
+    -- Windfury once the off-hand has swung: inside its window after a main swing, only a swing near the off-hand's
+    -- due time is the off-hand's.
+    dualLoad(2.6, 1.8)
+    ctx.t = 1600
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 1600)
+    hit(ctx, 1600.9)
+    hit(ctx, 1602.04)
+    hit(ctx, 1602.34)
+    check("off-hand: Windfury 0.3 s after a main swing, the off-hand 80% through its period, leaves the line",
+        lineAt(1602.34) .. " " .. state(ctx, 1602.34), "38.8 0.85 1.7")
+    hit(ctx, 1602.7)
+    check("off-hand: the off-hand's own swing after it is counted", lineAt(1602.7), "194.0")
+    hit(ctx, 1604.2)
+    hit(ctx, 1604.5)
+    check("off-hand: one due 0.3 s after a main swing is the off-hand's", state(ctx, 1604.5) .. " "
+        .. lineAt(1604.5), "0.86 1.9 194.0")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("off-hand: the Windfury fight's count", logged("swing: fight swings=3 skipped=1 off=3 period=2.16"), 1)
+
+    -- An on-next-swing ability is the main hand's swing, and its own hit is neither hand's.
+    dualLoad(2.6, 1.8)
+    ctx.t = 1700
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    fire(ctx, DONE, "player", "guid", 285)
+    hit(ctx, 1700.05)
+    check("off-hand: Heroic Strike as a fight's first swing, then its hit: the off-hand has not swung",
+        state(ctx, 1700.05) .. " " .. lineAt(1700.05), "0.98 2.6 hidden")
+    hit(ctx, 1700.9)
+    ctx.t = 1702.34
+    fire(ctx, DONE, "player", "guid", 285)
+    hit(ctx, 1702.38)
+    check("off-hand: Heroic Strike's hit with the off-hand 80% through its period leaves the line",
+        state(ctx, 1702.38) .. " " .. lineAt(1702.38), "0.98 2.3 34.5")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("off-hand: the Heroic Strike fight's count", logged("swing: fight swings=2 skipped=0 off=1 period=2.34"), 1)
+
+    -- A cast with auto attack on and no live swing takes the fill, and the off-hand's lane goes.
+    dualLoad(2.6, 1.8)
+    ctx.t = 1800
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 1800)
+    hit(ctx, 1800.9)
+    check("off-hand: the lane before the cast", tostring(groove.shown) .. " " .. lineAt(1801), "true 183.2")
+    casts.cast = { 1804000, 1806500, "infoIcon" }
+    press(1804, 133, START)
+    check("off-hand: in cast mode with auto attack on the groove and the line are hidden", lineAt(1804.5) .. " "
+        .. tostring(groove.shown) .. " " .. mode(), "hidden false cast")
+    casts.cast = nil
+    event(1806.5, STOP, 133)
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- Both hands due at the same instant: the swing is the main hand's.
+    dualLoad(2.5, 2.5)
+    ctx.t = 3000
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 3000)
+    hit(ctx, 3000)
+    hit(ctx, 3002.5)
+    check("off-hand: a tie of the two due times goes to the main hand", state(ctx, 3002.5) .. " "
+        .. lineAt(3002.5), "1.00 2.5 hidden")
+    hit(ctx, 3002.5)
+    check("off-hand: and the next swing to the off-hand", lineAt(3002.5), "194.0")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- Two weapons of one speed open together and swing together.
+    dualLoad(2.6, 2.6)
+    ctx.t = 2000
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 2000)
+    hit(ctx, 2000.05)
+    check("off-hand: a fight's second swing within 0.1 s of the first is the off-hand's", state(ctx, 2000.05) .. " "
+        .. lineAt(2000.05), "0.98 2.6 194.0")
+    hit(ctx, 2000.3)
+    check("off-hand: Windfury after the opening pair is left out", state(ctx, 2000.3) .. " " .. lineAt(2000.3),
+        "0.88 2.3 175.3")
+    hit(ctx, 2002.6)
+    check("off-hand: of a synced pair the first swing is the main hand's", state(ctx, 2002.6) .. " "
+        .. lineAt(2002.6), "1.00 2.6 3.7")
+    hit(ctx, 2002.65)
+    check("off-hand: and the second the off-hand's; both keep running", lineAt(2002.65) .. " " .. lineAt(2003.9)
+        .. " " .. state(ctx, 2003.9), "194.0 100.7 0.50 1.3")
+    hit(ctx, 2005.2)
+    hit(ctx, 2005.2)
+    check("off-hand: two swings in one instant are one for each hand", state(ctx, 2005.2) .. " " .. lineAt(2005.2),
+        "1.00 2.6 194.0")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("off-hand: the synced fight's count", logged("swing: fight swings=3 skipped=1 off=3 period=2.60"), 1)
+    sw.off = nil
+    swingEnv.UnitCastingInfo, swingEnv.UnitChannelInfo = nil, nil
+    swingEnv.C_Spell.GetSpellInfo, swingEnv.C_Spell.GetSpellTexture = nil, nil
+    swingEnv.GetSpellBaseCooldown = nil
 end
 
 -- The weapon enchant proc probe: for a Shaman with the recorder on, logs which candidate events register and each
@@ -9835,8 +10571,9 @@ do
 end
 
 -- The screen's centre column, top to bottom: the hint row (centre -84, 36 px icons, with all five shown at x -80 to
--- 80), the swing bar (centre -116, 200x20) and the distance text (centre -140, 20 px font, a 300 px wide box), no two
--- boxes overlapping. The proc and five-second icons shown alone sit at -20 and 20 in the hint row.
+-- 80), the swing bar (centre -116, 200x20) with the cast's spell icon (20x20) off its left edge and the distance text
+-- (centre -140, 20 px font, a 300 px wide box), no two boxes overlapping. The proc and five-second icons shown alone
+-- sit at -20 and 20 in the hint row.
 do
     local ctx = loadProcs()
     ctx.env.UnitPowerType = function() return 0, "MANA" end
@@ -9844,7 +10581,7 @@ do
     ctx.env.C_Spell.GetSpellPowerCost = function() return { { type = 0, cost = 30, costPercent = 0 } } end
     ctx.fire("PLAYER_LOGIN")
     ctx.run("layout on")
-    local icon, timer, five = ctx.icon(), nil, nil
+    local icon, timer, five, spell = ctx.icon(), nil, nil, nil
     for _, w in ipairs(ctx.ui.widgets) do
         if w.name == "TandemSwingTimer" then
             timer = w
@@ -9862,8 +10599,18 @@ do
         .. " bar's centre at (0, -116)", ("%s %s %s %g %g / %s %s %s %g %g / %s %s %s %g %g"):format(p[1], p[2].name,
         p[3], p[4], p[5], r[1], r[2].name, r[3], r[4], r[5], q[1], q[2].name, q[3], q[4], q[5]),
         "CENTER UIParent CENTER -20 -84 / CENTER UIParent CENTER 20 -84 / CENTER UIParent CENTER 0 -116")
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Texture" and w.parent == timer and w.width == 20 then
+            spell = w
+        end
+    end
+    local s = spell.points[#spell.points]
+    check("centre column: the cast's spell icon, 20x20, hangs 2 px off the swing bar's left edge",
+        ("%s %s %s %g %g %s %s"):format(s[1], s[2].name, s[3], s[4], s[5], spell.width, spell.height),
+        "RIGHT TandemSwingTimer LEFT -2 0 20 20")
     -- Name, centre x, centre y, width, height.
-    local boxes = { { "swing", q[4], q[5], timer.width, timer.height }, { "RangeText", 0, -140, 300, 20 } }
+    local boxes = { { "swing", q[4], q[5], timer.width, timer.height }, { "RangeText", 0, -140, 300, 20 },
+        { "swing icon", q[4] - timer.width / 2 + s[4] - spell.width / 2, q[5] + s[5], spell.width, spell.height } }
     local row = loadHintRow()
     for order = 1, 5 do
         row.add("hint" .. order, order):Show()
