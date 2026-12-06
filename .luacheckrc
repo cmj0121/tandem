@@ -46,6 +46,7 @@ read_globals = {
     "SecureHandlerSetFrameRef",
     "SecureHandlerWrapScript",
     "C_Container",
+    "C_MountJournal",
     "C_Map",
     "C_CVar",
     "C_EditMode",

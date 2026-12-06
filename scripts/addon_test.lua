@@ -11426,8 +11426,8 @@ do
     check("flyout: the arrow and the list are secure handlers", arrow.template .. " " .. list.template .. " "
         .. tostring(arrow.parent == main) .. " " .. tostring(list.parent == main),
         "SecureHandlerClickTemplate SecureHandlerBaseTemplate true true")
-    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(10) ~= nil) .. " "
-        .. tostring(ctx.row(11) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
+    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(11) ~= nil) .. " "
+        .. tostring(ctx.row(12) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
         "true true SecureActionButtonTemplate true")
     check("flyout: aura events registered once it exists",
         tostring(ctx.frame.registered.UNIT_AURA) .. " " .. tostring(ctx.frame.registered.GROUP_ROSTER_UPDATE),
@@ -11474,7 +11474,7 @@ do
     check("flyout: the secure snippets are wired",
         tostring(arrow.attrs._onclick == ctx.addon.Flyout.SNIPPETS.arrow) .. " "
             .. tostring(arrow.refs.list == list) .. " " .. tostring(list.refs.main == main) .. " " .. #ctx.wraps,
-        "true true true 11")
+        "true true true 12")
     local wrapped = {}
     for _, w in ipairs(ctx.wraps) do
         wrapped[#wrapped + 1] = (w.frame == main and "main" or tostring(w.frame.name):match("%d+$")) .. ":"
@@ -11484,7 +11484,7 @@ do
     check("flyout: each row and the main button wrapped by the list", table.concat(wrapped, " "),
         "1:OnClick:true:true 2:OnClick:true:true 3:OnClick:true:true 4:OnClick:true:true 5:OnClick:true:true "
             .. "6:OnClick:true:true 7:OnClick:true:true 8:OnClick:true:true 9:OnClick:true:true "
-            .. "10:OnClick:true:true main:OnClick:true:true")
+            .. "10:OnClick:true:true 11:OnClick:true:true main:OnClick:true:true")
 
     check("flyout: the list starts closed", list.shown, false)
     ctx.click(arrow)
@@ -11642,7 +11642,7 @@ do
         .. " " .. tostring(list.template) .. " " .. main.template .. " " .. ctx.row(1).template .. " " .. #ctx.wraps,
         "nil nil SecureActionButtonTemplate SecureActionButtonTemplate 0")
     check("flyout insecure: logged at login", debugText(ctx.env):match("flyout login: class=SHAMAN ready=true "
-        .. "secure=false rows=10") ~= nil, true)
+        .. "secure=false rows=11") ~= nil, true)
     ctx.click(arrow)
     check("flyout insecure: the arrow opens the list out of combat", list.shown, true)
     ctx.click(ctx.row(2))
@@ -11963,7 +11963,7 @@ do
     ctx.state.combat = false
     ctx.fire("PLAYER_REGEN_ENABLED")
     check("flyout: set up at combat's end", tostring(main.shown) .. " " .. main.attrs.entry .. " " .. #ctx.wraps,
-        "true cure 11")
+        "true cure 12")
 end
 
 -- Mute button: left of the class macro button (or the rod button, or the bag row) while the layout is on, flipping
@@ -12395,23 +12395,27 @@ end
 
 -- Loads the addon as a Shaman "Me" with TandemDB set to db: ctx.known[id] for IsPlayerSpell, ctx.spellKnown[id]
 -- for IsSpellKnown, ctx.names[id] for GetSpellInfo (icon "icon<id>"), ctx.cd = { start, duration } for
--- GetSpellCooldown(556), ctx.hearths for GetItemCount(6948); ctx.list() is ClassMacros.List("SHAMAN").
+-- GetSpellCooldown(556), ctx.hearths for GetItemCount(6948); ctx.level for UnitLevel; ctx.mounts, a list of
+-- { spellID, isCollected, isUsable, shouldHideOnChar }, for C_MountJournal (nil: no journal); ctx.bag, a list of
+-- item IDs, for bag 0; ctx.items[id] = { classID, subclassID } for C_Item.GetItemInfoInstant; ctx.list() is
+-- ClassMacros.List("SHAMAN").
 local MACRO_NAMES = {
     enUS = { [526] = "Cure Poison", [2870] = "Cure Disease", [17364] = "Stormstrike", [556] = "Astral Recall",
         [66842] = "Call of the Elements", [66843] = "Call of the Ancestors", [8004] = "Lesser Healing Wave",
         [331] = "Healing Wave", [403] = "Lightning Bolt", [421] = "Chain Lightning", [8042] = "Earth Shock",
         [8050] = "Flame Shock", [66844] = "Call of the Spirits", [36936] = "Totemic Recall",
         [16188] = "Nature's Swiftness", [324] = "Lightning Shield", [408510] = "Water Shield",
-        [131] = "Water Breathing", [546] = "Water Walking" },
+        [131] = "Water Breathing", [546] = "Water Walking", [2645] = "Ghost Wolf", [580] = "Timber Wolf" },
     zhTW = { [526] = "解毒術", [2870] = "祛病術", [17364] = "風暴打擊", [556] = "星界傳送", [66842] = "元素召喚",
         [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波", [403] = "閃電箭", [421] = "閃電鏈",
         [8042] = "地震術", [8050] = "烈焰震擊", [66844] = "靈魂召喚", [36936] = "圖騰召回", [16188] = "自然迅捷",
-        [324] = "閃電之盾", [408510] = "水之盾", [131] = "水下呼吸", [546] = "水上行走" },
+        [324] = "閃電之盾", [408510] = "水之盾", [131] = "水下呼吸", [546] = "水上行走", [2645] = "幽魂之狼",
+        [580] = "森林狼" },
 }
 local function loadClassMacros(opts)
     opts = opts or {}
     local ctx = { known = {}, spellKnown = {}, class = opts.class or "SHAMAN", name = "Me", cd = { 0, 0 },
-        hearths = 1 }
+        hearths = 1, level = 60, bag = {}, items = {} }
     ctx.names = MACRO_NAMES[opts.locale or "enUS"]
     local env = {
         issecretvalue = function(v) return v == "S" end,
@@ -12431,6 +12435,35 @@ local function loadClassMacros(opts)
                 return ctx.names[id], nil, "icon" .. id
             end
         end,
+        UnitLevel = function() return ctx.level end,
+        C_MountJournal = {
+            GetMountIDs = function()
+                if ctx.mounts == nil then
+                    return nil
+                end
+                local ids = {}
+                for i = 1, #ctx.mounts do
+                    ids[i] = i
+                end
+                return ids
+            end,
+            GetMountInfoByID = function(id)
+                local m = ctx.mounts[id]
+                return "Mount" .. id, m[1], "icon", false, m[3], 0, false, false, nil, m[4] == true, m[2], id
+            end,
+        },
+        C_Container = {
+            GetContainerNumSlots = function(bag) return bag == 0 and #ctx.bag or 0 end,
+            GetContainerItemID = function(bag, slot) return bag == 0 and ctx.bag[slot] or nil end,
+        },
+        C_Item = {
+            GetItemInfoInstant = function(id)
+                local info = ctx.items[id]
+                if info then
+                    return id, "Type", "Sub", "INVTYPE_NON_EQUIP_IGNORE", "icon", info[1], info[2]
+                end
+            end,
+        },
     }
     ctx.addon, ctx.printed, ctx.env = loadWithDB(opts.db, opts.locale, { env = env })
     ctx.CM = ctx.addon.ClassMacros
@@ -12639,6 +12672,96 @@ do
     ctx.known[408510] = true
     check("zhTW shield: the function description is localized", ctx.list()[3].description,
         "左鍵或按鍵施放水之盾，右鍵或 Shift 加按鍵施放閃電之盾")
+end
+
+-- The wolf entry (wolf D1, D2): Ghost Wolf on a plain click, the mount on a right click or with Shift (out of Ghost
+-- Wolf first), dismounting while mounted; the mount a collected journal mount, else a mount item in the bags.
+local WOLF_HEAD = "#showtooltip\n/cast [nomounted,nobtn:2,nomod:shift] Ghost Wolf\n"
+    .. "/cancelform [form,btn:2][form,mod:shift]\n"
+local WOLF_ONLY = "#showtooltip\n/cast [nomounted] Ghost Wolf\n/dismount [mounted]"
+local WOLF_DESCRIPTION = "Left-click or your key casts Ghost Wolf; right-click summons your mount, leaving Ghost Wolf "
+    .. "first (Shift with your key too, unless Shift switches your bar page); while mounted it dismounts"
+
+local function wolfEntry(ctx)
+    for _, e in ipairs(ctx.list()) do
+        if e.id == "wolf" then
+            return e
+        end
+    end
+end
+
+do
+    local ctx = loadClassMacros()
+    ctx.known[556] = true
+    check("wolf: hidden while Ghost Wolf is unknown", ctx.ids(), "recall")
+    ctx.known[2645], ctx.known[131] = true, true
+    check("wolf: after water, before recall", ctx.ids(), "water,wolf,recall")
+    local e = wolfEntry(ctx)
+    check("wolf: fields", table.concat({ e.title, e.icon, e.macro, #e.kinds }, " | "),
+        "Ghost Wolf | icon2645 | Tandem Wolf | 0")
+    check("wolf: no mount casts only Ghost Wolf, dismount last", e.body, WOLF_ONLY)
+    check("wolf: no mount at level 60 notes it", e.note, "No mount found")
+    check("wolf: description", e.description, WOLF_DESCRIPTION)
+    ctx.level = 39
+    check("wolf: no note below level 40", tostring(wolfEntry(ctx).note), "nil")
+end
+
+do
+    local ctx = loadClassMacros()
+    ctx.known[2645] = true
+    ctx.mounts = { { 580, false, true }, { 2645, true, true, true }, { 580, true, false } }
+    local e = wolfEntry(ctx)
+    check("wolf: the first collected journal mount not hidden here, even unusable, on right-click or Shift, "
+        .. "dismount last", e.body,
+        WOLF_HEAD .. "/cast [nomounted,btn:2][nomounted,mod:shift] Timber Wolf\n/dismount [mounted]")
+    check("wolf: no note with a mount", tostring(e.note), "nil")
+    check("wolf: cancelform comes before the mount line",
+        e.body:find("/cancelform", 1, true) < e.body:find("Timber Wolf", 1, true), true)
+    ctx.mounts = { { 580, false, true } }
+    ctx.bag = { 6948, 5656 }
+    ctx.items[6948] = { 15, 0 }
+    ctx.items[5656] = { 15, 5 }
+    check("wolf: an uncollected journal mount is skipped for a bag mount item", wolfEntry(ctx).body,
+        WOLF_HEAD .. "/use [nomounted,btn:2][nomounted,mod:shift] item:5656\n/dismount [mounted]")
+    ctx.mounts = { { 580, true, true, true } }
+    check("wolf: a collected journal mount hidden on this character is skipped", wolfEntry(ctx).body,
+        WOLF_HEAD .. "/use [nomounted,btn:2][nomounted,mod:shift] item:5656\n/dismount [mounted]")
+    local calls = 0
+    local info = ctx.env.C_MountJournal.GetMountIDs
+    ctx.env.C_MountJournal.GetMountIDs = function()
+        calls = calls + 1
+        return info()
+    end
+    ctx.list()
+    check("wolf: one mount lookup per List pass", calls, 1)
+end
+
+do
+    local ctx = loadClassMacros()
+    ctx.env.TandemDebug = { on = true, log = {} }
+    ctx.known[2645] = true
+    ctx.bag = { 6948 }
+    ctx.items[6948] = { 15, 0 }
+    local e = wolfEntry(ctx)
+    check("wolf: a Hearthstone in the bags is not a mount", e.body, WOLF_ONLY)
+    local text = debugText(ctx.env)
+    check("wolf debug: the class 15 bag item", text:match("class macros: bag item 6948 class=15 subclass=0") ~= nil,
+        true)
+    check("wolf debug: the mount source", text:match("class macros: mount source=nil value=nil") ~= nil, true)
+end
+
+do
+    local ctx = loadClassMacros({ locale = "zhTW" })
+    ctx.known[2645] = true
+    ctx.mounts = { { 580, true, true } }
+    local e = wolfEntry(ctx)
+    check("zhTW wolf: body", e.body, "#showtooltip\n/cast [nomounted,nobtn:2,nomod:shift] 幽魂之狼\n"
+        .. "/cancelform [form,btn:2][form,mod:shift]\n/cast [nomounted,btn:2][nomounted,mod:shift] 森林狼\n"
+        .. "/dismount [mounted]")
+    check("zhTW wolf: description", e.description, "左鍵或按鍵施放幽魂之狼；右鍵召喚坐騎，會先解除幽魂之狼（Shift "
+        .. "加按鍵亦可，除非 Shift 會切換快捷列頁面）；騎乘中則下坐騎")
+    ctx.mounts = nil
+    check("zhTW wolf: note", wolfEntry(ctx).note, "找不到坐騎")
 end
 
 -- The heal entry (D1-D4): Lesser Healing Wave on a left click or the key, Healing Wave on a right click or with

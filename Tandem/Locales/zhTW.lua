@@ -107,6 +107,10 @@ L["Left-click casts Astral Recall, or uses your Hearthstone while it is on coold
     .. "Hearthstone; in combat both use your Hearthstone"] =
     "左鍵施放星界傳送，冷卻中則使用爐石；右鍵使用爐石；戰鬥中兩鍵都使用爐石"
 L["No Hearthstone in your bags"] = "背包裡沒有爐石"
+L["Left-click or your key casts Ghost Wolf; right-click summons your mount, leaving Ghost Wolf first (Shift with "
+    .. "your key too, unless Shift switches your bar page); while mounted it dismounts"] =
+    "左鍵或按鍵施放幽魂之狼；右鍵召喚坐騎，會先解除幽魂之狼（Shift 加按鍵亦可，除非 Shift 會切換快捷列頁面）；騎乘中則下坐騎"
+L["No mount found"] = "找不到坐騎"
 L["%dd %dh"] = "%d天 %d時"
 L["%dh %dm"] = "%d時 %d分"
 L["%dm"] = "%d分"

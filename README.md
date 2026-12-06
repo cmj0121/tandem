@@ -686,6 +686,10 @@ entry you have learned:
   Water Walking on a right click or Shift with its key, on your friendly target, else on yourself. Until you learn
   Water Walking the row shows only `Water Breathing`, every click casts Water Breathing, and the tooltip says
   `Water Walking not learned yet`.
+- `Ghost Wolf`, once you know Ghost Wolf, casts Ghost Wolf on a left click or its key, and on a right click or Shift
+  with its key leaves Ghost Wolf and summons your mount; while you are mounted, a click dismounts. The mount is the first
+  collected mount in your mount journal not hidden on this character, else a mount item in your bags (never the
+  Hearthstone). With no mount found every click casts Ghost Wolf, and from level 40 the tooltip says `No mount found`.
 - `Astral Recall` casts Astral Recall on a left click, or uses your Hearthstone while Astral Recall is on cooldown; a
   right click always uses your Hearthstone. When the client hides the cooldown, a left click tries Astral Recall and
   falls back to the Hearthstone. The switch happens out of combat, so a cooldown that starts or ends in a fight takes
@@ -695,7 +699,7 @@ entry you have learned:
   `No Hearthstone in your bags`.
 
 An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Shield`, `Tandem Water`) gets the modifier only while that modifier+key
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Shield`, `Tandem Water`, `Tandem Wolf`) gets the modifier only while that modifier+key
 combination is not bound to anything else; by default Shift+1 to Shift+6 switch action bar pages, so with the macro on
 keys 1 to 6 those reach the bar pages instead.
 
@@ -713,7 +717,7 @@ which debuff (or `No one in your party has a Poison effect`; in combat `Party de
 `Drag to place this macro on your action bar` (`Drag out of combat to place this macro` in combat).
 
 Drag the button or a row to put that entry's character macro, `Tandem Cure`, `Tandem Totems`, `Tandem Heal`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike` or `Tandem Recall`, on an action bar. Tandem makes it on that
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Wolf` or `Tandem Recall`, on an action bar. Tandem makes it on that
 first drag and keeps it current out of combat; when your character macro slots are full the tooltip says
 `Character macros full: no room for this macro`. Tandem only casts on your click. In combat the button cannot move,
 appear or hide, so a spell learned or a rod swapped in a fight shows once it ends. It shows only while the layout is
