@@ -1,9 +1,15 @@
 local _, ns = ...
 
 -- The swing timer: for every class, a silver bar between the hint row and the distance text, shown while the player
--- is in combat or auto attack is on, hidden otherwise. With auto attack on (swing mode) it counts down: full at a
--- main-hand swing, it drains to empty at the next one, with the seconds left, turning gold just before it, in
--- Blizzard's tooltip border and casting bar art. In combat with auto attack off (idle mode) it stays empty and blank.
+-- is in combat, auto attack is on or a global cooldown runs, hidden otherwise. With auto attack on (swing mode) it
+-- counts down: full at a main-hand swing, it drains to empty at the next one, with the seconds left, turning gold just
+-- before it, in Blizzard's tooltip border and casting bar art. With auto attack off (idle mode) it stays empty and
+-- blank.
+-- The bar is a time axis, and a thin white marker on it is the global cooldown (Cast works it out from the player's
+-- cast events, which this module's frame receives and forwards): it travels right to left and reaches the left end
+-- when the cooldown is ready, on the fill's own scale, so a marker left of the fill's edge means the cooldown is ready
+-- before the next swing. The scale is the swing period in swing mode (the kept speed before the fight's first swing)
+-- and the cooldown's own length in idle mode, so the marker may jump when the mode or the period changes.
 -- Forever gives addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing
 -- arrives as a physical WOUND, MISS, DODGE or PARRY with a readable school, the amount secret):
 -- - a swing is a physical swing outcome on the target while auto attack is on, not at the instant of one of the
@@ -34,8 +40,6 @@ local CAST = 0.1
 local SOONEST, LATEST = 0.7, 1.5
 -- The speed used before any plain read.
 local DEFAULT_SPEED = 2.5
--- The on-next-swing abilities, by their first rank's id; matched by name so every rank counts.
-local NEXT_SWING = { 78, 845, 6807, 2973 }
 -- The theme, Blizzard's own art: the tooltip's silver rounded border round a casting-bar black track, the default
 -- status bar texture in silver with the casting bar's spark at its edge; the fill turns WoW's gold before the next
 -- swing, for SOON of the period kept within SOON_MIN..SOON_MAX seconds (a slow weapon gets more warning).
@@ -47,12 +51,17 @@ local INSET = 3
 local BAR_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
 local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local FALLBACK_FONT = "Fonts\\FRIZQT__.TTF"
-local UNIT_EVENTS = { UNIT_COMBAT = "target", UNIT_SPELLCAST_SUCCEEDED = "player" }
+-- The global cooldown marker: its width and colour.
+local MARKER, WHITE = 2, { 1, 1, 1, 0.9 }
+-- The player's cast events, all forwarded to Cast.
+local CAST_EVENTS = { UNIT_SPELLCAST_SENT = true, UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_SUCCEEDED = true,
+    UNIT_SPELLCAST_FAILED = true, UNIT_SPELLCAST_INTERRUPTED = true }
 local EVENTS = { "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED" }
 
 local call, Safe = ns.Store.Call, ns.Store.Safe
-local frame, bar, label, spark, events
+local Cast = ns.Cast
+local frame, bar, label, spark, marker, events
 -- Auto attack is on; the player is in combat.
 local attacking, inCombat
 -- The kept weapon speed, the speed the bar runs on, the last main-hand swing's GetTime and the last cast's.
@@ -72,31 +81,6 @@ local lastCast = -math.huge
 local function now()
     local t = call(_G.GetTime)
     return type(t) == "number" and t or 0
-end
-
-local function spellName(id)
-    if type(id) ~= "number" then
-        return nil
-    end
-    local spell = _G.C_Spell
-    local name = call(type(spell) == "table" and spell.GetSpellName or nil, id)
-    if name == nil then
-        name = call(_G.GetSpellInfo, id)
-    end
-    return type(name) == "string" and name or nil
-end
-
-local function nextSwing(id)
-    local name = spellName(id)
-    if not name then
-        return false
-    end
-    for _, first in ipairs(NEXT_SWING) do
-        if id == first or name == spellName(first) then
-            return true
-        end
-    end
-    return false
 end
 
 -- Keeps the main hand's speed when it reads plainly (out of combat); a secret or missing read keeps the last one.
@@ -124,21 +108,37 @@ function Swing.Mode()
     return attacking and "swing" or "idle"
 end
 
+-- Puts the marker where the global cooldown's time left falls on a bar that is scale seconds long, and hides it when
+-- none runs.
+local function paintGcd(t, scale)
+    local left, length = Cast.Gcd(t)
+    if not left then
+        call(marker.Hide, marker)
+        return
+    end
+    local x = (WIDTH - 2 * INSET) * math.max(0, math.min(1, left / (scale or length)))
+    marker:SetPoint("CENTER", bar, "LEFT", x, 0)
+    call(marker.Show, marker)
+end
+
 -- Shows the time left to the next swing against the period: the fill and the seconds; empty and blank in idle mode,
--- before the first swing of a fight and once the swing is due.
+-- before the first swing of a fight and once the swing is due. The marker goes on the same scale.
 local function paint()
     if not bar then
         return
     end
+    local t = now()
     local length = period or kept()
-    if Swing.Mode() == "idle" or not lastSwing then
+    local idle = Swing.Mode() == "idle"
+    paintGcd(t, not idle and length or nil)
+    if idle or not lastSwing then
         tint(SILVER)
         call(bar.SetValue, bar, 0)
         call(spark.Hide, spark)
         call(label.SetText, label, "")
         return
     end
-    local left = length - (now() - lastSwing)
+    local left = length - (t - lastSwing)
     local value = math.max(0, math.min(1, left / length))
     call(bar.SetValue, bar, value)
     if value > 0 and value < 1 then
@@ -175,11 +175,14 @@ local function create()
     call(spark.SetBlendMode, spark, "ADD")
     spark:SetSize(16, HEIGHT * 2)
     spark:Hide()
+    marker = bar:CreateTexture(nil, "OVERLAY")
+    call(marker.SetColorTexture, marker, WHITE[1], WHITE[2], WHITE[3], WHITE[4])
+    marker:SetSize(MARKER, HEIGHT - 2 * INSET)
+    marker:Hide()
     label = frame:CreateFontString(nil, "OVERLAY")
     call(label.SetFont, label, _G.STANDARD_TEXT_FONT or FALLBACK_FONT, 13, "OUTLINE")
     call(label.SetTextColor, label, 1, 1, 1)
     label:SetPoint("LEFT", frame, "RIGHT", 4, 0)
-    frame:SetScript("OnUpdate", paint)
     frame:Hide()
 end
 
@@ -201,12 +204,13 @@ local function swing(t)
     paint()
 end
 
--- Shows the bar in combat or with auto attack on, and hides it otherwise.
+-- Shows the bar in combat, with auto attack on or while a global cooldown runs, and hides it otherwise; every frame
+-- while shown, so it hides itself when a cooldown ends out of combat.
 local function refresh()
     if not frame then
         return
     end
-    if inCombat or attacking then
+    if inCombat or attacking or Cast.Gcd(now()) then
         frame:Show()
         paint()
     else
@@ -230,8 +234,17 @@ local function stop()
 end
 
 -- Swing.OnEvent(event, ...): auto attack on and off, combat entered and left, the target's UNIT_COMBAT, the player's
--- casts and the speed reads.
-function Swing.OnEvent(event, a1, a2, a3, _, a5)
+-- casts and the speed reads. Cast gets every cast event as (unit, castGUID, spellID): UNIT_SPELLCAST_SENT alone
+-- arrives as (unit, target, castGUID, spellID), so its target is dropped here.
+function Swing.OnEvent(event, a1, a2, a3, a4, a5)
+    if CAST_EVENTS[event] then
+        if event == "UNIT_SPELLCAST_SENT" then
+            Cast.OnEvent(event, a1, a3, a4)
+        else
+            Cast.OnEvent(event, a1, a2, a3)
+        end
+        refresh()
+    end
     if event == "PLAYER_ENTER_COMBAT" then
         start()
     elseif event == "PLAYER_LEAVE_COMBAT" then
@@ -250,7 +263,7 @@ function Swing.OnEvent(event, a1, a2, a3, _, a5)
             return
         end
         local id = Safe(a3)
-        if attacking and nextSwing(id) then
+        if attacking and Cast.NextSwing(id) then
             swing(now())
         else
             lastCast = now()
@@ -279,12 +292,14 @@ function Swing.OnLogin()
         return false
     end
     create()
+    frame:SetScript("OnUpdate", refresh)
     events = CreateFrame("Frame", "TandemSwingEvents")
     for _, event in ipairs(EVENTS) do
         ns.Store.RegisterEvent(events, event)
     end
-    for event, unit in pairs(UNIT_EVENTS) do
-        ns.Store.RegisterUnitEvent(events, event, unit)
+    ns.Store.RegisterUnitEvent(events, "UNIT_COMBAT", "target")
+    for event in pairs(CAST_EVENTS) do
+        ns.Store.RegisterUnitEvent(events, event, "player")
     end
     events:SetScript("OnEvent", onEvent)
     readSpeed()
