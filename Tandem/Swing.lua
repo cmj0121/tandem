@@ -1,9 +1,10 @@
 local _, ns = ...
 
--- The melee swing timer: for a melee class (Warrior, Rogue, Paladin, Shaman, Druid), a silver bar between the hint
--- row and the distance text, shown while auto attack is on, that counts down: full at a main-hand swing, it drains to
--- empty at the next one, with the seconds left, turning gold just before it, in Blizzard's tooltip border and casting
--- bar art. Forever gives addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing
+-- The swing timer: for every class, a silver bar between the hint row and the distance text, shown while the player
+-- is in combat or auto attack is on, hidden otherwise. With auto attack on (swing mode) it counts down: full at a
+-- main-hand swing, it drains to empty at the next one, with the seconds left, turning gold just before it, in
+-- Blizzard's tooltip border and casting bar art. In combat with auto attack off (idle mode) it stays empty and blank.
+-- Forever gives addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing
 -- arrives as a physical WOUND, MISS, DODGE or PARRY with a readable school, the amount secret):
 -- - a swing is a physical swing outcome on the target while auto attack is on, not at the instant of one of the
 --   player's own casts (Stormstrike, Sinister Strike), which UNIT_SPELLCAST_SUCCEEDED marks; an on-next-swing ability
@@ -18,7 +19,6 @@ local _, ns = ...
 local Swing = {}
 ns.Swing = Swing
 
-local CLASSES = { WARRIOR = true, ROGUE = true, PALADIN = true, SHAMAN = true, DRUID = true }
 local WIDTH, HEIGHT = 200, 20
 -- The bar's centre below the screen's centre: under the hint row (HintRow: centre -84, 36 px), above the distance text
 -- (RangeText: centre -140, 20 px font); 4 px gaps.
@@ -48,11 +48,13 @@ local BAR_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
 local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local FALLBACK_FONT = "Fonts\\FRIZQT__.TTF"
 local UNIT_EVENTS = { UNIT_COMBAT = "target", UNIT_SPELLCAST_SUCCEEDED = "player" }
-local EVENTS = { "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED" }
+local EVENTS = { "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_REGEN_DISABLED",
+    "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED" }
 
 local call, Safe = ns.Store.Call, ns.Store.Safe
 local frame, bar, label, spark, events
-local attacking
+-- Auto attack is on; the player is in combat.
+local attacking, inCombat
 -- The kept weapon speed, the speed the bar runs on, the last main-hand swing's GetTime and the last cast's.
 local speed, period, lastSwing
 -- The fight's main-hand swings and the ones left out as too soon, for the debug line at its end.
@@ -112,19 +114,24 @@ local function kept()
     return speed or DEFAULT_SPEED
 end
 
--- Shows the time left to the next swing against the period: the fill and the seconds; empty and blank before the
--- first swing of a fight and once the swing is due.
 -- Swing.Warning(length) -> seconds: how long before the next swing the bar turns yellow for a period of length.
 function Swing.Warning(length)
     return math.max(SOON_MIN, math.min(SOON_MAX, SOON * length))
 end
 
+-- Swing.Mode() -> "swing" | "idle": what the bar shows: the swing countdown while auto attack is on, else nothing.
+function Swing.Mode()
+    return attacking and "swing" or "idle"
+end
+
+-- Shows the time left to the next swing against the period: the fill and the seconds; empty and blank in idle mode,
+-- before the first swing of a fight and once the swing is due.
 local function paint()
     if not bar then
         return
     end
     local length = period or kept()
-    if not lastSwing then
+    if Swing.Mode() == "idle" or not lastSwing then
         tint(SILVER)
         call(bar.SetValue, bar, 0)
         call(spark.Hide, spark)
@@ -194,13 +201,23 @@ local function swing(t)
     paint()
 end
 
+-- Shows the bar in combat or with auto attack on, and hides it otherwise.
+local function refresh()
+    if not frame then
+        return
+    end
+    if inCombat or attacking then
+        frame:Show()
+        paint()
+    else
+        frame:Hide()
+    end
+end
+
 local function start()
     attacking, lastSwing, period, swings, skipped = true, nil, nil, 0, 0
     readSpeed()
-    if frame then
-        frame:Show()
-        paint()
-    end
+    refresh()
 end
 
 local function stop()
@@ -209,19 +226,24 @@ local function stop()
             period and ("%.2f"):format(period) or "nil", tostring(speed)))
     end
     attacking, lastSwing, period = nil, nil, nil
-    if frame then
-        frame:Hide()
-    end
+    refresh()
 end
 
--- Swing.OnEvent(event, ...): auto attack on and off, the target's UNIT_COMBAT, the player's casts and the speed
--- reads.
+-- Swing.OnEvent(event, ...): auto attack on and off, combat entered and left, the target's UNIT_COMBAT, the player's
+-- casts and the speed reads.
 function Swing.OnEvent(event, a1, a2, a3, _, a5)
     if event == "PLAYER_ENTER_COMBAT" then
         start()
     elseif event == "PLAYER_LEAVE_COMBAT" then
         stop()
-    elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_EQUIPMENT_CHANGED" then
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        inCombat = true
+        refresh()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        inCombat = false
+        readSpeed()
+        refresh()
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         readSpeed()
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if Safe(a1) ~= "player" then
@@ -250,11 +272,10 @@ local function onEvent(_, event, ...)
     Swing.OnEvent(event, ...)
 end
 
--- PLAYER_LOGIN: for a melee class, makes the hidden bar and its own event frame and reads the speed, once; other
--- classes get nothing.
+-- PLAYER_LOGIN: makes the bar and its own event frame and reads the speed, once; the bar is hidden unless the player
+-- is already in combat.
 function Swing.OnLogin()
-    local _, classFile = call(_G.UnitClass, "player")
-    if events or not CLASSES[classFile] or type(CreateFrame) ~= "function" then
+    if events or type(CreateFrame) ~= "function" then
         return false
     end
     create()
@@ -267,5 +288,7 @@ function Swing.OnLogin()
     end
     events:SetScript("OnEvent", onEvent)
     readSpeed()
+    inCombat = Safe(call(_G.InCombatLockdown)) == true or Safe(call(_G.UnitAffectingCombat, "player")) == true
+    refresh()
     return true
 end
