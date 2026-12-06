@@ -31,6 +31,19 @@ local _, ns = ...
 -- - the weapon speed (UnitAttackSpeed) is secret in combat, so it is read out of combat and kept; in combat the bar
 --   runs on the gap measured between the last two swings when that gap is within SOONEST..LATEST of the kept speed
 --   (Flurry and other haste show up there), else on the kept speed.
+-- With two weapons (UnitAttackSpeed's second return, read out of combat and kept like the first, dropped when a
+-- change of equipment reads none) the off-hand gets a lane of its own in swing mode: a 4 px dark groove across the
+-- bar's bottom, over the fill, and in it, once the off-hand has swung this fight, a 3 px near-white line draining
+-- left as its next swing nears, never gold. Nothing tells the hands apart, nor either from a Windfury extra attack,
+-- so this is a guess from timing alone: each hand is due one period (measured from its own gaps, as above) after its
+-- last swing, a hand may take a swing once SOONEST of its speed has passed since its last, and the swing goes to the
+-- hand whose due time is nearest, the main hand on a tie; one neither hand may take is left out. A fight's first
+-- swing is the main hand's, and until the off-hand has swung every swing the main hand may take is the main hand's;
+-- the off-hand's first is the fight's second swing when it comes within OPENING of the first (same-speed weapons
+-- open together), or a swing WINDFURY or more after the last main-hand one that is too soon to be the main hand's,
+-- so a Windfury attack between those is left out. Once the off-hand has swung, a swing between OPENING and WINDFURY
+-- after a main-hand one is the off-hand's only within DUE of its due time, else a Windfury attack. An on-next-swing
+-- ability is always the main hand's, and with two weapons its own hit on the target is left out like any cast's.
 -- Any physical damage on the target counts, so another player hitting it skews the bar: it is exact solo only.
 -- Display only, no advice.
 local Swing = {}
@@ -49,6 +62,11 @@ local CAST = 0.1
 -- A swing gap counts as the weapon's current speed within these fractions of the kept speed; a physical swing sooner
 -- than SOONEST of it after the last swing is not a main-hand swing.
 local SOONEST, LATEST = 0.7, 1.5
+-- Seconds after a main-hand swing, while the off-hand has not swung this fight: a fight's second swing within OPENING
+-- of its first is the off-hand's, any other swing sooner than WINDFURY is a Windfury extra attack.
+local OPENING, WINDFURY = 0.1, 0.4
+-- Seconds: inside that Windfury window, a swing this close to the off-hand's due time is still the off-hand's.
+local DUE = 0.2
 -- The speed used before any plain read.
 local DEFAULT_SPEED = 2.5
 -- The theme, Blizzard's own art: the tooltip's silver rounded border round a casting-bar black track, the default
@@ -66,6 +84,9 @@ local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local FALLBACK_FONT = "Fonts\\FRIZQT__.TTF"
 -- The markers' width; the global cooldown's colour and the cast end's.
 local MARKER, WHITE, BLUE = 2, { 1, 1, 1, 0.9 }, { 0.3, 0.7, 1, 0.9 }
+-- The off-hand's lane: the groove's height and colour, the line's height and colour.
+local GROOVE_HEIGHT, GROOVE = 4, { 0, 0, 0, 0.8 }
+local OFF_HEIGHT, OFF_LIGHT = 3, { 0.9, 0.9, 0.9 }
 -- The spell icon's gap from the frame's left edge; it is as tall as the frame.
 local ICON_GAP = 2
 -- The player's cast events, all forwarded to Cast.
@@ -78,13 +99,17 @@ local EVENTS = { "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_REGEN_DIS
 
 local call, Safe = ns.Store.Call, ns.Store.Safe
 local Cast = ns.Cast
-local frame, bar, label, spark, marker, castMarker, icon, events
+local frame, bar, label, spark, marker, castMarker, groove, offLine, icon, events
 -- Auto attack is on; the player is in combat.
 local attacking, inCombat
 -- The kept weapon speed, the speed the bar runs on, the last main-hand swing's GetTime and the last cast's.
 local speed, period, lastSwing
 -- The fight's main-hand swings and the ones left out as too soon, for the debug line at its end.
 local swings, skipped = 0, 0
+-- The off-hand: its kept speed (nil with none), the speed its line runs on, its last swing's GetTime and its swings
+-- this fight.
+local offSpeed, offPeriod, lastOff
+local offSwings = 0
 -- The running cast took the fill when it started (no swing was live then).
 local castFill
 -- The last cast-time cast: GetTime of its start and of its end (nil while it runs), and its length (nil while it
@@ -99,20 +124,29 @@ local function tint(c)
     end
 end
 local lastCast = -math.huge
+-- The last on-next-swing cast's GetTime: with two weapons its hit on the target is not a swing of either hand.
+local lastNext = -math.huge
 
 local function now()
     local t = call(_G.GetTime)
     return type(t) == "number" and t or 0
 end
 
--- Keeps the main hand's speed when it reads plainly (out of combat); a secret or missing read keeps the last one.
-local function readSpeed()
-    local main = Safe(call(_G.UnitAttackSpeed, "player"))
-    if type(main) == "number" and main > 0 then
-        if main ~= speed then
-            ns.Debug.Log(("swing: speed %s -> %.2f"):format(tostring(speed), main))
-        end
-        speed = main
+-- Keeps each hand's speed when it reads plainly (out of combat); a secret or missing read keeps the last one, save
+-- that with changed set (the equipment changed) a plain main-hand read with no off-hand speed drops the off-hand.
+local function readSpeed(changed)
+    local main, off = call(_G.UnitAttackSpeed, "player")
+    if type(main) ~= "number" or main <= 0 then
+        return
+    end
+    if main ~= speed then
+        ns.Debug.Log(("swing: speed %s -> %.2f"):format(tostring(speed), main))
+    end
+    speed = main
+    if type(off) == "number" and off > 0 then
+        offSpeed = off
+    elseif changed and off == nil then
+        offSpeed = nil
     end
 end
 
@@ -177,6 +211,25 @@ local function fill(left, length, c)
     call(label.SetText, label, left and left > 0 and ("%.1f"):format(left) or "")
 end
 
+-- Shows the off-hand's lane in swing mode: the groove with an off-hand, and in it the line as long as its time left
+-- to the next swing against its period, hidden before its first swing of a fight and once that swing is due.
+local function showOff(t, mode)
+    if mode ~= "swing" or not offSpeed then
+        call(groove.Hide, groove)
+        call(offLine.Hide, offLine)
+        return
+    end
+    call(groove.Show, groove)
+    local length = lastOff and (offPeriod or offSpeed)
+    local share = length and math.min(1, (length - (t - lastOff)) / length) or 0
+    if share <= 0 then
+        call(offLine.Hide, offLine)
+        return
+    end
+    offLine:SetWidth((WIDTH - 2 * INSET) * share)
+    call(offLine.Show, offLine)
+end
+
 -- Shows the mode's fill and the markers on its scale: the cast's time left with its icon in cast mode; in swing mode
 -- the time left to the next swing against the period (empty before the first swing of a fight and once the swing is
 -- due) and the cast's end; nothing but the global cooldown in idle mode.
@@ -188,6 +241,7 @@ local function paint()
     local mode = Swing.Mode()
     local castLeft, duration, texture, channel = Cast.Casting(t)
     local gcdLeft, gcdLength = Cast.Gcd(t)
+    showOff(t, mode)
     if mode == "cast" then
         mark(marker, gcdLeft, duration)
         mark(castMarker)
@@ -227,6 +281,17 @@ local function create()
     call(spark.SetBlendMode, spark, "ADD")
     spark:SetSize(16, HEIGHT * 2)
     spark:Hide()
+    groove = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    call(groove.SetColorTexture, groove, GROOVE[1], GROOVE[2], GROOVE[3], GROOVE[4])
+    groove:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    groove:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+    groove:SetHeight(GROOVE_HEIGHT)
+    groove:Hide()
+    offLine = bar:CreateTexture(nil, "ARTWORK", nil, 2)
+    call(offLine.SetColorTexture, offLine, OFF_LIGHT[1], OFF_LIGHT[2], OFF_LIGHT[3], 1)
+    offLine:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    offLine:SetHeight(OFF_HEIGHT)
+    offLine:Hide()
     castMarker = bar:CreateTexture(nil, "OVERLAY")
     call(castMarker.SetColorTexture, castMarker, BLUE[1], BLUE[2], BLUE[3], BLUE[4])
     castMarker:SetSize(MARKER, HEIGHT - 2 * INSET)
@@ -278,6 +343,42 @@ local function swing(t)
     paint()
 end
 
+-- Records an off-hand swing at t; its gap from the last one becomes its period when it is a plausible speed.
+local function offSwing(t)
+    local gap = lastOff and t - lastOff
+    offPeriod = gap and gap <= LATEST * offSpeed and gap or offSpeed
+    lastOff, offSwings = t, offSwings + 1
+    paint()
+end
+
+-- A physical swing at t on the target: the main hand's with one weapon. With two it goes to the hand whose due time
+-- is nearest among those that may take it (see the header), the main hand on a tie, and is left out with none; an
+-- off-hand that has not swung this fight takes only what the main hand may not.
+local function strike(t)
+    if not offSpeed or not lastSwing then
+        swing(t)
+        return
+    end
+    local since = t - lastSwing
+    local main = since >= SOONEST * kept() and math.abs(lastSwing + (period or kept()) - t)
+    local off
+    if lastOff then
+        off = t - lastOff >= SOONEST * offSpeed and math.abs(lastOff + (offPeriod or offSpeed) - t)
+        if off and since > OPENING and since < WINDFURY and off > DUE then
+            off = nil
+        end
+    elseif not main and (since >= WINDFURY or (swings + skipped == 1 and since <= OPENING)) then
+        off = 0
+    end
+    if off and (not main or off < main) then
+        offSwing(t)
+    elseif main then
+        swing(t)
+    else
+        skipped = skipped + 1
+    end
+end
+
 -- Shows the bar in combat, with auto attack on or while a cast, channel or global cooldown runs, and hides it
 -- otherwise; every frame while shown, so it hides itself when a cooldown ends out of combat.
 local function refresh()
@@ -296,16 +397,17 @@ end
 
 local function start()
     attacking, lastSwing, period, swings, skipped = true, nil, nil, 0, 0
+    lastOff, offPeriod, offSwings = nil, nil, 0
     readSpeed()
     refresh()
 end
 
 local function stop()
     if attacking then
-        ns.Debug.Log(("swing: fight swings=%d skipped=%d period=%s speed=%s"):format(swings, skipped,
-            period and ("%.2f"):format(period) or "nil", tostring(speed)))
+        ns.Debug.Log(("swing: fight swings=%d skipped=%d off=%d period=%s speed=%s"):format(swings, skipped,
+            offSwings, period and ("%.2f"):format(period) or "nil", tostring(speed)))
     end
-    attacking, lastSwing, period = nil, nil, nil
+    attacking, lastSwing, period, lastOff, offPeriod = nil, nil, nil, nil, nil
     refresh()
 end
 
@@ -356,14 +458,15 @@ function Swing.OnEvent(event, a1, a2, a3, a4, a5)
         readSpeed()
         refresh()
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
-        readSpeed()
+        readSpeed(true)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if Safe(a1) ~= "player" then
             return
         end
         local id = Safe(a3)
         if attacking and Cast.NextSwing(id) then
-            swing(now())
+            lastNext = now()
+            swing(lastNext)
         else
             lastCast = now()
         end
@@ -373,10 +476,10 @@ function Swing.OnEvent(event, a1, a2, a3, a4, a5)
             return
         end
         local t = now()
-        if t - lastCast < CAST then
+        if t - lastCast < CAST or (offSpeed and t - lastNext < CAST) then
             return
         end
-        swing(t)
+        strike(t)
     end
 end
 
