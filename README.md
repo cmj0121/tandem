@@ -501,19 +501,40 @@ other free casts still show the icon.
 
 ## Swing timer
 
-A Warrior, Rogue, Paladin, Shaman or Druid sees a silver countdown bar, in the game's own tooltip border and casting bar
-style with its spark, under the hint row and above the target distance line while auto attack is on. It is full at each
-main-hand swing and drains to empty at the next one, with the seconds left on its right. It turns gold shortly before
-the swing: a fifth of your swing time, at least 0.45 and at most 0.9 seconds, so a slow weapon warns you earlier to face
-your target. It is empty and blank until the first swing of a fight and once a swing is due. It goes when auto attack
-stops.
+In combat, every class sees a silver bar, in the game's own tooltip border and casting bar style with its spark, under
+the hint row and above the target distance line. Out of combat it shows only while auto attack is on or a cast, a
+channel or the global cooldown runs.
+
+With auto attack on, it counts your swings: full at each main-hand swing, it drains to empty at the next one, with the
+seconds left on its right. It turns gold shortly before the swing: a fifth of your swing time, at least 0.45 and at
+most 0.9 seconds, so a slow weapon warns you earlier to face your target. It is empty and blank until the first swing
+of a fight, once a swing is due, and while auto attack is off.
+
+A thin white marker on the bar is the global cooldown. It travels from right to left and reaches the left end when the
+cooldown is ready, so a marker left of the fill's edge means you can cast again before the next swing.
+
+With no swing to count (auto attack off, or no main-hand swing seen lately), the bar shows your cast instead: the time
+left drains to empty in the casting bar's gold, a channel in green, with the seconds left on its right and the spell's
+icon left of the bar. While you swing and cast at once, the bar stays the swing's and a thin blue marker stands where
+the cast ends: left of the fill's edge, the cast ends before the next swing.
+
+With two weapons, a dark groove runs along the bottom of the bar, and once the off hand has swung in the fight a thin
+light line in it drains to the left as the off hand's next swing nears. It never turns gold.
 
 The client gives addons no combat log, so Tandem sees a swing as physical damage, a miss, dodge or parry on your
 target. A hit at the instant of one of your own casts (Stormstrike, Sinister Strike) is that ability's, not a swing;
 Heroic Strike, Cleave, Maul and Raptor Strike replace a swing, so they count as one. A swing that comes much sooner
-than your weapon speed (a Windfury attack, an off-hand swing) leaves the bar as it is. The client hides your weapon
-speed in combat, so Tandem reads it out of combat and, in combat, times the bar from the gap between your last two
-swings, so Flurry and other haste show. Another player hitting your target can restart the bar, so it is exact solo.
+than your weapon speed is not the main hand's and leaves the fill as it is. The client hides your weapon speed in
+combat, so Tandem reads it out of combat and, in combat, times the bar from the gap between your last two swings, so
+Flurry and other haste show. Another player hitting your target can restart the bar, so it is exact solo.
+
+The rest is a best guess too. Nothing tells an off-hand swing from a main-hand one or from a Windfury attack, so Tandem
+gives each swing to the hand whose next swing was due nearest and leaves out one that fits neither; the off-hand line
+can be wrong, most of all with Windfury. The client hides cooldowns in combat, so the global cooldown is timed from the
+spells you press, with each spell's length read when the client gives it and 1.5 seconds until then. A cast's times
+come from the client's casting bar, else from the spell's cast time; when a cast is pushed back and the new end cannot
+be read, the bar stays empty and blank until the cast ends. Whether a cast delays your swing is not known, so the swing
+keeps counting through one.
 
 ## Layout
 
