@@ -1,15 +1,26 @@
 local _, ns = ...
 
 -- The swing timer: for every class, a silver bar between the hint row and the distance text, shown while the player
--- is in combat, auto attack is on or a global cooldown runs, hidden otherwise. With auto attack on (swing mode) it
--- counts down: full at a main-hand swing, it drains to empty at the next one, with the seconds left, turning gold just
--- before it, in Blizzard's tooltip border and casting bar art. With auto attack off (idle mode) it stays empty and
--- blank.
--- The bar is a time axis, and a thin white marker on it is the global cooldown (Cast works it out from the player's
--- cast events, which this module's frame receives and forwards): it travels right to left and reaches the left end
--- when the cooldown is ready, on the fill's own scale, so a marker left of the fill's edge means the cooldown is ready
--- before the next swing. The scale is the swing period in swing mode (the kept speed before the fight's first swing)
--- and the cooldown's own length in idle mode, so the marker may jump when the mode or the period changes.
+-- is in combat, auto attack is on, or a cast, channel or global cooldown runs, hidden otherwise. With auto attack on
+-- (swing mode) it counts down: full at a main-hand swing, it drains to empty at the next one, with the seconds left,
+-- turning gold just before it, in Blizzard's tooltip border and casting bar art. With auto attack off (idle mode) it
+-- stays empty and blank.
+-- A cast or channel with no live swing (cast mode) takes the fill over: the time left of the cast drains to empty in
+-- the casting bar's gold, a channel in green, with the seconds left and the spell's icon left of the bar; once the
+-- cast's end has passed unseen (a pushback whose new times are secret) it stays empty and blank until the cast ends.
+-- A swing is live when auto attack is on and a main-hand swing was seen this fight within LATEST of the period; the
+-- choice is made as the cast starts and holds until it ends, save that auto attack going off hands the fill to the
+-- cast. With a live swing the fill stays the swing's, and a thin blue marker stands where the cast ends: left of the
+-- fill's edge, the cast ends before the next swing. Whether a cast delays the swing on Forever is not known, so the
+-- fill drains on regardless, and every swing whose gap from the last one held part of a cast-time cast is logged
+-- (`swing: straddle`) with the gap, the period it was expected on and the cast's length; a cast is known there by
+-- its start and end events, so one whose times could not be read counts too, with the length measured between them.
+-- The bar is a time axis, and a thin white marker on it is the global cooldown (Cast works it and the cast out from
+-- the player's cast events, which this module's frame receives and forwards): it travels right to left and reaches
+-- the left end when the cooldown is ready, on the fill's own scale, so a marker left of the fill's edge means the
+-- cooldown is ready before the next swing or the cast's end. The scale is the swing period in swing mode (the kept
+-- speed before the fight's first swing), the cast's length in cast mode and the cooldown's own length in idle mode,
+-- so the markers may jump when the mode or the period changes.
 -- Forever gives addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing
 -- arrives as a physical WOUND, MISS, DODGE or PARRY with a readable school, the amount secret):
 -- - a swing is a physical swing outcome on the target while auto attack is on, not at the instant of one of the
@@ -43,7 +54,9 @@ local DEFAULT_SPEED = 2.5
 -- The theme, Blizzard's own art: the tooltip's silver rounded border round a casting-bar black track, the default
 -- status bar texture in silver with the casting bar's spark at its edge; the fill turns WoW's gold before the next
 -- swing, for SOON of the period kept within SOON_MIN..SOON_MAX seconds (a slow weapon gets more warning).
-local SILVER, GOLD = { 0.75, 0.75, 0.75 }, { 1, 0.82, 0 }
+local SILVER, WARNING_GOLD = { 0.75, 0.75, 0.75 }, { 1, 0.82, 0 }
+-- The fill of a cast, the casting bar's own gold, and of a channel.
+local CAST_GOLD, CHANNEL_GREEN = { 1, 0.7, 0 }, { 0, 1, 0 }
 local SOON, SOON_MIN, SOON_MAX = 0.2, 0.45, 0.9
 local BORDER = { edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
     insets = { left = 3, right = 3, top = 3, bottom = 3 } }
@@ -51,24 +64,33 @@ local INSET = 3
 local BAR_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
 local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local FALLBACK_FONT = "Fonts\\FRIZQT__.TTF"
--- The global cooldown marker: its width and colour.
-local MARKER, WHITE = 2, { 1, 1, 1, 0.9 }
+-- The markers' width; the global cooldown's colour and the cast end's.
+local MARKER, WHITE, BLUE = 2, { 1, 1, 1, 0.9 }, { 0.3, 0.7, 1, 0.9 }
+-- The spell icon's gap from the frame's left edge; it is as tall as the frame.
+local ICON_GAP = 2
 -- The player's cast events, all forwarded to Cast.
 local CAST_EVENTS = { UNIT_SPELLCAST_SENT = true, UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_SUCCEEDED = true,
-    UNIT_SPELLCAST_FAILED = true, UNIT_SPELLCAST_INTERRUPTED = true }
+    UNIT_SPELLCAST_FAILED = true, UNIT_SPELLCAST_INTERRUPTED = true, UNIT_SPELLCAST_STOP = true,
+    UNIT_SPELLCAST_DELAYED = true, UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_CHANNEL_UPDATE = true,
+    UNIT_SPELLCAST_CHANNEL_STOP = true }
 local EVENTS = { "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_REGEN_DISABLED",
     "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED" }
 
 local call, Safe = ns.Store.Call, ns.Store.Safe
 local Cast = ns.Cast
-local frame, bar, label, spark, marker, events
+local frame, bar, label, spark, marker, castMarker, icon, events
 -- Auto attack is on; the player is in combat.
 local attacking, inCombat
 -- The kept weapon speed, the speed the bar runs on, the last main-hand swing's GetTime and the last cast's.
 local speed, period, lastSwing
 -- The fight's main-hand swings and the ones left out as too soon, for the debug line at its end.
 local swings, skipped = 0, 0
-local colour
+-- The running cast took the fill when it started (no swing was live then).
+local castFill
+-- The last cast-time cast: GetTime of its start and of its end (nil while it runs), and its length (nil while it
+-- runs with unreadable times).
+local castFrom, castTo, castLength
+local colour, iconTexture
 
 local function tint(c)
     if c ~= colour then
@@ -103,43 +125,48 @@ function Swing.Warning(length)
     return math.max(SOON_MIN, math.min(SOON_MAX, SOON * length))
 end
 
--- Swing.Mode() -> "swing" | "idle": what the bar shows: the swing countdown while auto attack is on, else nothing.
+-- A main-hand swing was seen this fight within LATEST of the period before t.
+local function live(t)
+    return attacking and lastSwing ~= nil and t - lastSwing <= LATEST * (period or kept())
+end
+
+-- Swing.Mode() -> "swing" | "cast" | "idle": what the fill shows: the cast or channel under way when no swing was
+-- live as it started or auto attack is off, else the swing countdown while auto attack is on, else nothing.
 function Swing.Mode()
+    if Cast.Casting(now()) and (castFill or not attacking) then
+        return "cast"
+    end
     return attacking and "swing" or "idle"
 end
 
--- Puts the marker where the global cooldown's time left falls on a bar that is scale seconds long, and hides it when
--- none runs.
-local function paintGcd(t, scale)
-    local left, length = Cast.Gcd(t)
+-- Puts a marker where left seconds fall on a bar that is scale seconds long, and hides it when left is nil.
+local function mark(texture, left, scale)
     if not left then
-        call(marker.Hide, marker)
+        call(texture.Hide, texture)
         return
     end
-    local x = (WIDTH - 2 * INSET) * math.max(0, math.min(1, left / (scale or length)))
-    marker:SetPoint("CENTER", bar, "LEFT", x, 0)
-    call(marker.Show, marker)
+    texture:SetPoint("CENTER", bar, "LEFT", (WIDTH - 2 * INSET) * math.max(0, math.min(1, left / scale)), 0)
+    call(texture.Show, texture)
 end
 
--- Shows the time left to the next swing against the period: the fill and the seconds; empty and blank in idle mode,
--- before the first swing of a fight and once the swing is due. The marker goes on the same scale.
-local function paint()
-    if not bar then
+-- Shows the spell's icon left of the bar, or hides it for nil.
+local function showIcon(texture)
+    if not texture then
+        call(icon.Hide, icon)
         return
     end
-    local t = now()
-    local length = period or kept()
-    local idle = Swing.Mode() == "idle"
-    paintGcd(t, not idle and length or nil)
-    if idle or not lastSwing then
-        tint(SILVER)
-        call(bar.SetValue, bar, 0)
-        call(spark.Hide, spark)
-        call(label.SetText, label, "")
-        return
+    if texture ~= iconTexture then
+        iconTexture = texture
+        icon:SetTexture(texture)
     end
-    local left = length - (t - lastSwing)
-    local value = math.max(0, math.min(1, left / length))
+    call(icon.Show, icon)
+end
+
+-- Fills the bar with left seconds of length in the colour, with the spark on the fill's edge and the seconds; empty
+-- and blank when left is nil or none is left.
+local function fill(left, length, c)
+    tint(c)
+    local value = left and math.max(0, math.min(1, left / length)) or 0
     call(bar.SetValue, bar, value)
     if value > 0 and value < 1 then
         spark:SetPoint("CENTER", bar, "LEFT", (WIDTH - 2 * INSET) * value, 0)
@@ -147,8 +174,33 @@ local function paint()
     else
         call(spark.Hide, spark)
     end
-    tint(left > 0 and left <= Swing.Warning(length) and GOLD or SILVER)
-    call(label.SetText, label, left > 0 and ("%.1f"):format(left) or "")
+    call(label.SetText, label, left and left > 0 and ("%.1f"):format(left) or "")
+end
+
+-- Shows the mode's fill and the markers on its scale: the cast's time left with its icon in cast mode; in swing mode
+-- the time left to the next swing against the period (empty before the first swing of a fight and once the swing is
+-- due) and the cast's end; nothing but the global cooldown in idle mode.
+local function paint()
+    if not bar then
+        return
+    end
+    local t = now()
+    local mode = Swing.Mode()
+    local castLeft, duration, texture, channel = Cast.Casting(t)
+    local gcdLeft, gcdLength = Cast.Gcd(t)
+    if mode == "cast" then
+        mark(marker, gcdLeft, duration)
+        mark(castMarker)
+        showIcon(texture)
+        fill(castLeft, duration, channel and CHANNEL_GREEN or CAST_GOLD)
+        return
+    end
+    local length = period or kept()
+    mark(marker, gcdLeft, mode == "swing" and length or gcdLength)
+    mark(castMarker, mode == "swing" and castLeft or nil, length)
+    showIcon(nil)
+    local left = mode == "swing" and lastSwing and length - (t - lastSwing) or nil
+    fill(left, length, left and left > 0 and left <= Swing.Warning(length) and WARNING_GOLD or SILVER)
 end
 
 local function create()
@@ -175,6 +227,10 @@ local function create()
     call(spark.SetBlendMode, spark, "ADD")
     spark:SetSize(16, HEIGHT * 2)
     spark:Hide()
+    castMarker = bar:CreateTexture(nil, "OVERLAY")
+    call(castMarker.SetColorTexture, castMarker, BLUE[1], BLUE[2], BLUE[3], BLUE[4])
+    castMarker:SetSize(MARKER, HEIGHT - 2 * INSET)
+    castMarker:Hide()
     marker = bar:CreateTexture(nil, "OVERLAY")
     call(marker.SetColorTexture, marker, WHITE[1], WHITE[2], WHITE[3], WHITE[4])
     marker:SetSize(MARKER, HEIGHT - 2 * INSET)
@@ -183,11 +239,24 @@ local function create()
     call(label.SetFont, label, _G.STANDARD_TEXT_FONT or FALLBACK_FONT, 13, "OUTLINE")
     call(label.SetTextColor, label, 1, 1, 1)
     label:SetPoint("LEFT", frame, "RIGHT", 4, 0)
+    icon = frame:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(HEIGHT, HEIGHT)
+    icon:SetPoint("RIGHT", frame, "LEFT", -ICON_GAP, 0)
+    icon:Hide()
     frame:Hide()
 end
 
+-- Closes the kept cast once Cast has none under way: at its end event, or when Cast dropped one that never got one.
+-- A length that could not be read is the time measured from its start.
+local function settle(t)
+    if castFrom and not castTo and not Cast.CastTime(t) then
+        castTo = t
+        castLength = castLength or t - castFrom
+    end
+end
+
 -- Records a main-hand swing at t, unless it comes too soon after the last one; the gap becomes the period when it is
--- a plausible speed.
+-- a plausible speed. A gap that held any part of a cast-time cast is logged with the period it was expected on.
 local function swing(t)
     local base = kept()
     if lastSwing then
@@ -195,6 +264,11 @@ local function swing(t)
         if gap < SOONEST * base then
             skipped = skipped + 1
             return
+        end
+        settle(t)
+        if castFrom and (not castTo or castTo >= lastSwing) then
+            ns.Debug.Log(("swing: straddle gap=%.2f period=%.2f cast=%.2f"):format(gap, period or base,
+                castLength or t - castFrom))
         end
         period = gap <= LATEST * base and gap or base
     else
@@ -204,13 +278,15 @@ local function swing(t)
     paint()
 end
 
--- Shows the bar in combat, with auto attack on or while a global cooldown runs, and hides it otherwise; every frame
--- while shown, so it hides itself when a cooldown ends out of combat.
+-- Shows the bar in combat, with auto attack on or while a cast, channel or global cooldown runs, and hides it
+-- otherwise; every frame while shown, so it hides itself when a cooldown ends out of combat.
 local function refresh()
     if not frame then
         return
     end
-    if inCombat or attacking or Cast.Gcd(now()) then
+    local t = now()
+    settle(t)
+    if inCombat or attacking or Cast.Gcd(t) or Cast.Casting(t) then
         frame:Show()
         paint()
     else
@@ -233,15 +309,38 @@ local function stop()
     refresh()
 end
 
+-- Hands a cast event to Cast and notes what it changed: a cast or channel that starts takes the fill unless a swing
+-- is live, and a cast-time cast's start, end and length are kept for the straddle line, shown or not.
+local function forward(event, unit, castGUID, spellID)
+    Cast.OnEvent(event, unit, castGUID, spellID)
+    if Safe(unit) ~= "player" then
+        return
+    end
+    local t = now()
+    local left, duration, _, channel = Cast.Casting(t)
+    if left and (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") then
+        castFill = not live(t)
+    end
+    if Cast.CastTime(t) then
+        if event == "UNIT_SPELLCAST_START" then
+            castFrom, castTo, castLength = t, nil, nil
+        end
+        if left and not channel then
+            castLength = duration
+        end
+    end
+    settle(t)
+end
+
 -- Swing.OnEvent(event, ...): auto attack on and off, combat entered and left, the target's UNIT_COMBAT, the player's
 -- casts and the speed reads. Cast gets every cast event as (unit, castGUID, spellID): UNIT_SPELLCAST_SENT alone
 -- arrives as (unit, target, castGUID, spellID), so its target is dropped here.
 function Swing.OnEvent(event, a1, a2, a3, a4, a5)
     if CAST_EVENTS[event] then
         if event == "UNIT_SPELLCAST_SENT" then
-            Cast.OnEvent(event, a1, a3, a4)
+            forward(event, a1, a3, a4)
         else
-            Cast.OnEvent(event, a1, a2, a3)
+            forward(event, a1, a2, a3)
         end
         refresh()
     end
