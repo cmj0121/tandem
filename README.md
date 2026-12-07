@@ -840,6 +840,15 @@ percentage (`-` before the first hit). Hover it for the enchant's name and its p
 counting again. The counts are kept per character and per enchant, across reloads and logins, so switching enchants
 keeps each one's numbers.
 
+Windfury is counted apart by source, the Windfury Weapon enchant and the Windfury Totem. The icon shows the active
+source's icon and one rate for the two sources combined: both sources' procs over both sources' hits. Windfury Weapon
+on the main hand always wins. Otherwise the source is the totem, known by the totem's enchant on the main hand or,
+when the main hand has no Windfury, Flametongue, Frostbrand or Rockbiter Weapon, by your own Windfury Totem standing
+in the air slot. For either source the tooltip shows each one's own numbers, `Weapon enchant: procs 0 / hits 0 (-)`
+and `Totem: procs 0 / hits 0 (-)`, the active one white and the other grey, and a right-click starts both again. The
+totem detection is a best guess, not yet verified in game: only your own totem is seen, not another Shaman's, and
+whether you stand in its range is not checked.
+
 The client gives addons no combat log, so the counts come from the damage your target takes, seen only while your
 auto attack is on: a physical hit is a hit, a fire hit (Flametongue) or frost hit (Frostbrand) is a proc, and for
 Windfury a second physical swing right after the first is its extra attack. Your own spells' hits, such as
@@ -850,7 +859,8 @@ also count, so the rate is exact only when you fight alone. It shows only while 
 The tooltip also shows how often your physical swings on the target miss, are dodged, are parried or are blocked:
 `Miss 0 / dodge 0 / parry 0 / block 0`. The swings of every weapon count, off hand too, but a Windfury extra attack
 counts only as its proc. Only a fully blocked swing counts as a block; a partly blocked swing is a hit. These counts
-are kept per character and per enchant with the others, and the same right-click starts them again.
+are kept per character and per enchant with the others, and the same right-click starts them again. For Windfury
+they are kept per source too, and the line shows the two sources' sum.
 
 Each part, the layout, XP bar, bag row and map info, stays dark when its `/tandem check` line is `missing`,
 and the rest still works.
