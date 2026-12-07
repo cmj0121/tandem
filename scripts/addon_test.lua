@@ -10366,17 +10366,33 @@ end
 
 -- Weapon enchant procs: an icon in the centre column with the main-hand enchant's procs per hit, counted from
 -- UNIT_COMBAT on the target while auto attack is on, saved per character, reset by a right-click.
+-- ctx.totem is GetTotemInfo(4)'s returns { haveTotem, name } (nil: it returns nothing; "raise": it raises);
+-- opts.env adds to the client, opts.db is the saved TandemDB.
 local function loadProcs(opts)
     opts = opts or {}
-    local ctx = loadShaman({ class = opts.class, locale = opts.locale, env = {
+    local ctx
+    local env = {
         PlayerFrame = { name = "PlayerFrame" },
         UnitName = function() return "Thrall" end,
         GetRealmName = function() return "Realm" end,
         C_Spell = { GetSpellName = function(id)
             return ({ [8024] = "Flametongue Weapon", [8232] = "Windfury Weapon", [8050] = "Flame Shock",
-                [17364] = "Stormstrike" })[id]
+                [17364] = "Stormstrike", [8512] = "Windfury Totem" })[id]
         end },
-    } })
+        GetTotemInfo = function(slot)
+            local t = ctx.totem
+            if t == "raise" then
+                error("blocked")
+            end
+            if t and slot == 4 then
+                return t[1], t[2], 0, 120, "totemIcon"
+            end
+        end,
+    }
+    for k, v in pairs(opts.env or {}) do
+        env[k] = v or nil
+    end
+    ctx = loadShaman({ class = opts.class, locale = opts.locale, db = opts.db, env = env })
     ctx.weapon = { true, 1800000, 0, 3, false, 0, 0, 0, n = 8 }
     function ctx.icon()
         for _, w in ipairs(ctx.ui.widgets) do
@@ -10392,7 +10408,7 @@ local function loadProcs(opts)
         local procs = ctx.env.TandemDB.procs
         local c = procs and procs["Thrall"]
         local out = {}
-        for _, f in ipairs({ "windfury", "flametongue", "frostbrand" }) do
+        for _, f in ipairs({ "windfury", "windfury_totem", "flametongue", "frostbrand" }) do
             if c and c[f] then
                 out[#out + 1] = f .. "=" .. c[f].procs .. "/" .. c[f].hits
             end
@@ -10698,16 +10714,250 @@ do
         c.hits .. "/" .. c.procs .. "/" .. c.misses, "1/2/1")
 end
 
--- Store.Procs / SetProcs and the procs table on load: whole counts for the three families only.
+-- Windfury by source: the Windfury Totem's enchant id on the main hand, or no known enchant there and the player's
+-- own Windfury Totem in the air slot, counts into windfury_totem; Windfury Weapon counts into windfury and always
+-- wins; the icon shows the two sources' merged rate, the tooltip lists both sources and a right-click clears both.
+do
+    local function weapon(id)
+        return { id ~= nil, id and 1800000 or 0, 0, id or 0, false, 0, 0, 0, n = 8 }
+    end
+    -- One swing and its extra attack 0.1 s later, then a lone swing: 1 proc / 2 hits.
+    local function swings(ctx, t)
+        ctx.t = t
+        ctx.hit()
+        ctx.t = t + 0.1
+        ctx.hit()
+        ctx.t = t + 3
+        ctx.hit()
+    end
+    local WINDFURY, TOTEM = "Interface\\Icons\\Spell_Nature_Cyclone", "Interface\\Icons\\Spell_Nature_Windfury"
+
+    -- Saved windfury counts from before the split load unchanged.
+    local ctx = loadProcs({ db = { schemaVersion = 9, weights = {}, trainers = {}, layout = {}, procs = {
+        Thrall = { windfury = { hits = 10, procs = 3, misses = 1, dodges = 2, parries = 0, blocks = 0 } },
+    } } })
+    ctx.weapon = weapon(563)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.run("layout on")
+    ctx.addon.Debug.Set(true)
+    local icon = ctx.icon()
+    check("windfury source: saved weapon enchant counts load unchanged", dump(ctx.addon.Procs.Count("windfury")),
+        dump({ hits = 10, procs = 3, misses = 1, dodges = 2, parries = 0, blocks = 0 }))
+    check("windfury source: a totem enchant id shows the totem's icon and the two sources' merged rate",
+        tostring(icon.shown) .. " " .. icon.icon.texture .. " " .. icon.rate.text, "true " .. TOTEM .. " 30%")
+    ctx.fire("PLAYER_ENTER_COMBAT")
+    swings(ctx, 200)
+    ctx.t = 210
+    ctx.hit(nil, "MISS")
+    check("windfury source: a totem enchant id counts into windfury_totem, never into windfury",
+        ctx.saved() .. " " .. icon.rate.text, "windfury=3/10 windfury_totem=1/2 33%")
+    icon.scripts.OnEnter(icon)
+    check("windfury source: the tooltip names the totem and lists both sources, the outcomes summed",
+        ctx.tip.title .. " / " .. texts(ctx.tip),
+        "Windfury Totem / Weapon enchant: procs 3 / hits 10 (30%) / Totem: procs 1 / hits 2 (50%)"
+        .. " / Miss 2 / dodge 2 / parry 0 / block 0"
+        .. " / Counted from your melee hits on your target; exact when solo / Right-click to start counting again")
+    check("windfury source: the active totem line is white, the weapon line grey",
+        colour(ctx.tip.lines[1]) .. " " .. colour(ctx.tip.lines[2]), "0.5,0.5,0.5 1,1,1")
+
+    -- Windfury Weapon on the main hand wins, even with the totem up, and a change mid-fight is logged.
+    ctx.totem = { true, "Windfury Totem" }
+    ctx.weapon = weapon(283)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    swings(ctx, 220)
+    check("windfury source: Windfury Weapon counts into windfury even with the totem up",
+        ctx.saved() .. " " .. icon.icon.texture, "windfury=4/12 windfury_totem=1/2 " .. WINDFURY)
+    icon.scripts.OnEnter(icon)
+    check("windfury source: the tooltip names the weapon enchant, its line white and the totem's grey",
+        ctx.tip.title .. " / " .. ctx.tip.lines[1].text .. " / " .. ctx.tip.lines[2].text .. " "
+        .. colour(ctx.tip.lines[1]) .. " " .. colour(ctx.tip.lines[2]),
+        "Windfury Weapon / Weapon enchant: procs 4 / hits 12 (33%) / Totem: procs 1 / hits 2 (50%) 1,1,1 0.5,0.5,0.5")
+    local log = table.concat(ctx.env.TandemDebug.log, "\n")
+    check("windfury source: a family change while attacking is logged with the id, family, fallback and totem read",
+        log:match("procs: main hand enchant 283 [^\n]*"),
+        "procs: main hand enchant 283 -> windfury (totem fallback false, air totem up=true name=Windfury Totem,"
+        .. " attacking true)")
+
+    -- A read the client keeps from us keeps the known family and never falls back to the totem.
+    ctx.env.GetWeaponEnchantInfo = function() error("blocked") end
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    swings(ctx, 230)
+    check("windfury source: a raising enchant read keeps the weapon family", ctx.saved(),
+        "windfury=5/14 windfury_totem=1/2")
+    ctx.env.GetWeaponEnchantInfo = function() return true, 1800000, 0, "S" end
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    swings(ctx, 240)
+    check("windfury source: a secret enchant id keeps the weapon family", ctx.saved(),
+        "windfury=6/16 windfury_totem=1/2")
+    ctx.fire("PLAYER_LEAVE_COMBAT")
+
+    icon.scripts.OnClick(icon, "RightButton")
+    check("windfury source: a right-click clears both sources", ctx.saved() .. "|" .. icon.rate.text, "|-")
+
+    -- The air totem fallback: no known enchant on the main hand and the player's Windfury Totem up.
+    ctx = loadProcs({ env = { issecretvalue = function(v) return v == "S" end } })
+    ctx.weapon = weapon(nil)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.run("layout on")
+    ctx.addon.Debug.Set(true)
+    icon = ctx.icon()
+    check("windfury source: hidden with no enchant and no totem", icon.shown, false)
+    ctx.totem = { true, "Windfury Totem" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    check("windfury source: no enchant and a Windfury Totem up shows the totem's icon",
+        tostring(icon.shown) .. " " .. icon.icon.texture, "true " .. TOTEM)
+    log = table.concat(ctx.env.TandemDebug.log, "\n")
+    check("windfury source: the fallback is logged as such",
+        tostring(log:find("procs: main hand enchant nil -> windfury_totem (totem fallback true, air totem up=true"
+            .. " name=Windfury Totem, attacking false)", 1, true) ~= nil), "true")
+    ctx.fire("PLAYER_ENTER_COMBAT")
+    swings(ctx, 300)
+    check("windfury source: the fallback counts into windfury_totem", ctx.saved(), "windfury_totem=1/2")
+    -- A totem read the client keeps from us mid-fight keeps the totem family the fallback chose, and is logged.
+    ctx.totem = "raise"
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    swings(ctx, 310)
+    ctx.totem = { "S", "Windfury Totem" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    ctx.totem = { true, "S" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    swings(ctx, 320)
+    log = table.concat(ctx.env.TandemDebug.log, "\n")
+    check("windfury source: an unreadable totem read keeps the totem family the fallback chose, and is logged",
+        ctx.saved() .. " " .. tostring(icon.shown) .. " " .. tostring(log:find("procs: main hand enchant nil ->"
+            .. " windfury_totem (totem fallback true, air totem nil, attacking true)", 1, true) ~= nil),
+        "windfury_totem=3/6 true true")
+    ctx.totem = { false, "" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    swings(ctx, 330)
+    check("windfury source: a readable totem down ends the kept family", ctx.saved() .. " " .. tostring(icon.shown),
+        "windfury_totem=3/6 false")
+    ctx.totem = "raise"
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    check("windfury source: an unreadable totem read brings no family back", icon.shown, false)
+    ctx.totem = { true, "Windfury Totem II" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    swings(ctx, 340)
+    check("windfury source: a ranked totem name is a Windfury Totem too", ctx.saved() .. " " .. icon.icon.texture,
+        "windfury_totem=4/8 " .. TOTEM)
+    ctx.totem = { true, "Windfury Totem" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    ctx.fire("PLAYER_LEAVE_COMBAT")
+    log = table.concat(ctx.env.TandemDebug.log, "\n")
+    check("windfury source: the fight line names the totem family", log:match("procs: fight [^\n]*"),
+        "procs: fight windfury_totem hits 8 procs 4 misses 0 dodges 0 parries 0 blocks 0")
+    ctx.weapon = weapon(9999)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    check("windfury source: an unknown enchant id falls back to the totem too", icon.icon.texture, TOTEM)
+    ctx.weapon = weapon(29)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    check("windfury source: Rockbiter on the main hand never takes the totem", icon.shown, false)
+    ctx.weapon = weapon(3)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    check("windfury source: a known weapon family wins over the totem", icon.icon.texture,
+        "Interface\\Icons\\Spell_Fire_FlameTounge")
+    ctx.weapon = weapon(nil)
+    ctx.totem = { true, "Grace of Air Totem" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    log = table.concat(ctx.env.TandemDebug.log, "\n")
+    check("windfury source: another air totem is no source, and its name is logged",
+        tostring(icon.shown) .. " " .. tostring(log:find("-> nil (totem fallback false, air totem up=true"
+            .. " name=Grace of Air Totem, attacking false)", 1, true) ~= nil), "false true")
+    ctx.totem = { false, "" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    ctx.totem = { true, "S" }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    log = table.concat(ctx.env.TandemDebug.log, "\n")
+    check("windfury source: a totem down and a secret totem name are logged and are no source",
+        tostring(icon.shown) .. " " .. tostring(log:find("air totem up=false,", 1, true) ~= nil) .. " "
+        .. tostring(log:find("air totem nil,", 1, true) ~= nil), "false true true")
+    ctx.totem = "raise"
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    check("windfury source: a raising totem read with no totem family known is no source", icon.shown, false)
+    ctx.totem = { true, "Windfury Totem" }
+    ctx.weapon = { true, 1800000, 0, "S", false, 0, 0, 0, n = 8 }
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    check("windfury source: an unreadable enchant with no family known does not fall back to the totem",
+        icon.shown, false)
+    ctx.fire("PLAYER_ENTER_COMBAT")
+    swings(ctx, 400)
+    check("windfury source: nothing counted then", ctx.saved(), "windfury_totem=4/8")
+
+    -- Without GetTotemInfo the fallback is off and the enchant ids still work.
+    ctx = loadProcs({ env = { GetTotemInfo = false } })
+    ctx.weapon = weapon(nil)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.run("layout on")
+    icon = ctx.icon()
+    ctx.fire("PLAYER_TOTEM_UPDATE", 4)
+    check("windfury source: no GetTotemInfo, no fallback", icon.shown, false)
+    ctx.weapon = weapon(1783)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    check("windfury source: no GetTotemInfo, the totem enchant id still shows", icon.icon.texture, TOTEM)
+
+    -- The icon's only text is the two sources' merged rate, whichever is active; other families keep their own.
+    ctx = loadProcs({ db = { schemaVersion = 9, weights = {}, trainers = {}, layout = {}, procs = { Thrall = {
+        windfury = { hits = 4, procs = 1, misses = 0, dodges = 0, parries = 0, blocks = 0 },
+        windfury_totem = { hits = 4, procs = 3, misses = 0, dodges = 0, parries = 0, blocks = 0 },
+        flametongue = { hits = 10, procs = 1, misses = 0, dodges = 0, parries = 0, blocks = 0 },
+    } } } })
+    ctx.weapon = weapon(283)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.run("layout on")
+    icon = ctx.icon()
+    check("windfury merged: under the weapon enchant the icon shows both sources' rate, 4 procs / 8 hits",
+        icon.icon.texture .. " " .. icon.rate.text, WINDFURY .. " 50%")
+    icon.scripts.OnEnter(icon)
+    check("windfury merged: the tooltip still lists each source's own rate",
+        ctx.tip.lines[1].text .. " / " .. ctx.tip.lines[2].text,
+        "Weapon enchant: procs 1 / hits 4 (25%) / Totem: procs 3 / hits 4 (75%)")
+    ctx.weapon = weapon(563)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    check("windfury merged: under the totem the icon shows the same merged rate",
+        icon.icon.texture .. " " .. icon.rate.text, TOTEM .. " 50%")
+    ctx.fire("PLAYER_ENTER_COMBAT")
+    ctx.t = 500
+    ctx.hit()
+    ctx.t = 503
+    ctx.hit()
+    check("windfury merged: a hit on one source moves the merged rate, 4 procs / 10 hits",
+        ctx.saved() .. " " .. icon.rate.text, "windfury=1/4 windfury_totem=3/6 flametongue=1/10 40%")
+    ctx.fire("PLAYER_LEAVE_COMBAT")
+    ctx.weapon = weapon(3)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    check("windfury merged: Flametongue keeps its own rate", icon.rate.text, "10%")
+    ctx.weapon = weapon(283)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    icon.scripts.OnClick(icon, "RightButton")
+    check("windfury merged: no hits in either source shows -", ctx.saved() .. " " .. icon.rate.text,
+        "flametongue=1/10 -")
+    ctx.weapon = weapon(563)
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    check("windfury merged: no hits under the totem shows - too", icon.rate.text, "-")
+
+    ctx = loadProcs({ locale = "zhTW" })
+    ctx.weapon = weapon(564)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.run("layout on")
+    ctx.icon().scripts.OnEnter(ctx.icon())
+    check("zhTW windfury source tooltip", ctx.tip.lines[1].text .. " / " .. ctx.tip.lines[2].text,
+        "武器附魔：觸發 0 / 命中 0（-） / 圖騰：觸發 0 / 命中 0（-）")
+end
+
+-- Store.Procs / SetProcs and the procs table on load: whole counts for the four families only.
 do
     local addon = loadWithDB({ schemaVersion = 9, weights = {}, trainers = {}, layout = {}, procs = {
         ["A-R"] = { windfury = { hits = 10, procs = 2 }, rockbiter = { hits = 1, procs = 0 },
-            flametongue = { hits = -1, procs = 0 } },
+            flametongue = { hits = -1, procs = 0 }, windfury_totem = { hits = 4, procs = 1 } },
         ["C-R"] = { windfury = { hits = 1, procs = 0, misses = 1, dodges = 2, parries = 3, blocks = 4 },
             flametongue = { hits = 1, procs = 0, misses = -1 }, frostbrand = { hits = 1, procs = 0, blocks = 1.5 } },
         [""] = {}, ["B-R"] = "x",
     } })
     check("store procs: valid counts kept", addon.Store.Procs("A-R", "windfury").procs, 2)
+    check("store procs: the totem's Windfury is a family of its own", addon.Store.Procs("A-R", "windfury_totem").hits
+        .. " " .. tostring(addon.Store.SetProcs("A-R", "windfury_totem", { hits = 5, procs = 2 })) .. " "
+        .. addon.Store.Procs("A-R", "windfury_totem").procs .. " " .. addon.Store.Procs("A-R", "windfury").hits,
+        "4 true 2 10")
     check("store procs: unknown families, bad counts and bad keys dropped", tostring(addon.Store.Procs("A-R",
         "flametongue")) .. " " .. tostring(addon.Store.Procs("A-R", "rockbiter")) .. " "
         .. tostring(addon.Store.Procs("B-R", "windfury")), "nil nil nil")
