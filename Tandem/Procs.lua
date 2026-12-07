@@ -2,7 +2,10 @@ local _, ns = ...
 
 -- Weapon enchant procs (Shaman): an icon in the centre column's hint row (HintRow, place 4), while the Tandem layout is
 -- on and the main hand carries Windfury, Flametongue or Frostbrand, shows how often that enchant procs: procs per
--- landed melee hit, saved per character and enchant, reset by a right-click. Forever gives addons no combat log, so the
+-- landed melee hit, saved per character and enchant, reset by a right-click. Windfury is counted apart by source: the
+-- Windfury Weapon enchant (family windfury) and the Windfury Totem (family windfury_totem), which the main hand's
+-- enchant id tells, else the player's own air totem when the main hand has no known enchant; a known weapon enchant
+-- always wins over the totem. Forever gives addons no combat log, so the
 -- counts come from UNIT_COMBAT on the target (verified in game 2026-11-16: it fires for every swing with its school,
 -- the amount kept secret):
 -- - a hit is a physical WOUND on the target while auto attack is on, not at the instant of one of the player's own
@@ -24,10 +27,12 @@ local PHYSICAL, FIRE, FROST = 1, 4, 16
 -- after the previous one is a Windfury attack; fire this long after a Flame Shock cast is its damage over time.
 local CAST, WINDFURY, FLAME_SHOCK = 0.1, 0.3, 12.5
 local FLAME_SHOCK_SPELL = 8050
--- The enchant ids of each family's ranks, as GetWeaponEnchantInfo returns them (3 = Flametongue seen in game).
+-- The enchant ids of each family's ranks, as GetWeaponEnchantInfo returns them (3 = Flametongue seen in game; the
+-- Windfury Totem's are the classic ids, not yet seen in game).
 local FAMILY = {}
 for family, ids in pairs({
     windfury = { 283, 284, 525, 1669 },
+    windfury_totem = { 1783, 563, 564, 2638, 2639 },
     flametongue = { 5, 4, 3, 523, 1665, 1666 },
     frostbrand = { 2, 12, 524, 1667, 1668 },
 }) do
@@ -35,10 +40,21 @@ for family, ids in pairs({
         FAMILY[id] = family
     end
 end
--- Each family's weapon spell, whose name and icon the icon shows, and a fallback icon.
-local SPELL = { windfury = 8232, flametongue = 8024, frostbrand = 8033 }
+-- Rockbiter's enchant ids (a best guess): a main hand carrying one never takes the totem's Windfury.
+local ROCKBITER = { [29] = true, [6] = true, [1] = true, [503] = true, [683] = true, [1663] = true, [1664] = true }
+-- The two Windfury sources, weapon enchant first: both count an extra attack the same way and share a tooltip.
+local WINDFURY_SOURCES = { "windfury", "windfury_totem" }
+local IS_WINDFURY = { windfury = true, windfury_totem = true }
+local SOURCE_LINE = {
+    windfury = "Weapon enchant: procs %d / hits %d (%s)",
+    windfury_totem = "Totem: procs %d / hits %d (%s)",
+}
+local AIR_TOTEM, WINDFURY_TOTEM_SPELL = 4, 8512
+-- Each family's spell, whose name and icon the icon shows, and a fallback icon.
+local SPELL = { windfury = 8232, windfury_totem = WINDFURY_TOTEM_SPELL, flametongue = 8024, frostbrand = 8033 }
 local ICON = {
     windfury = "Interface\\Icons\\Spell_Nature_Cyclone",
+    windfury_totem = "Interface\\Icons\\Spell_Nature_Windfury",
     flametongue = "Interface\\Icons\\Spell_Fire_FlameTounge",
     frostbrand = "Interface\\Icons\\Spell_Frost_FrostBrand",
 }
@@ -58,7 +74,7 @@ local function zero()
     return count
 end
 
-local button, layoutOn, family, enchantID, attacking
+local button, layoutOn, family, enchantID, attacking, totemText, fromTotem
 local lastCast, lastSwing, flameShockUntil = -math.huge, -math.huge, -math.huge
 local fight = zero()
 
@@ -101,10 +117,23 @@ local function showTooltip(self)
     if type(tip) ~= "table" or not family then
         return
     end
-    local count = Procs.Count(family)
+    local count
     tip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
     tip:SetText(spellName(SPELL[family]) or family)
-    tip:AddLine(L["Procs %d / hits %d (%s)"]:format(count.procs, count.hits, Procs.Rate(count)), 1, 1, 1)
+    if IS_WINDFURY[family] then
+        count = zero()
+        for _, source in ipairs(WINDFURY_SOURCES) do
+            local c = Procs.Count(source)
+            local shade = source == family and 1 or 0.5
+            tip:AddLine(L[SOURCE_LINE[source]]:format(c.procs, c.hits, Procs.Rate(c)), shade, shade, shade)
+            for _, f in ipairs(FIELDS) do
+                count[f] = count[f] + c[f]
+            end
+        end
+    else
+        count = Procs.Count(family)
+        tip:AddLine(L["Procs %d / hits %d (%s)"]:format(count.procs, count.hits, Procs.Rate(count)), 1, 1, 1)
+    end
     tip:AddLine(L["Miss %d / dodge %d / parry %d / block %d"]:format(count.misses, count.dodges, count.parries,
         count.blocks), 1, 1, 1)
     tip:AddLine(L["Counted from your melee hits on your target; exact when solo"], 0.5, 0.5, 0.5, true)
@@ -125,14 +154,16 @@ local function render()
     button:Show()
 end
 
--- Right-click: forgets the shown family's counts.
+-- Right-click: forgets the shown family's counts, both sources' for Windfury.
 local function onClick(_, mouse)
     if mouse ~= "RightButton" or not family then
         return
     end
     local k = key()
     if k then
-        ns.Store.SetProcs(k, family, nil)
+        for _, f in ipairs(IS_WINDFURY[family] and WINDFURY_SOURCES or { family }) do
+            ns.Store.SetProcs(k, f, nil)
+        end
     end
     ns.Debug.Log("procs: reset " .. family)
     render()
@@ -159,15 +190,46 @@ local function create()
     ns.HintRow.Add(button, 4)
 end
 
--- Reads the main hand's enchant into family (nil for none or one without procs); read when auto attack starts and
--- when the weapons change, so never from secret combat data.
+-- Reads the player's air totem: its debug text ("up=true name=..." or "up=false"; "nil" when the client keeps it
+-- from us or has no GetTotemInfo) and whether it is a Windfury Totem, told by its name starting with the totem
+-- spell's (the client may add the rank: "Windfury Totem II").
+local function readTotem()
+    local up, name = call(_G.GetTotemInfo, AIR_TOTEM)
+    if up == nil or (up and type(name) ~= "string") then
+        return "nil", false
+    end
+    if not up or name == "" then
+        return "up=false", false
+    end
+    local spell = spellName(WINDFURY_TOTEM_SPELL)
+    return "up=true name=" .. name, spell ~= nil and name:find(spell, 1, true) == 1
+end
+
+-- Reads the main hand's enchant into family (nil for none or one without procs), falling back to the air totem's
+-- Windfury when the main hand has no known enchant and no Rockbiter; read when auto attack starts and when the
+-- weapons or totems change. A read the client keeps from us (it raises or is secret, as combat can make it) is not
+-- "no enchant": the family already known stays. So does the totem's Windfury through a totem read kept from us.
 local function readEnchant()
     local has, _, _, id = call(_G.GetWeaponEnchantInfo)
     id = has and Safe(id) or nil
-    if id ~= enchantID then
-        ns.Debug.Log(("procs: main hand enchant %s -> %s"):format(tostring(id), tostring(FAMILY[id])))
+    if has == nil or (has and type(id) ~= "number") then
+        render()
+        return
     end
-    enchantID, family = id, FAMILY[id]
+    local found = FAMILY[id]
+    local totem, windfuryTotem = readTotem()
+    if totem == "nil" and fromTotem then
+        windfuryTotem = true
+    end
+    local fallback = not found and not ROCKBITER[id] and windfuryTotem
+    if fallback then
+        found = "windfury_totem"
+    end
+    if id ~= enchantID or found ~= family or totem ~= totemText then
+        ns.Debug.Log(("procs: main hand enchant %s -> %s (totem fallback %s, air totem %s, attacking %s)"):format(
+            tostring(id), tostring(found), tostring(fallback), totem, tostring(attacking == true)))
+    end
+    enchantID, family, totemText, fromTotem = id, found, totem, fallback
     render()
 end
 
@@ -194,7 +256,7 @@ local function onCombat(action, school)
         ns.Debug.Log(("procs: avoid %s school %s"):format(action, tostring(school)))
     end
     if avoid or (school == PHYSICAL and SWING[action]) then
-        local extra = family == "windfury" and t - lastSwing < WINDFURY
+        local extra = IS_WINDFURY[family] and t - lastSwing < WINDFURY
         lastSwing = t
         if extra then
             add("procs")
@@ -209,8 +271,9 @@ local function onCombat(action, school)
     end
 end
 
--- UNIT_COMBAT, UNIT_SPELLCAST_SUCCEEDED, PLAYER_ENTER_COMBAT, PLAYER_LEAVE_COMBAT, UNIT_INVENTORY_CHANGED and
--- PLAYER_EQUIPMENT_CHANGED, forwarded by Tandem's frame for a Shaman; counts only while auto attack is on.
+-- UNIT_COMBAT, UNIT_SPELLCAST_SUCCEEDED, PLAYER_ENTER_COMBAT, PLAYER_LEAVE_COMBAT, UNIT_INVENTORY_CHANGED,
+-- PLAYER_TOTEM_UPDATE and PLAYER_EQUIPMENT_CHANGED, forwarded by Tandem's frame for a Shaman; counts only while auto
+-- attack is on.
 function Procs.OnEvent(event, unit, a2, a3, _, a5)
     if not button then
         return
@@ -235,14 +298,15 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
         if attacking and family and Safe(unit) == "target" then
             onCombat(Safe(a2), Safe(a5))
         end
-    elseif (event == "UNIT_INVENTORY_CHANGED" and Safe(unit) == "player") or event == "PLAYER_EQUIPMENT_CHANGED" then
+    elseif (event == "UNIT_INVENTORY_CHANGED" and Safe(unit) == "player") or event == "PLAYER_EQUIPMENT_CHANGED"
+        or event == "PLAYER_TOTEM_UPDATE" then
         readEnchant()
     end
 end
 
 -- The events Procs.OnEvent takes.
 Procs.EVENTS = { "UNIT_COMBAT", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT",
-    "UNIT_INVENTORY_CHANGED" }
+    "UNIT_INVENTORY_CHANGED", "PLAYER_TOTEM_UPDATE" }
 
 -- PLAYER_LOGIN: for a Shaman with the feature's client parts, makes the icon and registers Procs.EVENTS on frame
 -- (Tandem's); true when it did.
