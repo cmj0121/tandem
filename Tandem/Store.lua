@@ -25,8 +25,9 @@ local MAX_SPEC = 3
 -- The top-level keys a current db holds; migrate drops and counts any other.
 local KEPT = { schemaVersion = true, weights = true, trainers = true, layout = true, modes = true,
     picks = true, procs = true, killers = true, crafts = true, itemCooldowns = true }
--- The weapon enchant families whose procs are counted.
-local PROC_FAMILIES = { windfury = true, flametongue = true, frostbrand = true }
+-- The weapon enchant families whose procs are counted; windfury is the Windfury Weapon enchant, windfury_totem the
+-- Windfury Totem's.
+local PROC_FAMILIES = { windfury = true, windfury_totem = true, flametongue = true, frostbrand = true }
 local MAX_LAYOUT_NAME = 64
 Store.MAX_KILLERS = 50
 
