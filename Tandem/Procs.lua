@@ -5,9 +5,9 @@ local _, ns = ...
 -- landed melee hit, saved per character and enchant, reset by a right-click. Windfury is counted apart by source: the
 -- Windfury Weapon enchant (family windfury) and the Windfury Totem (family windfury_totem), which the main hand's
 -- enchant id tells, else the player's own air totem when the main hand has no known enchant; a known weapon enchant
--- always wins over the totem. Forever gives addons no combat log, so the
--- counts come from UNIT_COMBAT on the target (verified in game 2026-11-16: it fires for every swing with its school,
--- the amount kept secret):
+-- always wins over the totem. Under either source the icon's rate is the two sources' merged one, and the tooltip
+-- tells them apart. Forever gives addons no combat log, so the counts come from UNIT_COMBAT on the target (verified in
+-- game 2026-11-16: it fires for every swing with its school, the amount kept secret):
 -- - a hit is a physical WOUND on the target while auto attack is on, not at the instant of one of the player's own
 --   casts (Stormstrike, a shock), which UNIT_SPELLCAST_SUCCEEDED marks;
 -- - a Flametongue proc is a fire WOUND, a Frostbrand proc a frost WOUND, neither at a cast's instant; fire within
@@ -112,26 +112,37 @@ function Procs.Rate(count)
     return ("%d%%"):format(math.floor(100 * count.procs / count.hits + 0.5))
 end
 
+-- Returns the active family's counts as shown: the two Windfury sources' sum under either of them, since the player
+-- sees one Windfury whatever gave it; else the family's own.
+local function shownCount()
+    if not IS_WINDFURY[family] then
+        return Procs.Count(family)
+    end
+    local sum = zero()
+    for _, source in ipairs(WINDFURY_SOURCES) do
+        local c = Procs.Count(source)
+        for _, f in ipairs(FIELDS) do
+            sum[f] = sum[f] + c[f]
+        end
+    end
+    return sum
+end
+
 local function showTooltip(self)
     local tip, L = GameTooltip, ns.L
     if type(tip) ~= "table" or not family then
         return
     end
-    local count
+    local count = shownCount()
     tip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
     tip:SetText(spellName(SPELL[family]) or family)
     if IS_WINDFURY[family] then
-        count = zero()
         for _, source in ipairs(WINDFURY_SOURCES) do
             local c = Procs.Count(source)
             local shade = source == family and 1 or 0.5
             tip:AddLine(L[SOURCE_LINE[source]]:format(c.procs, c.hits, Procs.Rate(c)), shade, shade, shade)
-            for _, f in ipairs(FIELDS) do
-                count[f] = count[f] + c[f]
-            end
         end
     else
-        count = Procs.Count(family)
         tip:AddLine(L["Procs %d / hits %d (%s)"]:format(count.procs, count.hits, Procs.Rate(count)), 1, 1, 1)
     end
     tip:AddLine(L["Miss %d / dodge %d / parry %d / block %d"]:format(count.misses, count.dodges, count.parries,
@@ -150,7 +161,7 @@ local function render()
         return
     end
     button.icon:SetTexture(spellIcon(SPELL[family]) or ICON[family])
-    button.rate:SetText(Procs.Rate(Procs.Count(family)))
+    button.rate:SetText(Procs.Rate(shownCount()))
     button:Show()
 end
 
