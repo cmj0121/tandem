@@ -5,15 +5,21 @@ local _, ns = ...
 -- landed melee hit, saved per character and enchant, reset by a right-click. Windfury is counted apart by source: the
 -- Windfury Weapon enchant (family windfury) and the Windfury Totem (family windfury_totem), which the main hand's
 -- enchant id tells, else the player's own air totem when the main hand has no known enchant; a known weapon enchant
--- always wins over the totem. Under either source the icon's rate is the two sources' merged one, and the tooltip
--- tells them apart. Forever gives addons no combat log, so the counts come from UNIT_COMBAT on the target (verified in
+-- wins the family over the totem, though a Windfury burst's size can still give the totem its proc (below). Under
+-- either source the icon's rate is the two sources' merged one, and the tooltip lists each source's procs over the
+-- merged hits. Forever gives addons no combat log, so the counts come from UNIT_COMBAT on the target (verified in
 -- game 2026-11-16: it fires for every swing with its school, the amount kept secret):
 -- - a hit is a physical WOUND on the target while auto attack is on, not at the instant of one of the player's own
 --   casts (Stormstrike, a shock), which UNIT_SPELLCAST_SUCCEEDED marks;
 -- - a Flametongue proc is a fire WOUND, a Frostbrand proc a frost WOUND, neither at a cast's instant; fire within
 --   FLAME_SHOCK seconds of a Flame Shock cast is its damage over time and not counted;
--- - a Windfury proc is a physical swing within WINDFURY seconds of the previous one (its extra attack), counted as a
---   proc and not a hit. Not yet seen in game;
+-- - a Windfury proc is a burst of extra attacks: physical swings each within WINDFURY seconds of the previous one,
+--   neither hits nor avoids. A burst counts one proc whatever its size, added when it closes: at the next swing that
+--   is no extra attack, when auto attack stops or when the family changes. With the Windfury Weapon enchant on the
+--   main hand and the player's Windfury Totem up (the last readable totem read, kept through the ones combat hides),
+--   the burst's size tells the source: two or more extra attacks are the weapon's, one is the totem's. With one source
+--   only, or an off-hand weapon (whose swings would blur the size), the burst goes to the main hand's family. Each
+--   burst is logged with its size and the seconds since the player's last cast. Not yet seen in game;
 -- - a miss, dodge, parry or block is a swing's MISS, DODGE, PARRY or BLOCK on the target, whatever its school (not
 --   yet verified in game, so each is logged with its school), not at a cast's instant nor a Windfury extra attack.
 -- Any damage on the target counts, so another player hitting it skews the rate: the numbers are exact solo only.
@@ -74,7 +80,9 @@ local function zero()
     return count
 end
 
-local button, layoutOn, family, enchantID, attacking, totemText, fromTotem
+local button, layoutOn, family, enchantID, attacking, totemText, totemUp, offhand
+-- The open Windfury burst: { extra = n, family = f, sized = bool, totemUp = bool, since = seconds }, or nil.
+local burst
 local lastCast, lastSwing, flameShockUntil = -math.huge, -math.huge, -math.huge
 local fight = zero()
 
@@ -137,8 +145,9 @@ local function showTooltip(self)
     tip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
     tip:SetText(spellName(SPELL[family]) or family)
     if IS_WINDFURY[family] then
+        -- Each source's procs over both sources' hits: a burst's size, not the main hand, tells whose a proc is.
         for _, source in ipairs(WINDFURY_SOURCES) do
-            local c = Procs.Count(source)
+            local c = { procs = Procs.Count(source).procs, hits = count.hits }
             local shade = source == family and 1 or 0.5
             tip:AddLine(L[SOURCE_LINE[source]]:format(c.procs, c.hits, Procs.Rate(c)), shade, shade, shade)
         end
@@ -216,10 +225,42 @@ local function readTotem()
     return "up=true name=" .. name, spell ~= nil and name:find(spell, 1, true) == 1
 end
 
+-- Adds one to a family's saved count field, the active family's when f is nil.
+local function add(field, f)
+    f = f or family
+    local k = key()
+    if not (k and f) then
+        return
+    end
+    local count = Procs.Count(f)
+    count[field] = count[field] + 1
+    ns.Store.SetProcs(k, f, count)
+    fight[field] = fight[field] + 1
+    render()
+end
+
+-- Closes the open Windfury burst, if any: one proc to the weapon enchant for two or more extra attacks while both
+-- sources were up, to the totem for one, else to the family it began under; logged with its size.
+local function closeBurst()
+    if not burst then
+        return
+    end
+    local b = burst
+    burst = nil
+    local to = b.family
+    if b.sized then
+        to = b.extra >= 2 and "windfury" or "windfury_totem"
+    end
+    ns.Debug.Log(("procs: windfury burst extra=%d -> %s (totem up %s, since cast %.2f)"):format(b.extra, to,
+        tostring(b.totemUp), b.since))
+    add("procs", to)
+end
+
 -- Reads the main hand's enchant into family (nil for none or one without procs), falling back to the air totem's
 -- Windfury when the main hand has no known enchant and no Rockbiter; read when auto attack starts and when the
 -- weapons or totems change. A read the client keeps from us (it raises or is secret, as combat can make it) is not
--- "no enchant": the family already known stays. So does the totem's Windfury through a totem read kept from us.
+-- "no enchant": the family already known stays. So does whether the Windfury Totem is up through a totem read kept
+-- from us. Also reads whether an off-hand weapon is held (nil or a raise: none). A family change closes the open burst.
 local function readEnchant()
     local has, _, _, id = call(_G.GetWeaponEnchantInfo)
     id = has and Safe(id) or nil
@@ -229,31 +270,24 @@ local function readEnchant()
     end
     local found = FAMILY[id]
     local totem, windfuryTotem = readTotem()
-    if totem == "nil" and fromTotem then
-        windfuryTotem = true
+    if totem == "nil" then
+        windfuryTotem = totemUp == true
     end
     local fallback = not found and not ROCKBITER[id] and windfuryTotem
     if fallback then
         found = "windfury_totem"
     end
-    if id ~= enchantID or found ~= family or totem ~= totemText then
-        ns.Debug.Log(("procs: main hand enchant %s -> %s (totem fallback %s, air totem %s, attacking %s)"):format(
-            tostring(id), tostring(found), tostring(fallback), totem, tostring(attacking == true)))
+    local hand = Safe((call(_G.OffhandHasWeapon)))
+    local held = hand ~= nil and hand ~= false
+    if id ~= enchantID or found ~= family or totem ~= totemText or held ~= offhand then
+        ns.Debug.Log(("procs: main hand enchant %s -> %s (totem fallback %s, air totem %s, attacking %s, off-hand %s)")
+            :format(tostring(id), tostring(found), tostring(fallback), totem, tostring(attacking == true),
+            tostring(hand)))
     end
-    enchantID, family, totemText, fromTotem = id, found, totem, fallback
-    render()
-end
-
--- Adds one to the family's saved count field.
-local function add(field)
-    local k = key()
-    if not (k and family) then
-        return
+    if found ~= family then
+        closeBurst()
     end
-    local count = Procs.Count(family)
-    count[field] = count[field] + 1
-    ns.Store.SetProcs(k, family, count)
-    fight[field] = fight[field] + 1
+    enchantID, family, totemText, totemUp, offhand = id, found, totem, windfuryTotem, held
     render()
 end
 
@@ -270,8 +304,16 @@ local function onCombat(action, school)
         local extra = IS_WINDFURY[family] and t - lastSwing < WINDFURY
         lastSwing = t
         if extra then
-            add("procs")
-        elseif avoid then
+            if burst then
+                burst.extra = burst.extra + 1
+            else
+                burst = { extra = 1, family = family, totemUp = totemUp, since = t - lastCast,
+                    sized = family == "windfury" and totemUp and not offhand }
+            end
+            return
+        end
+        closeBurst()
+        if avoid then
             add(avoid)
         elseif action == "WOUND" then
             add("hits")
@@ -295,6 +337,7 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
         readEnchant()
     elseif event == "PLAYER_LEAVE_COMBAT" then
         attacking = nil
+        closeBurst()
         ns.Debug.Log(("procs: fight %s hits %d procs %d misses %d dodges %d parries %d blocks %d"):format(
             tostring(family), fight.hits, fight.procs, fight.misses, fight.dodges, fight.parries, fight.blocks))
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
