@@ -33,6 +33,8 @@ local PHYSICAL, FIRE, FROST = 1, 4, 16
 -- after the previous one is a Windfury attack; fire this long after a Flame Shock cast is its damage over time.
 local CAST, WINDFURY, FLAME_SHOCK = 0.1, 0.3, 12.5
 local FLAME_SHOCK_SPELL = 8050
+-- The trace channel TandemDebug.procs keeps this many lines.
+local TRACE = 600
 -- The enchant ids of each family's ranks, as GetWeaponEnchantInfo returns them (3 = Flametongue seen in game; the
 -- Windfury Totem's are the classic ids, not yet seen in game).
 local FAMILY = {}
@@ -251,8 +253,10 @@ local function closeBurst()
     if b.sized then
         to = b.extra >= 2 and "windfury" or "windfury_totem"
     end
-    ns.Debug.Log(("procs: windfury burst extra=%d -> %s (totem up %s, since cast %.2f)"):format(b.extra, to,
-        tostring(b.totemUp), b.since))
+    local line = ("windfury burst extra=%d -> %s (totem up %s, since cast %.2f)"):format(b.extra, to,
+        tostring(b.totemUp), b.since)
+    ns.Debug.Log("procs: " .. line)
+    ns.Debug.LogTo("procs", line, TRACE)
     add("procs", to)
 end
 
@@ -291,10 +295,10 @@ local function readEnchant()
     render()
 end
 
-local function onCombat(action, school)
-    local t = now()
+-- Counts one UNIT_COMBAT event on the target; returns what it was taken as, for the trace.
+local function count(t, action, school)
     if t - lastCast < CAST then
-        return
+        return "cast"
     end
     local avoid = AVOID[action]
     if avoid then
@@ -310,17 +314,34 @@ local function onCombat(action, school)
                 burst = { extra = 1, family = family, totemUp = totemUp, since = t - lastCast,
                     sized = family == "windfury" and totemUp and not offhand }
             end
-            return
+            return "extra"
         end
         closeBurst()
         if avoid then
             add(avoid)
+            return avoid
         elseif action == "WOUND" then
             add("hits")
+            return "hit"
         end
+        return "swing"
     elseif action == "WOUND" and ((family == "flametongue" and school == FIRE and t >= flameShockUntil)
         or (family == "frostbrand" and school == FROST)) then
         add("procs")
+        return "proc"
+    end
+    return "none"
+end
+
+-- Counts one UNIT_COMBAT event on the target and traces it into TandemDebug.procs (Windfury only): its action,
+-- school, indicator, the seconds since the previous swing and since the player's last cast, and what it was taken as.
+local function onCombat(action, indicator, school)
+    local t = now()
+    local gap, since = t - lastSwing, t - lastCast
+    local as = count(t, action, school)
+    if IS_WINDFURY[family] then
+        ns.Debug.LogTo("procs", ("swing %s school=%s ind=%s gap=%.2f cast=%.2f -> %s"):format(tostring(action),
+            tostring(school), tostring(indicator), gap, since, as), TRACE)
     end
 end
 
@@ -338,8 +359,10 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
     elseif event == "PLAYER_LEAVE_COMBAT" then
         attacking = nil
         closeBurst()
-        ns.Debug.Log(("procs: fight %s hits %d procs %d misses %d dodges %d parries %d blocks %d"):format(
-            tostring(family), fight.hits, fight.procs, fight.misses, fight.dodges, fight.parries, fight.blocks))
+        local line = ("fight %s hits %d procs %d misses %d dodges %d parries %d blocks %d"):format(
+            tostring(family), fight.hits, fight.procs, fight.misses, fight.dodges, fight.parries, fight.blocks)
+        ns.Debug.Log("procs: " .. line)
+        ns.Debug.LogTo("procs", line, TRACE)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if Safe(unit) == "player" then
             lastCast = now()
@@ -350,7 +373,7 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
         end
     elseif event == "UNIT_COMBAT" then
         if attacking and family and Safe(unit) == "target" then
-            onCombat(Safe(a2), Safe(a5))
+            onCombat(Safe(a2), Safe(a3), Safe(a5))
         end
     elseif (event == "UNIT_INVENTORY_CHANGED" and Safe(unit) == "player") or event == "PLAYER_EQUIPMENT_CHANGED"
         or event == "PLAYER_TOTEM_UPDATE" then

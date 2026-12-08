@@ -43,6 +43,11 @@ local function log(what)
     ns.Debug.Log("proc probe: " .. what)
 end
 
+-- Logs one line of the damage meter into TandemDebug.procs, beside the Windfury trace, outside the LIMIT.
+local function trace(what)
+    ns.Debug.LogTo("procs", what, 600)
+end
+
 -- Returns the arguments as text, joined by sep.
 local function joined(sep, ...)
     local out = {}
@@ -75,7 +80,8 @@ local function fields(t)
 end
 
 -- After combat: logs the client's built-in damage meter, once its data is no longer secret: C_DamageMeter's
--- functions, then the player's damage done this session and each of its spells' fields (the first 10).
+-- functions, then into TandemDebug.procs the player's damage done this session and each of its spells' fields (the
+-- first 10) with each entry of their combatSpellDetails.
 local function logMeter()
     local meter = _G.C_DamageMeter
     if type(meter) ~= "table" then
@@ -98,12 +104,19 @@ local function logMeter()
         log("meter: player source " .. text(ok) .. " " .. text(source))
         return
     end
-    log("meter: player source " .. fields(source))
+    trace("meter: player source " .. fields(source))
     local spells = type(source.combatSpells) == "table" and source.combatSpells or {}
     for i = 1, math.min(#spells, 10) do
         local spell = spells[i]
         local name = type(spell) == "table" and type(C_Spell) == "table" and call(C_Spell.GetSpellName, spell.spellID)
-        log(("meter: spell %d %s %s"):format(i, text(name), type(spell) == "table" and fields(spell) or text(spell)))
+        trace(("meter: spell %d %s %s"):format(i, text(name), type(spell) == "table" and fields(spell) or text(spell)))
+        local details = type(spell) == "table" and spell.combatSpellDetails
+        if type(details) == "table" then
+            for k, detail in pairs(details) do
+                trace(("meter: spell %d detail %s %s"):format(i, text(k),
+                    type(detail) == "table" and fields(detail) or text(detail)))
+            end
+        end
     end
 end
 

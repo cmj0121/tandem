@@ -5050,6 +5050,15 @@ do
     Debug.Log("x")
     check("debug: nothing logged after off", #env.TandemDebug.log, 300)
     check("debug: on again starts a fresh log", (ctx.run("debug on") and #env.TandemDebug.log), 1)
+    for i = 1, 5 do
+        Debug.LogTo("trace", "t" .. i, 3)
+    end
+    check("debug: a channel keeps its own last max lines", table.concat(env.TandemDebug.trace, " "),
+        "12.50 combat=false t3 12.50 combat=false t4 12.50 combat=false t5")
+    ctx.run("debug off")
+    Debug.LogTo("trace", "t6", 3)
+    check("debug: nothing goes to a channel while off", #env.TandemDebug.trace, 3)
+    ctx.run("debug on")
     check("debug: bad argument prints usage", ctx.run("debug maybe"):match("^Tandem commands:") ~= nil, true)
     ctx.env.MainStatusTrackingBarContainer = { IsShown = function() return true end,
         IsVisible = function() return true end, GetAlpha = function() return 1 end }
@@ -7431,15 +7440,23 @@ do
     ctx.env.Enum.DamageMeterType = { DamageDone = 0 }
     ctx.env.C_DamageMeter = { GetCombatSessionSourceFromType = function(session, kind, guid)
         asked = session .. " " .. kind .. " " .. guid
-        return { totalAmount = 900, combatSpells = { { spellID = 324, totalAmount = 600, count = 12 } } }
+        return { totalAmount = 900, combatSpells = { { spellID = 324, totalAmount = 600, count = 12,
+            combatSpellDetails = { { hits = 3, amount = 600 } } } } }
     end }
     ctx.fire("PLAYER_REGEN_ENABLED")
     lines = probed()
-    check("proc probe: the damage meter's functions, the player's source and each spell's fields",
-        asked .. " / " .. table.concat(lines, " / ", #lines - 3), "1 0 Player-1 / meter: functions "
+    local traced = {}
+    for i, line in ipairs(ctx.env.TandemDebug.procs) do
+        traced[i] = line:match("combat=%a+ (.*)")
+    end
+    check("proc probe: the damage meter's functions in the log, the player's source, each spell's fields and "
+        .. "details in TandemDebug.procs",
+        asked .. " / " .. table.concat(lines, " / ", #lines - 1) .. " / " .. table.concat(traced, " / "),
+        "1 0 Player-1 / meter: functions "
         .. "GetCombatSessionSourceFromType / meter: session types Current=1 | meter types DamageDone=0 / "
-        .. "meter: player source combatSpells={1} totalAmount=900 / meter: spell 1 Lightning Shield count=12 "
-        .. "spellID=324 totalAmount=600")
+        .. "meter: player source combatSpells={1} totalAmount=900 / meter: spell 1 Lightning Shield "
+        .. "combatSpellDetails={1} count=12 "
+        .. "spellID=324 totalAmount=600 / meter: spell 1 detail 1 amount=600 hits=3")
     ctx.env.C_DamageMeter.GetCombatSessionSourceFromType = function() error("secret") end
     ctx.fire("PLAYER_REGEN_ENABLED")
     lines = probed()
@@ -11024,6 +11041,12 @@ do
     check("windfury burst: each burst logged with its size, source, totem and seconds since the last cast", bursts(ctx),
         "procs: windfury burst extra=2 -> windfury (totem up true, since cast 0.60)"
         .. " | procs: windfury burst extra=1 -> windfury_totem (totem up true, since cast 10.60)")
+    local trace = ctx.env.TandemDebug.procs
+    check("windfury trace: each target event in TandemDebug.procs with action, school, indicator, gaps and verdict",
+        trace[1]:match("combat=%a+ (.*)") .. " | " .. trace[2]:match("combat=%a+ (.*)"),
+        "swing WOUND school=1 ind= gap=inf cast=0.50 -> hit | swing WOUND school=1 ind= gap=0.10 cast=0.60 -> extra")
+    check("windfury trace: the burst is traced beside its swings",
+        trace[4]:match("combat=%a+ (.*)"), "windfury burst extra=2 -> windfury (totem up true, since cast 0.60)")
     burst(ctx, 120, 3)
     check("windfury burst: a burst of three extra attacks is still one proc", ctx.saved(),
         "windfury=2/6 windfury_totem=1/0")

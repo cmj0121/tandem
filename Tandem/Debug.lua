@@ -58,6 +58,24 @@ function Debug.Log(what)
     end
 end
 
+-- Appends one line (time, combat, what) to TandemDebug[channel] while recording, keeping its last max lines (MAX by
+-- default): a feature's in-game evidence there outlives the login lines that flush the shared log.
+function Debug.LogTo(channel, what, max)
+    if not Debug.IsOn() then
+        return
+    end
+    local d = db()
+    if type(d[channel]) ~= "table" then
+        d[channel] = {}
+    end
+    local log = d[channel]
+    log[#log + 1] = ("%.2f combat=%s %s"):format(tonumber((call(GetTime))) or 0,
+        tostring(call(InCombatLockdown) == true), what)
+    while #log > (max or MAX) do
+        table.remove(log, 1)
+    end
+end
+
 local function describe(f)
     local alpha = tonumber(call(f.GetEffectiveAlpha, f) or call(f.GetAlpha, f))
     return ("shown %s visible %s alpha %s at %s,%s size %sx%s parent %s"):format(text(call(f.IsShown, f)),
