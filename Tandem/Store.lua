@@ -7,7 +7,7 @@ local _, ns = ...
 local Store = { readOnly = false }
 ns.Store = Store
 
-local SCHEMA = 9
+local SCHEMA = 10
 Store.SCHEMA = SCHEMA
 -- Locale-independent stat keys a weights override may carry: sp is spell damage and healing, heal healing only, dps a
 -- weapon's damage per second.
@@ -28,6 +28,9 @@ local KEPT = { schemaVersion = true, weights = true, trainers = true, layout = t
 -- The weapon enchant families whose procs are counted; windfury is the Windfury Weapon enchant, windfury_totem the
 -- Windfury Totem's.
 local PROC_FAMILIES = { windfury = true, windfury_totem = true, flametongue = true, frostbrand = true }
+-- The Windfury families a db older than schema 10 counted by the main hand alone, giving the totem's procs to the
+-- weapon enchant; migrate drops their counts silently, as they are not wrong data but a wrong split.
+local OLD_WINDFURY = { windfury = true, windfury_totem = true }
 local MAX_LAYOUT_NAME = 64
 Store.MAX_KILLERS = 50
 
@@ -317,13 +320,14 @@ end
 
 -- Copies every entry of raw that passes its type check into a fresh current-schema table; every key a current db
 -- does not hold counts as one drop. A db older than schema 8, unversioned or with a damaged version has its
--- per-character tables rekeyed to the bare name.
+-- per-character tables rekeyed to the bare name; one older than schema 10 loses its Windfury proc counts.
 local function migrate(raw, report)
     local db = newDB()
     local function drop()
         report.dropped = report.dropped + 1
     end
     local old = not isNum(raw.schemaVersion) or raw.schemaVersion < 8
+    local oldWindfury = not isNum(raw.schemaVersion) or raw.schemaVersion < 10
     local function entries(t, perCharacter)
         if type(t) ~= "table" then
             if t ~= nil then
@@ -382,10 +386,11 @@ local function migrate(raw, report)
         if type(name) == "string" and name ~= "" and type(families) == "table" then
             local clean = {}
             for family, v in pairs(families) do
-                local count = PROC_FAMILIES[family] and copyProcCount(v)
+                local reset = oldWindfury and OLD_WINDFURY[family]
+                local count = not reset and PROC_FAMILIES[family] and copyProcCount(v)
                 if count then
                     clean[family] = count
-                else
+                elseif not reset then
                     drop()
                 end
             end
