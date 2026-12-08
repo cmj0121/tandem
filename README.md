@@ -844,14 +844,19 @@ Windfury is counted apart by source, the Windfury Weapon enchant and the Windfur
 source's icon and one rate for the two sources combined: both sources' procs over both sources' hits. Windfury Weapon
 on the main hand always wins. Otherwise the source is the totem, known by the totem's enchant on the main hand or,
 when the main hand has no Windfury, Flametongue, Frostbrand or Rockbiter Weapon, by your own Windfury Totem standing
-in the air slot. For either source the tooltip shows each one's own numbers, `Weapon enchant: procs 0 / hits 0 (-)`
-and `Totem: procs 0 / hits 0 (-)`, the active one white and the other grey, and a right-click starts both again. The
-totem detection is a best guess, not yet verified in game: only your own totem is seen, not another Shaman's, and
-whether you stand in its range is not checked.
+in the air slot. For either source the tooltip shows one line per source, `Weapon enchant: procs 0 / hits 0 (-)`
+and `Totem: procs 0 / hits 0 (-)`: that source's procs over both sources' hits, the active one white and the other
+grey. A right-click starts both again. The totem detection is a best guess, not yet verified in game: only your own
+totem is seen, not another Shaman's, and whether you stand in its range is not checked.
+
+Windfury's extra attacks come in bursts, and each burst counts one proc whatever its size. With Windfury Weapon on the
+main hand and your own Windfury Totem up, the burst's size tells the sources apart: two or more extra attacks are the
+weapon's proc and one is the totem's. With only one source up, or with an off-hand weapon, every burst goes to the main
+hand's source.
 
 The client gives addons no combat log, so the counts come from the damage your target takes, seen only while your
 auto attack is on: a physical hit is a hit, a fire hit (Flametongue) or frost hit (Frostbrand) is a proc, and for
-Windfury a second physical swing right after the first is its extra attack. Your own spells' hits, such as
+Windfury a physical swing within 0.3 s of the one before is an extra attack. Your own spells' hits, such as
 Stormstrike or a shock, and Flame Shock's damage over time are left out. Another player's hits on the same target
 also count, so the rate is exact only when you fight alone. It shows only while the layout is on and needs the
 `Weapon procs` line of [`/tandem check`](#tandem-check).
@@ -926,11 +931,12 @@ Tandem saves one account-wide table, `TandemDB`, as
   shows is only a pseudonym. Two characters with the same name on different realms therefore share one entry of
   `weights`, `modes`, `picks`, `crafts`, `itemCooldowns`, [weapon procs](#weapon-enchant-procs) and [killers](#killers).
 
-`TandemDB.schemaVersion` is `9`. Saved data from an older schema is migrated on load: `weights`, `trainers`,
+`TandemDB.schemaVersion` is `10`. Saved data from an older schema is migrated on load: `weights`, `trainers`,
 `layout`, `modes`, `picks`, `crafts`, `procs`, `killers` and `itemCooldowns` are kept and every other key, such as the
 item cache, loot log and stats of earlier versions, is dropped. Chat then shows
-`Tandem: saved data upgraded from schema <n> to 9` and `Tandem: dropped <n> invalid or unused saved entries`; schema
-6, 7 and 8 data is upgraded silently when nothing is dropped. Schema 9 only adds `itemCooldowns`.
+`Tandem: saved data upgraded from schema <n> to 10` and `Tandem: dropped <n> invalid or unused saved entries`; schema
+6 to 9 data is upgraded silently when nothing is dropped. Schema 9 only adds `itemCooldowns`; schema 10 drops the
+saved Windfury counts of both sources, which older versions split by the main hand alone.
 Saved data from a newer schema is kept as it is, and nothing is saved until the addon is updated.
 
 Schema 8 renames every per-character entry from `Name-Realm` to `Name`, once, on the first load. When several old
