@@ -11047,6 +11047,14 @@ do
         "swing WOUND school=1 ind= gap=inf cast=0.50 -> hit | swing WOUND school=1 ind= gap=0.10 cast=0.60 -> extra")
     check("windfury trace: the burst is traced beside its swings",
         trace[4]:match("combat=%a+ (.*)"), "windfury burst extra=2 -> windfury (totem up true, since cast 0.60)")
+    -- Seen in game: the extra attacks land 0.28 to 0.43 s after the swing before.
+    local late = load(283, true)
+    for _, t in ipairs({ 100, 100.43, 101.0 }) do
+        late.t = t
+        late.hit()
+    end
+    check("windfury burst: an extra attack 0.43 s after the swing counts, 0.57 s is a swing", late.saved(),
+        "windfury=0/2 windfury_totem=1/0")
     burst(ctx, 120, 3)
     check("windfury burst: a burst of three extra attacks is still one proc", ctx.saved(),
         "windfury=2/6 windfury_totem=1/0")

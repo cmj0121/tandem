@@ -856,7 +856,7 @@ hand's source.
 
 The client gives addons no combat log, so the counts come from the damage your target takes, seen only while your
 auto attack is on: a physical hit is a hit, a fire hit (Flametongue) or frost hit (Frostbrand) is a proc, and for
-Windfury a physical swing within 0.3 s of the one before is an extra attack. Your own spells' hits, such as
+Windfury a physical swing within 0.5 s of the one before is an extra attack. Your own spells' hits, such as
 Stormstrike or a shock, and Flame Shock's damage over time are left out. Another player's hits on the same target
 also count, so the rate is exact only when you fight alone. It shows only while the layout is on and needs the
 `Weapon procs` line of [`/tandem check`](#tandem-check).

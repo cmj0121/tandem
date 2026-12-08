@@ -30,8 +30,9 @@ ns.Procs = Procs
 -- UNIT_COMBAT schools.
 local PHYSICAL, FIRE, FROST = 1, 4, 16
 -- Seconds: a target event this close after one of the player's casts is that cast's; a physical swing this close
--- after the previous one is a Windfury attack; fire this long after a Flame Shock cast is its damage over time.
-local CAST, WINDFURY, FLAME_SHOCK = 0.1, 0.3, 12.5
+-- after the previous one is a Windfury attack (seen in game 2026-12-09 0.28 to 0.43 s after it, so 0.3 lost most of
+-- them); fire this long after a Flame Shock cast is its damage over time.
+local CAST, WINDFURY, FLAME_SHOCK = 0.1, 0.5, 12.5
 local FLAME_SHOCK_SPELL = 8050
 -- The trace channel TandemDebug.procs keeps this many lines.
 local TRACE = 600
