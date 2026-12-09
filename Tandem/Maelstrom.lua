@@ -395,6 +395,12 @@ local function takeRecent(list, now, window)
     return false
 end
 
+-- Whether Lightning Shield is on the player as last known (its nature discharges land on the attacker): Procs
+-- leaves those out of a trinket's procs.
+function Maelstrom.LightningShieldUp()
+    return shielded == true and not water
+end
+
 -- Whether the shield on counts charges in combat now.
 local function counting()
     return shielded == true and type(charges) == "number" and inCombat()

@@ -867,6 +867,22 @@ counts only as its proc. Only a fully blocked swing counts as a block; a partly 
 are kept per character and per enchant with the others, and the same right-click starts them again. For Windfury
 they are kept per source too, and the line shows the two sources' sum.
 
+#### Trinket procs
+
+A second icon in the same row shows how often your worn trinkets' damage procs, for a trinket whose "Chance on hit"
+deals spell damage. It counts procs per melee hit that lands (Windfury's extra attacks included), split by school,
+kept per character and per worn trinket set, so swapping trinkets keeps each set's numbers. It stays hidden until the
+set's first proc; then it shows the trinket's icon and the rate of its most frequent school. Hover it for the
+trinkets' names and one line per school, such as `Fire: procs 3 / hits 60 (5%)`; right-click it to start again.
+
+A proc is spell damage on your target that nothing else of yours explains: not at the instant of one of your casts,
+not your weapon enchant's school (fire for Flametongue, frost for Frostbrand), not fire during Flame Shock's damage
+over time or while a fire totem is up, not nature while Lightning Shield is on. So to measure a fire trinket, take
+Flametongue off and leave fire totems down; counting works with no weapon enchant at all. With two damage trinkets of
+the same school their procs add up. As with the enchant, it is exact only when you fight alone. A few hundred hits give
+a usable rate: at 5 %, 300 hits are about ±2.5 % and 1000 hits about ±1.4 %. Not yet verified in game; each counted or
+skipped hit is traced into `TandemDebug.procs`.
+
 Each part, the layout, XP bar, bag row and map info, stays dark when its `/tandem check` line is `missing`,
 and the rest still works.
 

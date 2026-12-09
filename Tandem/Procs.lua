@@ -24,6 +24,15 @@ local _, ns = ...
 --   yet verified in game, so each is logged with its school), not at a cast's instant nor a Windfury extra attack.
 -- Any damage on the target counts, so another player hitting it skews the rate: the numbers are exact solo only.
 -- Display only, no advice (PLAN decision 6).
+--
+-- Trinket procs: a second icon in the hint row (place 4.5) with how often the worn trinkets' damage procs: procs per
+-- landed melee hit (Windfury attacks included), saved per character and worn trinket set (slots 13 and 14, by item
+-- id), split by school, reset by a right-click. A trinket proc is a non-physical WOUND on the target that nothing else
+-- of the player's explains: not at a cast's instant, not the main hand enchant's school (fire for Flametongue, frost
+-- for Frostbrand), not fire during Flame Shock's damage over time or while a fire totem is up, not nature while
+-- Lightning Shield is on (its discharge lands on the attacker). It counts with or without a weapon enchant, so the
+-- way to measure a fire trinket is to take Flametongue off. The icon shows once the set has a proc, with the trinket's
+-- icon and its most frequent school's rate. Each one is traced into TandemDebug.procs. Not yet seen in game.
 local Procs = {}
 ns.Procs = Procs
 
@@ -58,7 +67,11 @@ local SOURCE_LINE = {
     windfury = "Weapon enchant: procs %d / hits %d (%s)",
     windfury_totem = "Totem: procs %d / hits %d (%s)",
 }
-local AIR_TOTEM, WINDFURY_TOTEM_SPELL = 4, 8512
+local AIR_TOTEM, FIRE_TOTEM, WINDFURY_TOTEM_SPELL = 4, 1, 8512
+-- The trinket slots, and the schools by UNIT_COMBAT's bit, as the tooltip names them.
+local TRINKET_SLOTS = { 13, 14 }
+local NATURE = 8
+local SCHOOL_NAME = { [2] = "Holy", [4] = "Fire", [8] = "Nature", [16] = "Frost", [32] = "Shadow", [64] = "Arcane" }
 -- Each family's spell, whose name and icon the icon shows, and a fallback icon.
 local SPELL = { windfury = 8232, windfury_totem = WINDFURY_TOTEM_SPELL, flametongue = 8024, frostbrand = 8033 }
 local ICON = {
@@ -84,6 +97,10 @@ local function zero()
 end
 
 local button, layoutOn, family, enchantID, attacking, totemText, totemUp, offhand
+-- The trinket icon; the worn trinket set ("id" or "id+id", lowest first, nil for none) and its slots' item ids; whether
+-- a fire totem is up (the last readable read); this fight's trinket counts.
+local trinketButton, trinketSet, trinketIDs, fireTotemUp
+local trinketFight = { hits = 0, schools = {} }
 -- The open Windfury burst: { extra = n, family = f, sized = bool, totemUp = bool, since = seconds }, or nil.
 local burst
 local lastCast, lastSwing, flameShockUntil = -math.huge, -math.huge, -math.huge
@@ -195,22 +212,179 @@ local function onClick(_, mouse)
     end
 end
 
+-- Returns the worn trinket set's saved counts, zero when none.
+function Procs.TrinketCount()
+    local k = key()
+    return (k and trinketSet and ns.Store.TrinketProcs(k, trinketSet)) or { hits = 0, schools = {} }
+end
+
+-- Returns the count's schools as { school, procs }, most procs first (then lowest school).
+local function bySchool(count)
+    local list = {}
+    for school, n in pairs(count.schools) do
+        if n > 0 then
+            list[#list + 1] = { school = school, procs = n }
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.procs ~= b.procs then
+            return a.procs > b.procs
+        end
+        return a.school < b.school
+    end)
+    return list
+end
+
+local function schoolName(school)
+    local name = SCHOOL_NAME[school]
+    return name and ns.L[name] or ns.L["School %d"]:format(school)
+end
+
+local function itemName(id)
+    local item = type(_G.C_Item) == "table" and _G.C_Item.GetItemNameByID
+    local name = item and call(item, id) or call(_G.GetItemInfo, id)
+    return type(name) == "string" and name ~= "" and name or ("item " .. id)
+end
+
+local function showTrinketTooltip(self)
+    local tip, L = GameTooltip, ns.L
+    if type(tip) ~= "table" or not trinketSet then
+        return
+    end
+    local count = Procs.TrinketCount()
+    local names = {}
+    for _, id in ipairs(trinketIDs) do
+        names[#names + 1] = itemName(id)
+    end
+    tip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+    tip:SetText(table.concat(names, " / "))
+    for _, s in ipairs(bySchool(count)) do
+        tip:AddLine(L["%s: procs %d / hits %d (%s)"]:format(schoolName(s.school), s.procs, count.hits,
+            Procs.Rate({ procs = s.procs, hits = count.hits })), 1, 1, 1)
+    end
+    local note = "Spell damage on your target that no cast, enchant, totem or shield of yours explains; exact when solo"
+    tip:AddLine(L[note], 0.5, 0.5, 0.5, true)
+    tip:AddLine(L["Right-click to start counting again"], 0.5, 0.5, 0.5)
+    tip:Show()
+end
+
+local function renderTrinket()
+    if not trinketButton then
+        return
+    end
+    local top = trinketSet and bySchool(Procs.TrinketCount())[1]
+    if not (layoutOn and top) then
+        trinketButton:Hide()
+        return
+    end
+    local count = Procs.TrinketCount()
+    local icon
+    for _, slot in ipairs(TRINKET_SLOTS) do
+        icon = icon or call(_G.GetInventoryItemTexture, "player", slot)
+    end
+    trinketButton.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    trinketButton.rate:SetText(Procs.Rate({ procs = top.procs, hits = count.hits }))
+    trinketButton:Show()
+end
+
+-- Right-click: forgets the worn trinket set's counts.
+local function onTrinketClick(_, mouse)
+    if mouse ~= "RightButton" or not trinketSet then
+        return
+    end
+    local k = key()
+    if k then
+        ns.Store.SetTrinketProcs(k, trinketSet, nil)
+    end
+    ns.Debug.Log("procs: reset trinkets " .. trinketSet)
+    renderTrinket()
+end
+
+local function iconButton(order, onClickFn, onEnter)
+    local b = CreateFrame("Button", nil, UIParent)
+    b:SetFrameStrata("MEDIUM")
+    b:RegisterForClicks("RightButtonUp")
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints(b)
+    b.rate = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    b.rate:SetPoint("BOTTOM", b, "BOTTOM", 0, 1)
+    b:SetScript("OnClick", onClickFn)
+    b:SetScript("OnEnter", onEnter)
+    b:SetScript("OnLeave", ns.View.HideTooltip)
+    b:Hide()
+    ns.HintRow.Add(b, order)
+    return b
+end
+
 local function create()
     if button or type(CreateFrame) ~= "function" then
         return
     end
-    button = CreateFrame("Button", nil, UIParent)
-    button:SetFrameStrata("MEDIUM")
-    button:RegisterForClicks("RightButtonUp")
-    button.icon = button:CreateTexture(nil, "ARTWORK")
-    button.icon:SetAllPoints(button)
-    button.rate = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    button.rate:SetPoint("BOTTOM", button, "BOTTOM", 0, 1)
-    button:SetScript("OnClick", onClick)
-    button:SetScript("OnEnter", showTooltip)
-    button:SetScript("OnLeave", ns.View.HideTooltip)
-    button:Hide()
-    ns.HintRow.Add(button, 4)
+    button = iconButton(4, onClick, showTooltip)
+    trinketButton = iconButton(4.5, onTrinketClick, showTrinketTooltip)
+end
+
+-- Reads the worn trinkets into trinketSet and trinketIDs (an unreadable slot counts as empty), and whether a fire
+-- totem is up (an unreadable totem keeps the last read).
+local function readTrinkets()
+    local ids = {}
+    for _, slot in ipairs(TRINKET_SLOTS) do
+        local id = Safe((call(_G.GetInventoryItemID, "player", slot)))
+        if type(id) == "number" then
+            ids[#ids + 1] = id
+        end
+    end
+    table.sort(ids)
+    local set = #ids > 0 and table.concat(ids, "+") or nil
+    if set ~= trinketSet then
+        ns.Debug.Log("procs: trinkets " .. tostring(set))
+    end
+    trinketSet, trinketIDs = set, ids
+    local up, name = call(_G.GetTotemInfo, FIRE_TOTEM)
+    if up ~= nil and not (up and type(name) ~= "string") then
+        fireTotemUp = up and name ~= "" or false
+    end
+    renderTrinket()
+end
+
+-- Adds one to the worn trinket set's hits (field "hits") or to a school's procs (field a school number).
+local function addTrinket(field)
+    local k = key()
+    if not (k and trinketSet) then
+        return
+    end
+    local count = Procs.TrinketCount()
+    if field == "hits" then
+        count.hits = count.hits + 1
+        trinketFight.hits = trinketFight.hits + 1
+    else
+        count.schools[field] = (count.schools[field] or 0) + 1
+        trinketFight.schools[field] = (trinketFight.schools[field] or 0) + 1
+    end
+    ns.Store.SetTrinketProcs(k, trinketSet, count)
+    renderTrinket()
+end
+
+-- A non-physical WOUND on the target that is not the weapon enchant's proc: a trinket proc when nothing else of the
+-- player's explains it. Returns what it was taken as.
+local function trinketProc(t, school)
+    local why
+    if not trinketSet then
+        return "none"
+    elseif school == FIRE and (family == "flametongue" or t < flameShockUntil or fireTotemUp) then
+        why = "fire"
+    elseif school == FROST and family == "frostbrand" then
+        why = "frost"
+    elseif school == NATURE and ns.Maelstrom and ns.Maelstrom.LightningShieldUp() then
+        why = "shield"
+    end
+    local line = ("trinket school=%s -> %s"):format(tostring(school), why or "proc")
+    ns.Debug.LogTo("procs", line, TRACE)
+    if why then
+        return "spell"
+    end
+    addTrinket(school)
+    return "trinket"
 end
 
 -- Reads the player's air totem: its debug text ("up=true name=..." or "up=false"; "nil" when the client keeps it
@@ -309,6 +483,9 @@ local function count(t, action, school)
         local extra = IS_WINDFURY[family] and t - lastSwing < WINDFURY
         lastSwing = t
         if extra then
+            if action == "WOUND" then
+                addTrinket("hits")
+            end
             if burst then
                 burst.extra = burst.extra + 1
             else
@@ -323,13 +500,17 @@ local function count(t, action, school)
             return avoid
         elseif action == "WOUND" then
             add("hits")
+            addTrinket("hits")
             return "hit"
         end
         return "swing"
-    elseif action == "WOUND" and ((family == "flametongue" and school == FIRE and t >= flameShockUntil)
-        or (family == "frostbrand" and school == FROST)) then
-        add("procs")
-        return "proc"
+    elseif action == "WOUND" and type(school) == "number" and school ~= PHYSICAL then
+        if (family == "flametongue" and school == FIRE and t >= flameShockUntil)
+            or (family == "frostbrand" and school == FROST) then
+            add("procs")
+            return "proc"
+        end
+        return trinketProc(t, school)
     end
     return "none"
 end
@@ -355,8 +536,9 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
     end
     if event == "PLAYER_ENTER_COMBAT" then
         attacking = true
-        fight = zero()
+        fight, trinketFight = zero(), { hits = 0, schools = {} }
         readEnchant()
+        readTrinkets()
     elseif event == "PLAYER_LEAVE_COMBAT" then
         attacking = nil
         closeBurst()
@@ -364,6 +546,16 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
             tostring(family), fight.hits, fight.procs, fight.misses, fight.dodges, fight.parries, fight.blocks)
         ns.Debug.Log("procs: " .. line)
         ns.Debug.LogTo("procs", line, TRACE)
+        if trinketSet then
+            local schools = {}
+            for _, s in ipairs(bySchool(trinketFight)) do
+                schools[#schools + 1] = s.school .. "=" .. s.procs
+            end
+            line = ("fight trinkets %s hits %d procs %s"):format(trinketSet, trinketFight.hits,
+                #schools > 0 and table.concat(schools, " ") or "none")
+            ns.Debug.Log("procs: " .. line)
+            ns.Debug.LogTo("procs", line, TRACE)
+        end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if Safe(unit) == "player" then
             lastCast = now()
@@ -373,12 +565,13 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
             end
         end
     elseif event == "UNIT_COMBAT" then
-        if attacking and family and Safe(unit) == "target" then
+        if attacking and (family or trinketSet) and Safe(unit) == "target" then
             onCombat(Safe(a2), Safe(a3), Safe(a5))
         end
     elseif (event == "UNIT_INVENTORY_CHANGED" and Safe(unit) == "player") or event == "PLAYER_EQUIPMENT_CHANGED"
         or event == "PLAYER_TOTEM_UPDATE" then
         readEnchant()
+        readTrinkets()
     end
 end
 
@@ -401,10 +594,12 @@ function Procs.OnLogin(frame)
         ns.Store.RegisterEvent(frame, event)
     end
     readEnchant()
+    readTrinkets()
     return true
 end
 
 ns.Layout.OnChange(function(isOn)
     layoutOn = isOn
     render()
+    renderTrinket()
 end)

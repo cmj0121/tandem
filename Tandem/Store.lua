@@ -24,7 +24,7 @@ local MAX_SPEC = 3
 
 -- The top-level keys a current db holds; migrate drops and counts any other.
 local KEPT = { schemaVersion = true, weights = true, trainers = true, layout = true, modes = true,
-    picks = true, procs = true, killers = true, crafts = true, itemCooldowns = true }
+    picks = true, procs = true, trinketProcs = true, killers = true, crafts = true, itemCooldowns = true }
 -- The weapon enchant families whose procs are counted; windfury is the Windfury Weapon enchant, windfury_totem the
 -- Windfury Totem's.
 local PROC_FAMILIES = { windfury = true, windfury_totem = true, flametongue = true, frostbrand = true }
@@ -176,6 +176,22 @@ local function copyProcCount(v)
             return nil
         end
         out[f] = v[f] or 0
+    end
+    return out
+end
+
+-- A worn trinket set's saved counts: { hits = n, schools = { [school] = procs } }, whole numbers from 0, each school a
+-- whole number from 1 (UNIT_COMBAT's school bit). Returns a clean copy, or nil.
+local function copyTrinketCount(v)
+    if type(v) ~= "table" or not isInt(v.hits, 0) or (v.schools ~= nil and type(v.schools) ~= "table") then
+        return nil
+    end
+    local out = { hits = v.hits, schools = {} }
+    for school, n in pairs(v.schools or {}) do
+        if not (isInt(school, 1) and isInt(n, 0)) then
+            return nil
+        end
+        out.schools[school] = n
     end
     return out
 end
@@ -401,6 +417,24 @@ local function migrate(raw, report)
         end
     end
 
+    for name, sets in pairs(entries(raw.trinketProcs, true)) do
+        if type(name) == "string" and name ~= "" and type(sets) == "table" then
+            local clean = {}
+            for set, v in pairs(sets) do
+                local count = type(set) == "string" and set ~= "" and copyTrinketCount(v)
+                if count then
+                    clean[set] = count
+                else
+                    drop()
+                end
+            end
+            db.trinketProcs = db.trinketProcs or {}
+            db.trinketProcs[name] = clean
+        else
+            drop()
+        end
+    end
+
     for name, killers in pairs(entries(raw.killers, true)) do
         if isText(name) and type(killers) == "table" then
             local clean = {}
@@ -598,6 +632,27 @@ function Store.SetProcs(key, family, count)
     Store.db.procs = Store.db.procs or {}
     Store.db.procs[key] = Store.db.procs[key] or {}
     Store.db.procs[key][family] = count and copyProcCount(count) or nil
+    return true
+end
+
+-- Returns the character key's counts for a worn trinket set (its item ids joined by "+", lowest first):
+-- { hits = n, schools = { [school] = procs } } (a copy), or nil (none, or the db is newer).
+function Store.TrinketProcs(key, set)
+    local all = not Store.readOnly and Store.db.trinketProcs
+    local mine = type(all) == "table" and all[key]
+    local count = type(mine) == "table" and type(set) == "string" and mine[set]
+    return count and copyTrinketCount(count) or nil
+end
+
+-- Saves the character key's counts for a worn trinket set (or nil to clear them); false when invalid or read-only.
+function Store.SetTrinketProcs(key, set, count)
+    if Store.readOnly or type(key) ~= "string" or key == "" or type(set) ~= "string" or set == ""
+        or (count ~= nil and not copyTrinketCount(count)) then
+        return false
+    end
+    Store.db.trinketProcs = Store.db.trinketProcs or {}
+    Store.db.trinketProcs[key] = Store.db.trinketProcs[key] or {}
+    Store.db.trinketProcs[key][set] = count and copyTrinketCount(count) or nil
     return true
 end
 

@@ -10555,6 +10555,109 @@ do
         "觸發 0 / 命中 0（-） / 未命中 0 / 閃躲 0 / 招架 0 / 格擋 0 / 依你對目標的近戰命中計算；單人時才準確 / 右鍵重新計算")
 end
 
+-- Trinket procs: a second icon with the worn trinkets' unexplained spell damage per landed melee hit, by school, saved
+-- per character and trinket set; shown once the set has a proc.
+do
+    local trinkets = { [13] = 2222, [14] = 1111 }
+    local ctx = loadProcs({ env = {
+        GetInventoryItemID = function(unit, slot) return unit == "player" and trinkets[slot] or nil end,
+        C_Item = { GetItemNameByID = function(id) return ({ [1111] = "Ember Charm", [2222] = "Storm Idol" })[id] end },
+    } })
+    ctx.weapon = { false, 0, 0, 0, false, 0, 0, 0, n = 8 }
+    ctx.fire("PLAYER_LOGIN")
+    ctx.run("layout on")
+    local weapon, trinket
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Button" and w.rate then
+            if weapon then
+                trinket = trinket or w
+            else
+                weapon = w
+            end
+        end
+    end
+    local function saved()
+        local all = ctx.env.TandemDB.trinketProcs
+        local c = all and all["Thrall"] and all["Thrall"]["1111+2222"]
+        if not c then
+            return ""
+        end
+        local schools = {}
+        for school, n in pairs(c.schools) do
+            schools[#schools + 1] = school .. "=" .. n
+        end
+        table.sort(schools)
+        return c.hits .. " " .. table.concat(schools, ",")
+    end
+    check("trinket procs: hidden before the set has a proc", tostring(trinket.shown) .. " " .. tostring(weapon.shown),
+        "false false")
+    ctx.fire("PLAYER_ENTER_COMBAT")
+    ctx.hit()
+    ctx.t = 101
+    ctx.hit()
+    ctx.t = 102
+    ctx.hit(nil, "MISS")
+    ctx.t = 103
+    ctx.hit()
+    ctx.t = 103.6
+    ctx.hit(nil, "WOUND", 4)
+    check("trinket procs: counted without a weapon enchant, misses are no hits", saved(), "3 4=1")
+    check("trinket procs: shown at place 4.5 with the first trinket's icon and its rate",
+        tostring(trinket.shown) .. " " .. trinket.rate.text .. " " .. trinket.icon.texture,
+        "true 33% Interface\\Icons\\INV_Misc_QuestionMark")
+    ctx.t = 105
+    ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 17364)
+    ctx.hit(nil, "WOUND", 8)
+    check("trinket procs: a cast's own damage is not counted", saved(), "3 4=1")
+    ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 8050)
+    ctx.t = 108
+    ctx.hit(nil, "WOUND", 4)
+    check("trinket procs: Flame Shock's fire is not counted", saved(), "3 4=1")
+    ctx.addon.Maelstrom.LightningShieldUp = function() return true end
+    ctx.t = 109
+    ctx.hit(nil, "WOUND", 8)
+    check("trinket procs: nature while Lightning Shield is on is not counted", saved(), "3 4=1")
+    ctx.addon.Maelstrom.LightningShieldUp = function() return false end
+    ctx.t = 110
+    ctx.hit(nil, "WOUND", 8)
+    ctx.hit(nil, "WOUND", 1)
+    ctx.hit("party1", "WOUND", 8)
+    check("trinket procs: other nature counts by school; physical and other units do not", saved(), "4 4=1,8=1")
+    ctx.weapon = { true, 1800000, 0, 3, false, 0, 0, 0, n = 8 }
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    ctx.t = 125
+    ctx.hit(nil, "WOUND", 4)
+    check("trinket procs: Flametongue's fire is the enchant's, not a trinket's", saved() .. " " .. ctx.saved(),
+        "4 4=1,8=1 flametongue=1/0")
+    trinket.scripts.OnEnter(trinket)
+    check("trinket procs: tooltip names the trinkets and each school's rate", ctx.tip.title .. " / " .. texts(ctx.tip),
+        "Ember Charm / Storm Idol / Fire: procs 1 / hits 4 (25%) / Nature: procs 1 / hits 4 (25%)"
+        .. " / Spell damage on your target that no cast, enchant, totem or shield of yours explains; exact when solo"
+        .. " / Right-click to start counting again")
+    trinket.scripts.OnLeave(trinket)
+
+    trinkets[14] = nil
+    ctx.fire("PLAYER_EQUIPMENT_CHANGED", 14, true)
+    check("trinket procs: another set has its own counts", tostring(trinket.shown), "false")
+    trinkets[14] = 1111
+    ctx.fire("PLAYER_EQUIPMENT_CHANGED", 14, false)
+    check("trinket procs: the set's counts come back with it", tostring(trinket.shown), "true")
+    trinket.scripts.OnClick(trinket, "RightButton")
+    check("trinket procs: a right-click starts counting again", saved() .. "|" .. tostring(trinket.shown), "|false")
+    ctx.run("layout off")
+    check("trinket procs: hidden while the layout is off", tostring(trinket.shown), "false")
+end
+
+-- The db keeps valid trinket counts and drops broken ones.
+do
+    local _, _, env = loadWithDB({ schemaVersion = 10, weights = {}, trainers = {}, layout = {}, trinketProcs = {
+        Thrall = { ["1111"] = { hits = 9, schools = { [4] = 2 } }, ["2222"] = { hits = -1, schools = {} },
+            ["3333"] = { hits = 1, schools = { fire = 1 } } },
+    } })
+    check("trinket procs db: valid counts kept, broken ones dropped", dump(env.TandemDB.trinketProcs),
+        dump({ Thrall = { ["1111"] = { hits = 9, schools = { [4] = 2 } } } }))
+end
+
 -- The hint row: the shown icons, by order, 36 px, packed 4 px apart and centred on the screen's centre line at -84.
 local function loadHintRow()
     local addon, _, _, env = loadAddon("enUS", { toc = { "Locales/enUS.lua", "Store.lua", "HintRow.lua" },
