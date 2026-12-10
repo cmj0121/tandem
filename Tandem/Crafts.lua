@@ -784,6 +784,32 @@ function Crafts.RecipesUsing(item)
     return ok and out or {}
 end
 
+-- Crafts.PriceItems() -> { itemID, ... }: every cached recipe's output item and each of its reagents' items and alts
+-- (auction D1), distinct, lowest first; {} when none. Never raises.
+function Crafts.PriceItems()
+    local ok, out = pcall(function()
+        local seen, list = {}, {}
+        local function add(id)
+            if isID(id) and not seen[id] then
+                seen[id] = true
+                list[#list + 1] = id
+            end
+        end
+        for recipe, r in pairs(state().recipes) do
+            add(r.item)
+            for _, x in ipairs(reagentsFor(recipe, r) or {}) do
+                add(x.item)
+                for _, alt in ipairs(x.alts or {}) do
+                    add(alt)
+                end
+            end
+        end
+        table.sort(list)
+        return list
+    end)
+    return ok and out or {}
+end
+
 -- Crafts.TryCraft(entry) -> crafted: for a recipe entry out of combat, with its profession's window open and ready,
 -- crafts one; false otherwise, also when CraftRecipe is missing or raises (the click then casts the profession).
 function Crafts.TryCraft(entry)

@@ -119,6 +119,10 @@ Check.FEATURES = {
         { "C_Container.GetContainerItemID", "GetContainerItemID" },
         { "C_Container.GetItemCooldown", "GetItemCooldown" }, { "GetTime" }, { "C_Timer.After" },
     } },
+    -- The auction price scan; which AH API it drives is chosen when the AH opens.
+    { name = "Auction prices", needs = {
+        { "GetTime" }, { "C_Timer.NewTicker" },
+    } },
 }
 
 -- Client paths /tandem check reports for in-game diagnosis; they gate nothing.

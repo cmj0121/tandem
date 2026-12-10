@@ -48,6 +48,7 @@ MaelstromProbe.lua
 ManaProbe.lua
 CraftProbe.lua
 AuctionProbe.lua
+AuctionPrices.lua
 Maelstrom.lua
 RangeText.lua
 Killers.lua
