@@ -8,14 +8,16 @@ Tandem is a World of Warcraft addon that tells you when an item beats what you w
 in the loot window and among quest rewards from what the client says about it right now: its slot, required level, armor
 or weapon type, tooltip requirements and stats, weighted for your class and talent tree. An upgrade gets a red border
 and a green up arrow on its bag or loot button, one line in chat and a green line in its tooltip. A reagent's tooltip
-lists the learned recipes that use it, per profession, with your bag counts. Tandem also marks the best quest reward choice
-and flags out-of-date spell ranks on your action bars. On request it arranges your screen around the action bars, with
-an XP bar, a bag row, a craft button, a mute button, an eat and drink button, a map info line and, for a Shaman, a
-weapon enchant proc rate. It pins WoW Forever's Library Books your level reaches on the world map and tells you in chat
-when you pass one, and it tells you when a bag item with a long cooldown can be used again. It never acts for the
-player: it only advises, and it saves nothing but your own stat weights, what your class trainer teaches, its layout
-state and mode, your class macro pick, what your craft button can make and its pick, your learned recipes and their
-reagents, your weapon enchant proc counts, when your bag items' long cooldowns end and whether book hints are on.
+lists the learned recipes that use it, per profession, with your bag counts. When the Auction House opens, Tandem reads
+the prices of your recipes' items, and their tooltips then show the sale price, the craft cost and the net after the AH
+cut. Tandem also marks the best quest reward choice and flags out-of-date spell ranks on your action bars. On request it
+arranges your screen around the action bars, with an XP bar, a bag row, a craft button, a mute button, an eat and drink
+button, a map info line and, for a Shaman, a weapon enchant proc rate. It pins WoW Forever's Library Books your level
+reaches on the world map and tells you in chat when you pass one, and it tells you when a bag item with a long cooldown
+can be used again. It never acts for the player: it only advises, and it saves nothing but your own stat weights, what
+your class trainer teaches, its layout state and mode, your class macro pick, what your craft button can make and its
+pick, your learned recipes and their reagents, your weapon enchant proc counts, when your bag items' long cooldowns end,
+the auction prices it read and whether book hints are on.
 
 ## Install
 
@@ -111,9 +113,9 @@ either of two APIs will do, both are listed and one found is enough. The feature
 `Quest reward pick`, `Upgrade alert`, `Item stats`, `Stat search`, `Talent spec`, `Trainer record`,
 `Action bar borders`, `Upgrade borders`, `Layout`, `XP bar`, `Bag button`, `Fishing rod`, `Fishing macro`,
 `Class macro button`, `Class macros`, `Craft button`, `Cure macro`, `Mute button`, `Role button`, `Map info`,
-`Weapon procs`, `Eat button`, `Book pins`, `Book alert` and `Item ready alert`. A feature whose API is missing stays off
-instead of raising an error. Without `Class macros` the [class macro button](#bag-row) and the craft button still work, but their
-lists open and pick only out of combat.
+`Weapon procs`, `Eat button`, `Book pins`, `Book alert`, `Item ready alert` and `Auction prices`. A feature whose
+API is missing stays off instead of raising an error. Without `Class macros` the [class macro button](#bag-row) and
+the craft button still work, but their lists open and pick only out of combat.
 `Upgrade borders` needs the `Upgrade alert` APIs and the default bag buttons, `ContainerFrame1Item1` or
 `ContainerFrameCombinedBags`. Item stats are read from the tooltip, so without `Stat search` no item is judged.
 
@@ -273,6 +275,10 @@ Linen Bandage: Linen Cloth 4/1
   that window opens. A recipe with no profession is not listed.
 - A reagent the client has not loaded yet shows as `item <id>` until it has.
 - Any quality of a reagent counts as that reagent, but only the first one listed is counted in your bags.
+
+Once the Auction House has been scanned, the same tooltips also show the [auction prices](#auction-prices): for an item
+one of your recipes makes, its sale price, its craft cost and the net after the AH cut; for any other priced item,
+such as a reagent, its price.
 
 ### Quest reward pick
 
@@ -437,6 +443,46 @@ times, so a cooldown that ended while you were logged off is announced a few sec
 reads cooldowns out of combat, but one it has already read is announced on time in combat too. Only bags 0 to 4 count:
 an equipped item or one in the bank is not watched, and an item that has left your bags is dropped without an alert.
 The Hearthstone's one-hour cooldown is not long enough to count.
+
+## Auction prices
+
+Open the Auction House and Tandem looks up the price of every item your learned recipes make or use, other qualities
+of a reagent included. Then hover one of those items, out of combat, wherever the
+[item tooltip](#item-tooltip) works:
+
+```text
+Tandem: auction prices
+Sale: 1g 20s 0c each, next 1g 25s 0c (4 listed, 12 min ago)
+Craft cost: 45s 0c each
+Net after the 5% cut: 69s 0c each
+```
+
+- `Sale` is the lowest buyout per item on the AH, the second lowest after `next`, the number of listings seen and how
+  long ago they were read (`min`, `h` or `d`). An item with no listing reads `none listed (<age> ago)`.
+- `Craft cost` is what the reagents of your cheapest recipe for the item cost, divided by the number of items one
+  craft makes. Each reagent is priced at its lowest buyout, or at another quality's when that is cheaper. When a
+  reagent has no price yet the amount is a lower bound, `≥ <amount> (?)`; when a craft makes a varying number of
+  items it is `per craft` instead of `each`; when the number it makes is not known yet it counts as one and the line
+  ends in `(yield ?)`. A recipe's yield is read when its profession window opens, so open each profession once after
+  updating Tandem.
+- `Net after the 5% cut` is the sale price less the AH's 5 % cut, less the craft cost: green when you make a profit,
+  red when you lose. It shows only when both prices are known per item.
+- Any other item with a price, such as a reagent, gets one line instead:
+  `Tandem: AH 30s 0c each (12 listed, 1 h ago)`.
+- Amounts are shown as the game's money text. On a `zhTW` client the lines are in Chinese.
+
+Tandem asks the AH about one item at a time, as fast as the AH lets it: first the items with no price, then the
+oldest. A price less than an hour old is not asked again, and closing the AH stops the scan until the next visit.
+Only the first 50 listings of an item are read. Prices are kept per realm, so they outlast a `/reload` and are shared
+by your characters on that realm. Tandem only reads: it never bids, buys or posts.
+
+If the AH gives no answer to a query within 5 seconds, Tandem stops asking on its own for the rest of that visit
+and shows a `Scan next (N)` button at the top right of the AH window, `N` being the items left: each click asks
+about the next one. An item whose name the client has not loaded yet is skipped for that visit.
+
+It needs the `Auction prices` line of [`/tandem check`](#tandem-check), and the AH's own query API, either the classic
+list or the newer item search; with neither nothing is scanned. Every step of the scan is written to
+`TandemDebug.auction`, with debug on or off. Not yet verified in game.
 
 ## Target distance
 
@@ -906,6 +952,11 @@ tainted the action; `off` sets it back to `0`.
 Every Lua error raised while it records is kept in `errors` (the last 20) with its message, call stack and local
 variables, and then shown by the client as before.
 
+The [auction price](#auction-prices) scan keeps its own trace in `auction`, the last 400 lines, written whether
+recording is on or off: the AH API used, whether queries go out on a timer or by click, each item asked about, each
+result with its row count and lowest price, each timeout, the end of the scan and any action the client blocked for
+Tandem.
+
 ## Saved data
 
 Tandem saves one account-wide table, `TandemDB`, as
@@ -920,6 +971,7 @@ Tandem saves one account-wide table, `TandemDB`, as
 | `picks`         | Per character (`Name`): the [class macro](#bag-row) entry picked, such as `cure` or `stormstrike`          |
 | `crafts`        | Per character (`Name`): [craft button](#bag-row) spell-to-item `pairs`, `recipes`, `made` times and `pick` |
 | `itemCooldowns` | Per character (`Name`): per item ID, the time its [long cooldown](#item-ready) ends, as a Unix time        |
+| `prices`        | Per realm: per item ID, its [auction price](#auction-prices) `price`, `second`, listing `count` and `at`   |
 
 - A class trainer's spells are recorded each time its window opens or updates outside combat, under your character's
   class: every spell it lists, learned or not, with the level it needs and the number in its rank text (`Rank 3` is
@@ -941,6 +993,9 @@ Tandem saves one account-wide table, `TandemDB`, as
   dropped on load, never the recipe.
 - An `itemCooldowns` entry that is not a table is dropped on load, as is each item ID or time inside it that is not a
   whole number. An item's time is cleared once it is announced or the item has left your bags.
+- `prices` is keyed by the realm's name, `?` when the client gives none. `price` and `second` are the lowest and
+  second-lowest buyout per item in copper, absent when no listing has them; `count` is the listings seen and `at` the
+  Unix time they were read. An invalid realm or record is dropped on load.
 - `layout.books` is the [library books](#the-books-switch) switch: `false` after `/tandem books off`, `true` after
   `/tandem books on`, absent (on) until you use either. A value that is not `true` or `false` is dropped on load.
 - Each character is keyed by its name alone, without the realm: Forever's realm APIs return nothing and the realm it
@@ -948,8 +1003,8 @@ Tandem saves one account-wide table, `TandemDB`, as
   `weights`, `modes`, `picks`, `crafts`, `itemCooldowns`, [weapon procs](#weapon-enchant-procs) and [killers](#killers).
 
 `TandemDB.schemaVersion` is `10`. Saved data from an older schema is migrated on load: `weights`, `trainers`,
-`layout`, `modes`, `picks`, `crafts`, `procs`, `killers` and `itemCooldowns` are kept and every other key, such as the
-item cache, loot log and stats of earlier versions, is dropped. Chat then shows
+`layout`, `modes`, `picks`, `crafts`, `procs`, `killers`, `itemCooldowns` and `prices` are kept and every other key,
+such as the item cache, loot log and stats of earlier versions, is dropped. Chat then shows
 `Tandem: saved data upgraded from schema <n> to 10` and `Tandem: dropped <n> invalid or unused saved entries`; schema
 6 to 9 data is upgraded silently when nothing is dropped. Schema 9 only adds `itemCooldowns`; schema 10 drops the
 saved Windfury counts of both sources, which older versions split by the main hand alone.
@@ -962,7 +1017,7 @@ to go back to one, restore a copy of `Tandem.lua` taken before updating.
 
 The same file also holds `TandemDebug`, the [debug log](#debug-log): `on`, up to 300 `log` lines, 50 `blocked` and 20
 `errors`, plus 500 `craft` lines from the craft probe and 300 `crafts` lines from the craft button, neither cleared at
-login, only after you turn it on.
+login, only after you turn it on, and 400 `auction` lines from the auction price scan, kept with debug on or off.
 
 The client writes `Tandem.lua` only on logout or `/reload`.
 
@@ -985,11 +1040,12 @@ If the line is missing, check that the addon is enabled and that no Lua error wa
 The tooltip, the quest reward pick, the upgrade alert and borders and the action bar borders use APIs that are not
 verified on Forever. One pass of `/tandem check` tells which of them the client has:
 
-1. Out of combat, run `/tandem check`. Chat shows `Tandem API check:` and twenty-five lines, one each for
+1. Out of combat, run `/tandem check`. Chat shows `Tandem API check:` and twenty-seven lines, one each for
    `Item tooltip`, `Quest reward pick`, `Upgrade alert`, `Item stats`, `Stat search`, `Talent spec`, `Trainer record`,
    `Action bar borders`, `Upgrade borders`, `Layout`, `XP bar`, `Bag button`, `Fishing rod`, `Fishing macro`,
    `Class macro button`, `Class macros`, `Craft button`, `Cure macro`, `Mute button`, `Role button`, `Map info`,
-   `Weapon procs`, `Eat button`, `Book pins` and `Book alert`, each followed by `ok` or `missing` and its APIs.
+   `Weapon procs`, `Eat button`, `Book pins`, `Book alert`, `Item ready alert` and `Auction prices`, each followed by
+   `ok` or `missing` and its APIs.
    Twenty `Probe:` lines follow, each `present` or `missing`.
 2. Hand in a quest that offers a choice of rewards and, with the reward window open, run `/tandem check` again. Note
    whether the `Quest reward pick` line now finds `QuestInfoRewardsFrame.RewardButtons`,

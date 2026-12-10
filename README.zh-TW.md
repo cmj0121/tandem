@@ -4,14 +4,16 @@
 
 [English](README.md) | 繁體中文
 
-Tandem 是一個 World of Warcraft addon，會在物品勝過你身上的裝備時告訴你。它依用戶端當下提供的資料判斷背包、拾取
-視窗與任務獎勵中的每件物品：部位、需求等級、護甲或武器類型、提示框中的需求，以及依你的職業與天賦樹加權的屬性。升級
-物品會在背包或拾取按鈕上出現紅色邊框與綠色向上箭頭，聊天視窗顯示一行訊息，提示框也多一行綠字。材料的提示框會依專業列出使用
-它的已學配方與背包數量。Tandem 也會標出最佳的
-任務獎勵選擇，並標示快捷列上等級過時的法術。在你要求時，它會以快捷列為中心重新排列畫面，加上經驗條、背包圖示列、製造
-按鈕、靜音按鈕、飲食按鈕、地圖資訊，薩滿還有武器附魔觸發率。它會在世界地圖上標出你的等級能拿的 WoW Forever 圖書館書籍，
-經過時在聊天視窗提醒你；背包中長冷卻的物品可以再次使用時，它也會告訴你。它絕不會替玩家執行任何動作：它只提供建議，除了你自己的屬性權重、職業訓練師教授的
-內容、介面配置的狀態與模式、你選的職業巨集、製造按鈕能製造的物品與你的選擇、已學配方與其材料、武器附魔的觸發計數、背包物品長冷卻的結束時間，以及書籍提示是否開啟之外，不儲存任何資料。
+Tandem 是一個 World of Warcraft addon，會在物品勝過你身上的裝備時告訴你。它依用戶端當下提供的資料判斷背包、拾取視窗
+與任務獎勵中的每件物品：部位、需求等級、護甲或武器類型、提示框中的需求，以及依你的職業與天賦樹加權的屬性。升級物品會
+在背包或拾取按鈕上出現紅色邊框與綠色向上箭頭，聊天視窗顯示一行訊息，提示框也多一行綠字。材料的提示框會依專業列出使用
+它的已學配方與背包數量。拍賣場開啟時，Tandem 會讀取你的配方相關物品的價格，之後這些物品的提示框會顯示售價、製作成本
+與扣除拍賣場手續費後的淨利。Tandem 也會標出最佳的任務獎勵選擇，並標示快捷列上等級過時的法術。在你要求時，它會以快捷
+列為中心重新排列畫面，加上經驗條、背包圖示列、製造按鈕、靜音按鈕、飲食按鈕、地圖資訊，薩滿還有武器附魔觸發率。它會在
+世界地圖上標出你的等級能拿的 WoW Forever 圖書館書籍，經過時在聊天視窗提醒你；背包中長冷卻的物品可以再次使用時，它也
+會告訴你。它絕不會替玩家執行任何動作：它只提供建議，除了你自己的屬性權重、職業訓練師教授的內容、介面配置的狀態與模式、
+你選的職業巨集、製造按鈕能製造的物品與你的選擇、已學配方與其材料、武器附魔的觸發計數、背包物品長冷卻的結束時間、讀到
+的拍賣價格，以及書籍提示是否開啟之外，不儲存任何資料。
 
 ## 安裝
 
@@ -102,12 +104,13 @@ Probe: LootButton1 present
 Probe: LootFrame.ScrollBox missing
 ```
 
-每項功能一行：它需要的 API 都找到時顯示 `ok`，後面列出每個 API 以及是否找到。兩個 API 擇一即可時，兩個都會列出，
-找到其中一個就夠了。功能有 `Item tooltip`、`Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、
-`Talent spec`、`Trainer record`、`Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、
-`Fishing macro`、`Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、`Map info`、
-`Weapon procs`、`Eat button`、`Book pins`、`Book alert` 與 `Item ready alert`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按鈕仍可使用，
-只是它們的清單只能在戰鬥外開啟與選擇。
+每項功能一行：它需要的 API 都找到時顯示 `ok`，後面列出每個 API 以及是否找到。兩個 API 擇一即可時，兩個都會列出，找到其中
+一個就夠了。功能有 `Item tooltip`、`Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、
+`Trainer record`、`Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、
+`Fishing macro`、`Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、
+`Map info`、`Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert` 與 `Auction prices`。缺少 API
+的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按鈕仍可使用，只是它們的清單
+只能在戰鬥外開啟與選擇。
 `Upgrade borders` 需要 `Upgrade alert` 的 API 以及預設背包按鈕 `ContainerFrame1Item1` 或
 `ContainerFrameCombinedBags`。物品屬性是從提示框讀取的，因此沒有 `Stat search` 時不會判斷任何物品。
 
@@ -252,6 +255,9 @@ Tandem：使用此材料的急救配方
 - 用戶端尚未載入的材料會顯示為 `物品 <id>`，載入後才顯示名稱。
 - 材料的任何品質都算作該材料，但背包數量只計算列出的第一種。
 
+掃描過拍賣場後，同樣的提示框還會顯示[拍賣價格](#拍賣價格)：你的配方製造的物品會顯示售價、製作成本與扣除手續費後的
+淨利；其他有價格的物品（例如材料）則顯示它的價格。
+
 ### 任務獎勵建議
 
 交回可以從兩件以上獎勵中選擇一件的任務時（`QUEST_COMPLETE`），Tandem 會在最佳選擇的按鈕右上角放一個小小的 Tandem
@@ -393,6 +399,41 @@ Gank-Far  盜賊 60  x2  2026-11-18 21:04  暮色森林
 同一秒內冷卻結束的物品會合成一行，名字以逗號分隔。每個角色各自保存冷卻結束的時間，所以離線期間結束的冷卻會在下次
 登入後幾秒提醒。Tandem 在戰鬥外讀取冷卻，但已讀到的冷卻在戰鬥中也會準時提醒。只看背包 0 到 4：身上裝備的物品與銀行
 裡的物品不會追蹤，已離開背包的物品會直接捨棄而不提醒。爐石一小時的冷卻不夠長，不算在內。
+
+## 拍賣價格
+
+開啟拍賣場後，Tandem 會查詢你已學配方製造或使用的每個物品的價格，包括材料的其他品質。之後在戰鬥外，於
+[物品提示框](#物品提示框)適用的地方，滑鼠移到這些物品上：
+
+```text
+Tandem：拍賣場價格
+售價：每個 1金 20銀 0銅，次低 1金 25銀 0銅（4 件上架，12 分鐘前）
+製作成本：每個 45銀 0銅
+扣 5% 手續費後淨利：每個 69銀 0銅
+```
+
+英文用戶端的標題顯示為 `Tandem: auction prices`。
+
+- `售價` 是拍賣場上每個物品最低的直購價，`次低` 之後是第二低的，接著是看到的上架件數，以及多久前讀取（`分鐘`、
+  `小時` 或 `天`）。沒有人上架的物品顯示 `無人上架（<時間>前）`。
+- `製作成本` 是製造此物品最便宜的配方所需材料的價格，除以每次製作產出的數量。每種材料以它最低的直購價計算，
+  其他品質較便宜時則用該品質的價格。有材料還沒有價格時，金額只是下限，顯示為 `≥ <金額>（?）`；每次製作產出的數量
+  不固定時，顯示為 `每次製作` 而非 `每個`；還不知道產出數量時以一個計算，並在行尾加上 `（產量 ?）`。配方的產量在
+  開啟該專業視窗時讀取，所以更新 Tandem 後請把每個專業開啟一次。
+- `扣 5% 手續費後淨利` 是售價扣掉拍賣場 5% 的手續費，再減去製作成本：有賺時為綠色，虧本時為紅色。只有兩個價格都以
+  每個物品計算時才會顯示。
+- 其他有價格的物品（例如材料）只顯示一行：`Tandem：拍賣場 每個 30銀 0銅（12 件上架，1 小時前）`。
+- 金額以遊戲的金錢格式顯示。
+
+Tandem 一次只向拍賣場查詢一個物品，速度以拍賣場允許的為準：先查沒有價格的物品，再查最舊的。不到一小時的價格不會再查，
+關閉拍賣場會停止掃描，直到下次開啟。每個物品只讀取前 50 筆上架。價格依伺服器保存，所以 `/reload` 後仍在，同一伺服器上
+的角色也會共用。Tandem 只讀取：絕不競標、購買或上架。
+
+若拍賣場在 5 秒內沒有回應某次查詢，Tandem 在這次造訪剩下的時間就不再自行查詢，而是在拍賣場視窗右上角顯示
+`掃描下一個 (N)` 按鈕，`N` 是剩下的物品數：每點一次就查詢下一個。用戶端尚未載入名稱的物品會在這次造訪略過。
+
+它需要 [`/tandem check`](#tandem-check) 的 `Auction prices` 這行，以及拍賣場本身的查詢 API（舊式列表或新式物品搜尋
+二者之一）；兩者都沒有時不會掃描。掃描的每一步都會寫入 `TandemDebug.auction`，不論除錯紀錄是否開啟。尚未在遊戲中驗證。
 
 ## 目標距離
 
@@ -771,6 +812,9 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
 
 記錄時發生的每個 Lua 錯誤，都會連同訊息、呼叫堆疊與區域變數保留在 `errors`（最近 20 筆），之後照常由用戶端顯示。
 
+[拍賣價格](#拍賣價格)的掃描另有自己的紀錄 `auction`，保留最近 400 行，不論是否正在記錄都會寫入：使用的拍賣場 API、
+查詢是由計時器還是點擊送出、每個查詢的物品、每個結果的筆數與最低價、每次逾時、掃描結束，以及用戶端為 Tandem 擋下的動作。
+
 ## 存檔資料
 
 Tandem 只儲存一個帳號共用的表 `TandemDB`，存檔位置為
@@ -785,6 +829,7 @@ Tandem 只儲存一個帳號共用的表 `TandemDB`，存檔位置為
 | `picks`         | 每個角色（`Name`）：選用的[職業巨集](#背包圖示列)項目，例如 `cure` 或 `stormstrike`                        |
 | `crafts`        | 每個角色（`Name`）：[製造按鈕](#背包圖示列)的法術對物品 `pairs`、配方 `recipes`、製造時間 `made` 與 `pick` |
 | `itemCooldowns` | 每個角色（`Name`）：每個物品 ID 的[長冷卻](#物品冷卻提醒)結束時間（Unix 時間）                             |
+| `prices`        | 每個伺服器：每個物品 ID 的[拍賣價格](#拍賣價格) `price`、`second`、上架件數 `count` 與讀取時間 `at`        |
 
 - 每次在戰鬥外開啟或更新職業訓練師視窗時，都會以你角色的職業記錄它的法術：列出的每個法術（不論是否已學會）、需求
   等級，以及法術等級文字中的數字（`等級 3` 記為 `3`）。分類標題、專業技能訓練師，以及用戶端沒有提供法術 ID 的法術會
@@ -802,22 +847,27 @@ Tandem 只儲存一個帳號共用的表 `TandemDB`，存檔位置為
   載入時捨棄，配方本身不會。
 - 不是表的 `itemCooldowns` 項目會在載入時捨棄，其中不是整數的物品 ID 或時間也會捨棄。物品提醒過或離開背包後，
   它的時間就會清除。
+- `prices` 以伺服器名稱為鍵，用戶端沒有提供時為 `?`。`price` 與 `second` 是每個物品最低與第二低的直購價（以銅計），
+  沒有對應的上架時不存在；`count` 是看到的上架件數，`at` 是讀取時的 Unix 時間。無效的伺服器或紀錄會在載入時捨棄。
 - `layout.books` 是[圖書館書籍](#書籍開關)的開關：`/tandem books off` 之後為 `false`，`/tandem books on` 之後為
   `true`，兩者都沒用過時不存在（即開啟）。不是 `true` 或 `false` 的值會在載入時捨棄。
 - 每個角色只以名字為鍵，不含伺服器：Forever 的伺服器 API 不回傳任何值，顯示的伺服器也只是化名。因此不同伺服器上同名的
   角色會共用同一筆 `weights`、`modes`、`picks`、`crafts`、`itemCooldowns`、[武器附魔觸發](#武器附魔觸發)與[擊殺者](#擊殺者)。
 
-`TandemDB.schemaVersion` 為 `10`。較舊 schema 的存檔資料會在載入時遷移：保留 `weights`、`trainers`、`layout`、`modes`、`picks`、
-`crafts`、`procs`、`killers` 與 `itemCooldowns`，其他所有鍵（例如舊版的物品快取、掉落紀錄與屬性）都會捨棄。聊天視窗接著顯示
-`Tandem：存檔資料已從結構版本 <n> 升級到 10` 與 `Tandem：已捨棄 <n> 筆無效或不再使用的存檔資料`；schema 6 到 9 的資料在
-沒有捨棄任何項目時會靜默升級。Schema 9 只新增 `itemCooldowns`；schema 10 捨棄兩個來源已存的風怒計數，因為舊版只依主手區分來源。較新 schema 的存檔資料會原樣保留，在 addon 更新之前不會儲存任何資料。
+`TandemDB.schemaVersion` 為 `10`。較舊 schema 的存檔資料會在載入時遷移：保留 `weights`、`trainers`、`layout`、
+`modes`、`picks`、`crafts`、`procs`、`killers`、`itemCooldowns` 與 `prices`，其他所有鍵（例如舊版的物品快取、掉落紀
+錄與屬性）都會捨棄。聊天視窗接著顯示 `Tandem：存檔資料已從結構版本 <n> 升級到 10` 與
+`Tandem：已捨棄 <n> 筆無效或不再使用的存檔資料`；schema 6 到 9 的資料在沒有捨棄任何項目時會靜默升級。Schema 9 只新
+增 `itemCooldowns`；schema 10 捨棄兩個來源已存的風怒計數，因為舊版只依主手區分來源。較新 schema 的存檔資料會原樣保留，
+在 addon 更新之前不會儲存任何資料。
 
 Schema 8 會在第一次載入時，把每個角色的項目從 `Name-Realm` 改名為 `Name`，只做一次。若有多筆舊項目同名（不同伺服器上
 的同名角色），保留 `Name-Realm` 依字母順序排在最前的一筆，其餘各算一筆捨棄。這一步無法還原：較舊的 Tandem 會把它視為
 較新的 schema 而不儲存任何資料；要退回舊版，請還原更新前備份的 `Tandem.lua`。
 
 同一個檔案也存放 `TandemDebug`，即[除錯紀錄](#除錯紀錄)：`on`、最多 300 行 `log`、50 筆 `blocked` 與 20 筆 `errors`，
-另有製造 probe 的最多 500 行 `craft` 與製造按鈕的最多 300 行 `crafts`（兩者登入時都不清除），只在你開啟後才有。
+另有製造 probe 的最多 500 行 `craft` 與製造按鈕的最多 300 行 `crafts`（兩者登入時都不清除），只在你開啟後才有，以及
+拍賣價格掃描的最多 400 行 `auction`，不論除錯紀錄是否開啟都會保留。
 
 用戶端只在登出或 `/reload` 時寫入 `Tandem.lua`。
 
@@ -840,11 +890,11 @@ Schema 8 會在第一次載入時，把每個角色的項目從 `Name-Realm` 改
 物品提示框、任務獎勵建議、升級提醒與升級邊框，以及快捷列邊框，都使用尚未在 Forever 上驗證的 API。執行一次
 `/tandem check` 就能知道用戶端有哪些：
 
-1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十五行，分別是 `Item tooltip`、
+1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十七行，分別是 `Item tooltip`、
    `Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、`Trainer record`、
    `Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、`Fishing macro`、
    `Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、`Map info`、
-   `Weapon procs`、`Eat button`、`Book pins` 與 `Book alert`，
+   `Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert` 與 `Auction prices`，
    每行後面接著 `ok`
    或 `missing` 以及它的 API。之後是二十行 `Probe:`，各為 `present` 或 `missing`。
 2. 交一個可以選擇獎勵的任務，在獎勵視窗開著時再執行一次 `/tandem check`。記下 `Quest reward pick` 這行現在是否找到
