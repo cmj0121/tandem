@@ -58,12 +58,7 @@ function Debug.Log(what)
     end
 end
 
--- Appends one line (time, combat, what) to TandemDebug[channel] while recording, keeping its last max lines (MAX by
--- default): a feature's in-game evidence there outlives the login lines that flush the shared log.
-function Debug.LogTo(channel, what, max)
-    if not Debug.IsOn() then
-        return
-    end
+local function append(channel, what, max)
     local d = db()
     if type(d[channel]) ~= "table" then
         d[channel] = {}
@@ -74,6 +69,20 @@ function Debug.LogTo(channel, what, max)
     while #log > (max or MAX) do
         table.remove(log, 1)
     end
+end
+
+-- Appends one line (time, combat, what) to TandemDebug[channel] while recording, keeping its last max lines (MAX by
+-- default): a feature's in-game evidence there outlives the login lines that flush the shared log.
+function Debug.LogTo(channel, what, max)
+    if Debug.IsOn() then
+        append(channel, what, max)
+    end
+end
+
+-- Debug.Record(channel, what, max): as LogTo, but written whether the recorder is on or off, for a feature whose
+-- in-game evidence must be there without the player turning debug on first.
+function Debug.Record(channel, what, max)
+    append(channel, what, max)
 end
 
 local function describe(f)

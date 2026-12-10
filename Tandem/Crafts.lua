@@ -83,8 +83,9 @@ local watch
 local listeners = {}
 local lastSig
 local logged = 0
--- The item -> recipes index RecipesUsing reads, nil once the recipe cache changes; live[recipe] holds the reagents
--- read live for a cached recipe saved without them (false when unread), kept until the next build.
+-- The item -> recipes indexes RecipesUsing (using) and RecipesMaking (making) read, nil once the recipe cache
+-- changes; live[recipe] holds the reagents read live for a cached recipe saved without them (false when unread), kept
+-- until the next build.
 local index
 local live = {}
 
@@ -493,6 +494,15 @@ local function reagentsOf(schematic)
     return #out > 0 and out or nil, n
 end
 
+-- Returns a schematic's yield { min, max } from its quantityMin / quantityMax, nil unless both are whole numbers >= 1.
+local function yieldOf(schematic)
+    local min = type(schematic) == "table" and Safe(schematic.quantityMin)
+    local max = type(schematic) == "table" and Safe(schematic.quantityMax)
+    if isID(min) and isID(max) then
+        return { min = min, max = max }
+    end
+end
+
 -- Returns the sorted keys of t joined with ",", or its type when it is not a table.
 local function keysOf(t)
     if type(t) ~= "table" then
@@ -535,9 +545,17 @@ local function sameReagents(a, b)
     return true
 end
 
+local function sameYield(a, b)
+    if a == nil or b == nil then
+        return a == b
+    end
+    return a.min == b.min and a.max == b.max
+end
+
 local function sameRecipe(a, b)
     return a and a.name == b.name and a.icon == b.icon and a.item == b.item and a.profession == b.profession
         and a.difficulty == b.difficulty and a.skill == b.skill and sameReagents(a.reagents, b.reagents)
+        and sameYield(a.yield, b.yield)
 end
 
 local function setRecipe(s, key, recipe, r)
@@ -584,8 +602,9 @@ local function skillOf(info)
 end
 
 -- Crafts.ReadRecipes(): caches every learned recipe of the open profession window through C_TradeSkillUI, with its
--- relative difficulty (0 orange, 1 yellow, 2 green, 3 grey) and required skill when the info gives them. The first
--- learned recipe's info keys are logged, to find the real skill field.
+-- relative difficulty (0 orange, 1 yellow, 2 green, 3 grey) and required skill when the info gives them, and its yield
+-- (items made per craft) when the schematic gives it. The first learned recipe's info keys are logged, to find the
+-- real skill field.
 function Crafts.ReadRecipes()
     local ui = _G.C_TradeSkillUI
     if type(ui) ~= "table" then
@@ -652,9 +671,12 @@ function Crafts.ReadRecipes()
             if not reagents and s.recipes[recipe] then
                 reagents = s.recipes[recipe].reagents
             end
+            -- Likewise a yield that raised or did not read keeps the cached one.
+            local okYield, yield = pcall(yieldOf, schematic)
+            yield = okYield and yield or (s.recipes[recipe] and s.recipes[recipe].yield) or nil
             local r = { name = name, icon = (isID(icon) or isText(icon)) and icon or nil,
                 item = outputItem(ui, recipe, schematic), profession = isText(profession) and profession or nil,
-                reagents = reagents, difficulty = rank(info.relativeDifficulty), skill = skillOf(info) }
+                reagents = reagents, difficulty = rank(info.relativeDifficulty), skill = skillOf(info), yield = yield }
             if not sameRecipe(s.recipes[recipe], r) then
                 changed = changed + 1
                 if not s.recipes[recipe] then
@@ -698,20 +720,21 @@ local function reagentsFor(recipe, r)
     return live[recipe] or nil
 end
 
--- Builds the item -> recipes index from the recipe cache: every reagent's item and alts name the recipe once.
+-- Builds the item -> recipes indexes from the recipe cache: using, where every reagent's item and alts name the recipe
+-- once, and making, where its output item does.
 local function buildIndex()
     live = {}
-    local out = {}
+    local using, making = {}, {}
     for recipe, r in pairs(state().recipes) do
         local reagents = reagentsFor(recipe, r)
         local entry = { recipe = recipe, name = r.name, profession = r.profession, reagents = reagents,
-            difficulty = r.difficulty, skill = r.skill }
+            difficulty = r.difficulty, skill = r.skill, yield = r.yield, item = r.item }
         local named = {}
         local function add(id)
             if not named[id] then
                 named[id] = true
-                out[id] = out[id] or {}
-                out[id][#out[id] + 1] = entry
+                using[id] = using[id] or {}
+                using[id][#using[id] + 1] = entry
             end
         end
         for _, x in ipairs(reagents or {}) do
@@ -720,43 +743,89 @@ local function buildIndex()
                 add(alt)
             end
         end
+        if isID(r.item) and reagents then
+            making[r.item] = making[r.item] or {}
+            making[r.item][#making[r.item] + 1] = entry
+        end
     end
-    return out
+    return { using = using, making = making }
 end
 
--- Crafts.RecipesUsing(item) -> list of { recipe, name, profession|nil, reagents, difficulty|nil, skill|nil } for
--- every cached recipe (D2: all professions) one of whose reagents is item or has it as an alt, by profession then
--- name; {} for a bad item. Never raises.
+-- Returns copies of the index entries kind (using or making) holds for item, by profession then name; with output
+-- set, each also carries its output item. Raises on a bad entry.
+local function lookup(kind, item, output)
+    index = index or buildIndex()
+    local list = {}
+    for i, e in ipairs(index[kind][item] or {}) do
+        local reagents = {}
+        for j, x in ipairs(e.reagents) do
+            local alts
+            for k, alt in ipairs(x.alts or {}) do
+                alts = alts or {}
+                alts[k] = alt
+            end
+            reagents[j] = { item = x.item, count = x.count, alts = alts }
+        end
+        list[i] = { recipe = e.recipe, name = e.name, profession = e.profession, reagents = reagents,
+            difficulty = e.difficulty, skill = e.skill, item = output and e.item or nil,
+            yield = e.yield and { min = e.yield.min, max = e.yield.max } or nil }
+    end
+    table.sort(list, function(a, b)
+        if (a.profession or "") ~= (b.profession or "") then
+            return (a.profession or "") < (b.profession or "")
+        end
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.recipe < b.recipe
+    end)
+    return list
+end
+
+-- Crafts.RecipesUsing(item) -> list of { recipe, name, profession|nil, reagents, difficulty|nil, skill|nil,
+-- yield = { min, max }|nil } for every cached recipe (D2: all professions) one of whose reagents is item or has it as
+-- an alt, by profession then name; {} for a bad item. Never raises.
 function Crafts.RecipesUsing(item)
     item = Safe(item)
     if not isID(item) then
         return {}
     end
+    local ok, out = pcall(lookup, "using", item)
+    return ok and out or {}
+end
+
+-- Crafts.RecipesMaking(item) -> list shaped like RecipesUsing's plus item, for every cached recipe with its reagents
+-- read whose output is item (auction D1), by profession then name; {} for a bad item. Never raises.
+function Crafts.RecipesMaking(item)
+    item = Safe(item)
+    if not isID(item) then
+        return {}
+    end
+    local ok, out = pcall(lookup, "making", item, true)
+    return ok and out or {}
+end
+
+-- Crafts.PriceItems() -> { itemID, ... }: every cached recipe's output item and each of its reagents' items and alts
+-- (auction D1), distinct, lowest first; {} when none. Never raises.
+function Crafts.PriceItems()
     local ok, out = pcall(function()
-        index = index or buildIndex()
-        local list = {}
-        for i, e in ipairs(index[item] or {}) do
-            local reagents = {}
-            for j, x in ipairs(e.reagents) do
-                local alts
-                for k, alt in ipairs(x.alts or {}) do
-                    alts = alts or {}
-                    alts[k] = alt
-                end
-                reagents[j] = { item = x.item, count = x.count, alts = alts }
+        local seen, list = {}, {}
+        local function add(id)
+            if isID(id) and not seen[id] then
+                seen[id] = true
+                list[#list + 1] = id
             end
-            list[i] = { recipe = e.recipe, name = e.name, profession = e.profession, reagents = reagents,
-                difficulty = e.difficulty, skill = e.skill }
         end
-        table.sort(list, function(a, b)
-            if (a.profession or "") ~= (b.profession or "") then
-                return (a.profession or "") < (b.profession or "")
+        for recipe, r in pairs(state().recipes) do
+            add(r.item)
+            for _, x in ipairs(reagentsFor(recipe, r) or {}) do
+                add(x.item)
+                for _, alt in ipairs(x.alts or {}) do
+                    add(alt)
+                end
             end
-            if a.name ~= b.name then
-                return a.name < b.name
-            end
-            return a.recipe < b.recipe
-        end)
+        end
+        table.sort(list)
         return list
     end)
     return ok and out or {}

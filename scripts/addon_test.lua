@@ -1437,7 +1437,7 @@ do
     local byName, out = runCheck(addon, printed)
     check("check: header", out[1], "Tandem API check:")
     check("check: one line per feature and probe", #out, 1 + #addon.Check.FEATURES + #addon.Check.PROBES)
-    check("check: twenty-six features", #addon.Check.FEATURES, 26)
+    check("check: twenty-seven features", #addon.Check.FEATURES, 27)
     check("check: twenty probes", #addon.Check.PROBES, 20)
     check("check: tooltip missing without the API", byName["Item tooltip"],
         "Item tooltip: missing (TooltipDataProcessor.AddTooltipPostCall missing, Enum.TooltipDataType.Item missing)")
@@ -1448,7 +1448,8 @@ do
     for _, name in ipairs({ "Item tooltip", "Quest reward pick", "Upgrade alert", "Item stats", "Stat search",
         "Talent spec", "Trainer record", "Action bar borders", "Upgrade borders", "Layout", "XP bar", "Bag button",
         "Fishing rod", "Fishing macro", "Class macro button", "Class macros", "Craft button", "Mute button",
-        "Role button", "Map info", "Weapon procs", "Eat button", "Book pins", "Book alert", "Item ready alert" }) do
+        "Role button", "Map info", "Weapon procs", "Eat button", "Book pins", "Book alert", "Item ready alert",
+        "Auction prices" }) do
         check(("check: %s line present"):format(name), byName[name] ~= nil, true)
         check(("check: %s missing under bare stubs"):format(name),
             byName[name] and byName[name]:match("^[^:]*: (%a+)"), "missing")
@@ -1510,7 +1511,7 @@ do
         count = count + 1
         check(("check: Ready(%q) with every API"):format(name), addon.Check.Ready(name), true)
     end
-    check("check: kept code gates on twenty-four features", count, 24)
+    check("check: kept code gates on twenty-five features", count, 25)
     check("check: an unknown feature is never ready", addon.Check.Ready("Map pins"), false)
 end
 
@@ -3853,6 +3854,119 @@ do
         { [2840] = "銅條" }, { [2840] = 2, [2880] = 1 })
     ctx.addon.Crafts.RecipesUsing(2840)[1].profession = "烹飪"
     check("zhTW tooltip recipe lines", ctx.text({ id = 2840 }), "Tandem：使用此材料的烹飪配方 / Rough Bolt：銅條 2/2、物品 2880 1/1")
+end
+
+-- Tooltip price lines (auction U2, D3, D5, D7): sale, craft cost and net for an item a recipe makes; the unit price
+-- of any other priced item; nothing without prices.
+
+-- Stubs Crafts.RecipesMaking with making[id], AuctionPrices.Price with prices[id], time() at 100000 and the item APIs.
+local function withPrices(ctx, making, prices)
+    ctx.addon.Crafts.RecipesMaking = function(id)
+        return making[id] or {}
+    end
+    ctx.addon.Crafts.RecipesUsing = function()
+        return {}
+    end
+    ctx.addon.AuctionPrices.Price = function(id)
+        return prices[id]
+    end
+    ctx.env.time = function()
+        return 100000
+    end
+    return ctx
+end
+
+local function madeBy(name, yield, ...)
+    local r = reagentRecipe(name, ...)
+    r.yield = yield
+    return r
+end
+
+do
+    local Y1 = { min = 1, max = 1 }
+    local ctx = withPrices(loadTooltip(), {
+        [2841] = { madeBy("Bronze Bar", Y1, 2840, 1, 3576, 1) },
+    }, {
+        [2841] = { price = 10000, second = 12050, count = 3, at = 100000 - 120 },
+        [2840] = { price = 2000, count = 9, at = 100000 - 7200 },
+        [3576] = { price = 3050, count = 1, at = 100000 - 3 * 86400 },
+    })
+    check("tooltip prices: an output gets sale, cost per item and net",
+        ctx.text({ id = 2841 }),
+        "Tandem: auction prices / Sale: 1g 0s 0c each, next 1g 20s 50c (3 listed, 2 min ago)"
+            .. " / Craft cost: 50s 50c each / Net after the 5% cut: 44s 50c each")
+    local lines = ctx.env.GameTooltip.lines
+    check("tooltip prices: header gold, net green, none wrap", colour(lines[1]) .. " " .. colour(lines[4]) .. " "
+        .. tostring(lines[2].wrap), "1,0.82,0 0.1,1,0.1 false")
+    check("tooltip prices: a priced reagent gets its unit price", ctx.text({ id = 2840 }),
+        "Tandem: AH 20s 0c each (9 listed, 2 h ago)")
+    check("tooltip prices: age in days", ctx.text({ id = 3576 }), "Tandem: AH 30s 50c each (1 listed, 3 d ago)")
+    check("tooltip prices: no record adds nothing", ctx.text({ id = 9999 }), "")
+    ctx.combat = true
+    check("tooltip prices: nothing in combat", ctx.text({ id = 2841 }), "")
+    ctx.combat = false
+    ctx.env.GetMoneyString = function(n)
+        return "<" .. n .. ">"
+    end
+    check("tooltip prices: the client's money text is used", ctx.text({ id = 2840 }),
+        "Tandem: AH <2000> each (9 listed, 2 h ago)")
+    ctx.env.GetMoneyString = nil
+    ctx.env.GetCoinTextureString = function(n)
+        return "[" .. n .. "]"
+    end
+    check("tooltip prices: else the coin texture text", ctx.text({ id = 2840 }),
+        "Tandem: AH [2000] each (9 listed, 2 h ago)")
+    ctx.env.GetCoinTextureString = nil
+    ctx.addon.AuctionPrices.Price = function()
+        error("boom")
+    end
+    check("tooltip prices: a raising Price adds nothing", ctx.text({ id = 2841 }), "")
+end
+
+do
+    local ctx = withPrices(loadTooltip(), {
+        [30010] = { madeBy("Dear", { min = 1, max = 1 }, 30001, 2), madeBy("Cheap", { min = 2, max = 2 }, 30001, 2),
+            madeBy("Gap", { min = 1, max = 1 }, 30003, 1) },
+        [30011] = { madeBy("Loss", nil, 30001, 1) },
+        [30012] = { madeBy("Varies", { min = 1, max = 3 }, 30001, 1) },
+        [30013] = { madeBy("Half", { min = 1, max = 1 }, 30001, 1, 30003, 1) },
+        [30014] = { madeBy("Alt", { min = 1, max = 1 }, 30004, 1) },
+        [30015] = { madeBy("Unpriced", { min = 1, max = 1 }, 30003, 1) },
+    }, {
+        [30001] = { price = 50, count = 1, at = 100000 },
+        [30005] = { price = 20, count = 1, at = 100000 },
+        [30010] = { count = 0, at = 100000 - 600 },
+        [30011] = { price = 40, count = 1, at = 100000 },
+        [30012] = { price = 500, count = 1, at = 100000 },
+        [30013] = { price = 500, count = 1, at = 100000 },
+        [30014] = { price = 500, count = 1, at = 100000 },
+    })
+    ctx.addon.Crafts.RecipesMaking(30014)[1].reagents[1].alts = { 30005, 30003 }
+    check("tooltip prices: none listed is said; the cheapest complete recipe per item counts", ctx.text({ id = 30010 }),
+        "Tandem: auction prices / Sale: none listed (10 min ago) / Craft cost: 50c each")
+    check("tooltip prices: unknown yield counts as 1, marked; a loss is red", ctx.text({ id = 30011 }),
+        "Tandem: auction prices / Sale: 40c each (1 listed, 0 min ago) / Craft cost: 50c each (yield ?)"
+            .. " / Net after the 5% cut: -12c each")
+    check("tooltip prices: the loss line is red", colour(ctx.env.GameTooltip.lines[4]), "1,0.1,0.1")
+    check("tooltip prices: a varying yield shows per craft and no net", ctx.text({ id = 30012 }),
+        "Tandem: auction prices / Sale: 5s 0c each (1 listed, 0 min ago) / Craft cost: 50c per craft")
+    check("tooltip prices: an unpriced reagent makes a lower bound and no net", ctx.text({ id = 30013 }),
+        "Tandem: auction prices / Sale: 5s 0c each (1 listed, 0 min ago) / Craft cost: ≥ 50c (?) each")
+    check("tooltip prices: a cheaper priced alt is used", ctx.text({ id = 30014 }),
+        "Tandem: auction prices / Sale: 5s 0c each (1 listed, 0 min ago) / Craft cost: 20c each"
+            .. " / Net after the 5% cut: 4s 55c each")
+    check("tooltip prices: no reagent priced and no sale record adds nothing", ctx.text({ id = 30015 }), "")
+end
+
+do
+    local ctx = withPrices(loadTooltip("zhTW"), { [30002] = { madeBy("X", nil, 30001, 1) } }, {
+        [30001] = { price = 12345, count = 2, at = 100000 - 7200 },
+        [30002] = { price = 20000, second = 30000, count = 1, at = 100000 - 60 },
+    })
+    check("zhTW tooltip price lines", ctx.text({ id = 30002 }),
+        "Tandem：拍賣場價格 / 售價：每個 2金 0銀 0銅，次低 3金 0銀 0銅（1 件上架，1 分鐘前）"
+            .. " / 製作成本：每個 1金 23銀 45銅（產量 ?） / 扣 5% 手續費後淨利：每個 66銀 55銅")
+    check("zhTW tooltip reagent price", ctx.text({ id = 30001 }), "Tandem：拍賣場 每個 1金 23銀 45銅（2 件上架，2 小時前）")
 end
 
 -- Live judge (stage 11, U1): items judged from live client data only, with an empty TandemDB.
@@ -8277,7 +8391,9 @@ do
                 GetRecipeSchematic = function(id)
                     cr.schematics = cr.schematics + 1
                     if cr.schematicError then error(cr.schematicError, 0) end
-                    return { outputItemID = cr.outputs[id], reagentSlotSchematics = cr.slots[id] }
+                    local y = cr.yields[id]
+                    return { outputItemID = cr.outputs[id], reagentSlotSchematics = cr.slots[id],
+                        quantityMin = y and y[1], quantityMax = y and y[2] }
                 end,
                 GetRecipeOutputItemData = function(id) return { itemID = cr.data[id] } end,
                 GetBaseProfessionInfo = function() return { professionName = cr.prof } end,
@@ -8311,7 +8427,7 @@ do
             },
             outputs = { [2538] = 2679, [2540] = 2840 },
             data = { [2541] = 2681 },
-            slots = {}, schematics = 0,
+            slots = {}, schematics = 0, yields = {},
         }
         cr.class[2681] = 0
     end
@@ -8833,6 +8949,59 @@ do
         tostring(raising.env.TandemDB.crafts.Jaina.recipes[2538].reagents) .. " " .. using(raising, 2678),
         "nil 2541:Cooking")
 
+    -- Recipe yield (D7): read from the schematic's quantityMin / quantityMax, saved, and passed through.
+    reset()
+    cr.slots[2538], cr.slots[2541] = { slot(1, { 2678 }) }, { slot(1, { 2678 }) }
+    cr.yields[2538], cr.yields[2541] = { 1, 3 }, { 0, 2 }
+    cr.outputs[2538] = 7000
+    local yctx = cload()
+    craftsEvent(yctx, "TRADE_SKILL_SHOW")
+    local function yieldOf(c, recipe)
+        local cached = c.env.TandemDB.crafts.Jaina.recipes[recipe]
+        local found
+        for _, e in ipairs(c.addon.Crafts.RecipesUsing(2678)) do
+            if e.recipe == recipe then
+                found = e
+            end
+        end
+        return dump(cached and cached.yield) .. "/" .. dump(found and found.yield)
+    end
+    check("crafts yield: quantityMin/Max are saved and passed through; a bad one leaves the recipe without it",
+        yieldOf(yctx, 2538) .. " " .. yieldOf(yctx, 2541) .. " "
+        .. tostring(yctx.env.TandemDB.crafts.Jaina.recipes[2541] ~= nil),
+        dump({ min = 1, max = 3 }) .. "/" .. dump({ min = 1, max = 3 }) .. " " .. dump(nil) .. "/" .. dump(nil)
+        .. " true")
+    yctx.addon.Crafts.RecipesUsing(2678)[1].yield.min = 99
+    check("crafts yield: an entry's yield is a copy", yieldOf(yctx, 2538),
+        dump({ min = 1, max = 3 }) .. "/" .. dump({ min = 1, max = 3 }))
+    local makes = yctx.addon.Crafts.RecipesMaking(7000)
+    check("crafts making: RecipesMaking returns the recipe whose output is the item, with its item and yield",
+        #makes .. " " .. makes[1].recipe .. " " .. makes[1].item .. " " .. dump(makes[1].yield) .. " "
+        .. dump(makes[1].reagents),
+        "1 2538 7000 " .. dump({ min = 1, max = 3 }) .. " " .. dump({ { item = 2678, count = 1 } }))
+    check("crafts making: a reagent, an unknown or a bad item finds none; RecipesUsing entries carry no item",
+        #yctx.addon.Crafts.RecipesMaking(2678) .. " " .. #yctx.addon.Crafts.RecipesMaking(1) .. " "
+        .. #yctx.addon.Crafts.RecipesMaking("x") .. " " .. tostring(yctx.addon.Crafts.RecipesUsing(2678)[1].item),
+        "0 0 0 nil")
+    cr.yields[2541] = { 2, 2 }
+    craftsEvent(yctx, "TRADE_SKILL_LIST_UPDATE")
+    check("crafts yield: a cached recipe gains a yield once it reads", yieldOf(yctx, 2541),
+        dump({ min = 2, max = 2 }) .. "/" .. dump({ min = 2, max = 2 }))
+    cr.yields[2541] = { CRAFT_SECRET, CRAFT_SECRET }
+    craftsEvent(yctx, "TRADE_SKILL_LIST_UPDATE")
+    local secretYield = yieldOf(yctx, 2541)
+    cr.schematicError = "boom"
+    craftsEvent(yctx, "TRADE_SKILL_LIST_UPDATE")
+    cr.schematicError = nil
+    check("crafts yield: a secret or raising yield read keeps the cached yield",
+        secretYield .. " " .. yieldOf(yctx, 2541),
+        dump({ min = 2, max = 2 }) .. "/" .. dump({ min = 2, max = 2 }) .. " "
+        .. dump({ min = 2, max = 2 }) .. "/" .. dump({ min = 2, max = 2 }))
+    local yieldDB = yctx.env.TandemDB
+    reset()
+    check("crafts yield: the yield survives a reload", yieldOf(cload(yieldDB), 2538),
+        dump({ min = 1, max = 3 }) .. "/" .. dump({ min = 1, max = 3 }))
+
     local reagentsDB = ctx.env.TandemDB
     reset()
     local back = cload(reagentsDB)
@@ -8894,7 +9063,8 @@ do
                     [4] = { name = "R", reagents = { { item = 1, count = 2, alts = { 3, "x", 0 }, extra = 1 },
                         { item = 0, count = 1 }, { item = 5, count = 1.5 }, "bad",
                         { item = 6, count = 1, alts = 7 } } },
-                    [5] = { name = "S", reagents = "bad" }, [6] = { name = "T", reagents = { { item = "x" } } } },
+                    [5] = { name = "S", reagents = "bad" }, [6] = { name = "T", reagents = { { item = "x" } } },
+                    [7] = { name = "Y", yield = { min = 2, max = 4 } }, [8] = { name = "U", yield = { min = 2 } } },
                 made = { ["spell:7620"] = 10, ["bad:1"] = 1, ["recipe:2538"] = -1 },
                 pick = "spell:7620",
             },
@@ -8906,7 +9076,8 @@ do
     check("crafts store: valid entries are kept, extra fields stripped", dump(env.TandemDB.crafts.Jaina),
         dump({ pairs = { [7620] = 19807 }, recipes = { [2538] = { name = "Meat", icon = 1, item = 2679,
             profession = "Cooking" }, [4] = { name = "R", reagents = { { item = 1, count = 2, alts = { 3 } },
-            { item = 6, count = 1 } } }, [5] = { name = "S" }, [6] = { name = "T" } }, made = { ["spell:7620"] = 10 },
+            { item = 6, count = 1 } } }, [5] = { name = "S" }, [6] = { name = "T" },
+            [7] = { name = "Y", yield = { min = 2, max = 4 } }, [8] = { name = "U" } }, made = { ["spell:7620"] = 10 },
             pick = "spell:7620" }))
     -- pairs 0, 5; recipes 2, 3; made bad, -1; Thrall pick, pairs; "", Uther
     check("crafts store: invalid entries are dropped and counted", printed[2],
@@ -8927,6 +9098,16 @@ do
         .. tostring(Store.SetCraftRecipe("Jaina", 11, { name = "E", difficulty = -1, skill = 1.5 })) .. " "
         .. dump(env.TandemDB.crafts.Jaina.recipes[11]), "true " .. dump({ name = "D", difficulty = 0, skill = 125 })
         .. " true " .. dump({ name = "E" }))
+    check("crafts store: SetCraftRecipe keeps a whole yield >= 1, drops a bad one alone, never the recipe",
+        tostring(Store.SetCraftRecipe("Jaina", 12, { name = "Y", yield = { min = 1, max = 3, extra = 1 } })) .. " "
+        .. dump(env.TandemDB.crafts.Jaina.recipes[12]) .. " "
+        .. tostring(Store.SetCraftRecipe("Jaina", 13, { name = "Z", skill = 5, yield = { min = 0, max = 2 } })) .. " "
+        .. dump(env.TandemDB.crafts.Jaina.recipes[13]) .. " "
+        .. tostring(Store.SetCraftRecipe("Jaina", 14, { name = "W", yield = { min = 1.5, max = 2 } })) .. " "
+        .. tostring(Store.SetCraftRecipe("Jaina", 15, { name = "V", yield = "x" })) .. " "
+        .. dump(env.TandemDB.crafts.Jaina.recipes[14]) .. dump(env.TandemDB.crafts.Jaina.recipes[15]),
+        "true " .. dump({ name = "Y", yield = { min = 1, max = 3 } }) .. " true " .. dump({ name = "Z", skill = 5 })
+        .. " true true " .. dump({ name = "W" }) .. dump({ name = "V" }))
     check("crafts store: SetCraftRecipe(nil) clears", Store.SetCraftRecipe("Jaina", 2538, nil)
         and env.TandemDB.crafts.Jaina.recipes[2538], nil)
     local newer = loadWithDB({ schemaVersion = 11, crafts = { Jaina = { pairs = { [1] = 2 } } } }).Store
@@ -16559,6 +16740,344 @@ do
     ctx.fire("SPELL_UPDATE_COOLDOWN")
     ctx.advance(0)
     check("item ready: SPELL_UPDATE_COOLDOWN does not check the recall without the flyout", recall, 0)
+end
+
+-- Auction prices (auction U1, D1, D2, D4): opening the AH queues the craft items with no or a stale price, unpriced
+-- first, then oldest; a ticker sends one query at a time as the throttle allows and a result saves the lowest and
+-- second-lowest buyout per unit, the listings and the time per realm. A timer query with no result in TIMEOUT kills
+-- the timer path and shows "Scan next (N)", whose click sends the next one. Closing stops the scan; the next open
+-- resumes from the saved ages. Every step is recorded to TandemDebug.auction with the recorder off.
+do
+    local EPOCH = 2000000
+    local a, epoch, realmName, names
+    local function row(id, count, buyout)
+        local r = { "Name", "icon" }
+        r[3], r[10], r[17] = count, buyout, id
+        return unpack(r, 1, 17)
+    end
+    local function legacyEnv()
+        return {
+            QueryAuctionItems = function(...) a.queries[#a.queries + 1] = { ... } end,
+            CanSendAuctionQuery = function() return a.ready, false end,
+            SortAuctionClearSort = function(kind) a.sorts[#a.sorts + 1] = "clear:" .. kind end,
+            SortAuctionItems = function(kind, by) a.sorts[#a.sorts + 1] = kind .. ":" .. by end,
+            GetNumAuctionItems = function(kind) return kind == "list" and #a.rows or 0, #a.rows end,
+            GetAuctionItemInfo = function(kind, i)
+                if kind == "list" and a.rows[i] then return row(unpack(a.rows[i])) end
+            end,
+        }
+    end
+    local function aload(extra, db)
+        a = { queries = {}, sorts = {}, rows = {}, ready = true, loads = {}, searches = {} }
+        epoch, realmName = EPOCH, "Realm"
+        names = { [2] = "Copper Ore", [3] = "Tin Ore", [4] = "Bronze Bar", [5] = "Copper Bar" }
+        local env = {
+            UnitName = function(u) if u == "player" then return "Jaina" end end,
+            GetRealmName = function() return realmName end,
+            time = function() return epoch end,
+            C_Item = { GetItemNameByID = function(id) return names[id] end,
+                RequestLoadItemDataByID = function(id) a.loads[#a.loads + 1] = id end },
+            AuctionFrame = { name = "AuctionFrame" },
+        }
+        for k, v in pairs(extra or {}) do env[k] = v end
+        local ctx = loadShaman({ env = env, db = db })
+        ctx.fire("PLAYER_LOGIN")
+        -- Only the tickers made after login are the scan's.
+        local base = #ctx.tickers
+        function ctx.live()
+            local n = 0
+            for i = base + 1, #ctx.tickers do
+                n = n + (ctx.tickers[i].cancelled and 0 or 1)
+            end
+            return n
+        end
+        function ctx.items(list)
+            ctx.addon.Crafts.PriceItems = function() return list end
+        end
+        function ctx.lines()
+            return ctx.env.TandemDebug and ctx.env.TandemDebug.auction or {}
+        end
+        function ctx.logged(what)
+            for _, line in ipairs(ctx.lines()) do
+                if line:find("auction: " .. what, 1, true) then return true end
+            end
+            return false
+        end
+        function ctx.tick(dt)
+            ctx.t = ctx.t + (dt or 0.5)
+            for i = base + 1, #ctx.tickers do
+                if not ctx.tickers[i].cancelled then ctx.tickers[i].fn() end
+            end
+        end
+        function ctx.button()
+            for _, w in ipairs(ctx.ui.widgets) do
+                if w.name == "TandemAuctionScanButton" then return w end
+            end
+            return nil
+        end
+        function ctx.price(item)
+            local p = ctx.addon.AuctionPrices.Price(item)
+            if not p then return "nil" end
+            return ("%s/%s/%d/%d"):format(tostring(p.price), tostring(p.second), p.count, p.at)
+        end
+        return ctx
+    end
+
+    local ctx = aload(legacyEnv())
+    local AP, Store = ctx.addon.AuctionPrices, ctx.addon.Store
+    check("auction prices: the AH events register at login", tostring(ctx.frame.registered.AUCTION_HOUSE_SHOW) .. " "
+        .. tostring(ctx.frame.registered.COMMODITY_SEARCH_RESULTS_UPDATED), "true true")
+    ctx.items({ 5, 3, 4, 2 })
+    Store.SetPrice("Realm", 3, { price = 10, count = 1, at = EPOCH - 10 })
+    Store.SetPrice("Realm", 4, { price = 10, count = 1, at = EPOCH - AP.FRESH })
+    Store.SetPrice("Other", 2, { price = 10, count = 1, at = EPOCH })
+    check("auction prices: the queue skips fresh prices, unpriced first by id, then oldest",
+        table.concat(AP.Queue(EPOCH), " "), "2 5 4")
+    check("auction prices: Items reads Crafts.PriceItems", table.concat(AP.Items(), " "), "5 3 4 2")
+
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    check("auction prices: AH open logs the API and the timer path and starts one ticker, sending nothing yet",
+        tostring(ctx.logged("api legacy")) .. " " .. tostring(ctx.logged("path timer")) .. " " .. ctx.live() .. " "
+        .. ctx.tickers[#ctx.tickers].interval .. " " .. #a.queries, "true true 1 0.5 0")
+    a.rows = { { 2, 1, 50 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: a result while nothing is waited is ignored", ctx.price(2), "nil")
+    a.ready = false
+    ctx.tick()
+    check("auction prices: no query while the throttle is not ready", #a.queries, 0)
+    a.ready = true
+    ctx.tick()
+    local q = a.queries[1]
+    check("auction prices: a tick sends the oldest item by name, page 0, exact match, sorted by buyout",
+        #a.queries .. " " .. q[1] .. " " .. q[4] .. " " .. tostring(q[8]) .. " " .. table.concat(a.sorts, ","),
+        "1 Copper Ore 0 true clear:list,list:buyout")
+    check("auction prices: the send is logged", ctx.logged("send 2 Copper Ore timer"), true)
+    ctx.tick()
+    check("auction prices: one query at a time", #a.queries, 1)
+    a.rows = { { 2, 5, 600 }, { 9, 1, 10 }, { 2, 1, 130 }, { 2, 2, 0 }, { 2, 0, 50 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: a result saves the lowest and second unit buyout, listings and time; other items ignored",
+        ctx.price(2), "120/130/2/" .. EPOCH)
+    check("auction prices: the result is logged", ctx.logged("result 2 rows 5 price 120"), true)
+    check("auction prices: the price is saved under the realm", Store.Price("Realm", 2).price, 120)
+    check("auction prices: another realm's price is kept apart", Store.Price("Other", 2).price, 10)
+
+    ctx.tick()
+    check("auction prices: the next tick sends the next item", a.queries[2][1], "Copper Bar")
+    ctx.tick(4)
+    check("auction prices: no timeout before TIMEOUT", tostring(ctx.button()) .. " " .. ctx.live(), "nil 1")
+    ctx.tick(1)
+    local b = ctx.button()
+    check("auction prices: a timer query with no result kills the timer path and shows Scan next on the AH frame",
+        tostring(ctx.logged("timeout 5")) .. " " .. tostring(ctx.logged("path click")) .. " " .. ctx.live() .. " "
+        .. tostring(b and b.shown) .. " " .. tostring(b and b.text) .. " " .. tostring(b and b.parent.name) .. " "
+        .. tostring(b and b.points[1][1]), "true true 0 true Scan next (2) AuctionFrame TOPRIGHT")
+    a.ready = false
+    b.scripts.OnClick(b)
+    check("auction prices: a click while throttled sends nothing", #a.queries, 2)
+    a.ready = true
+    b.scripts.OnClick(b)
+    check("auction prices: a click sends the timed-out item again", #a.queries .. " " .. a.queries[3][1],
+        "3 Copper Bar")
+    check("auction prices: the click send is logged", ctx.logged("send 5 Copper Bar click"), true)
+    a.rows = {}
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: an item with none listed saves count 0 and no price", ctx.price(5), "nil/nil/0/" .. EPOCH)
+    check("auction prices: the button counts what is left", b.text, "Scan next (1)")
+    b.scripts.OnClick(b)
+    a.rows = { { 4, 1, 77 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: the queue done logs and hides the button",
+        ctx.price(4) .. " " .. tostring(ctx.logged("done 3 items")) .. " " .. tostring(b.shown),
+        "77/nil/1/" .. EPOCH .. " true false")
+    ctx.fire("AUCTION_HOUSE_CLOSED")
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    check("auction prices: reopening with every price fresh sends nothing and starts no ticker",
+        #a.queries .. " " .. ctx.live() .. " " .. tostring(ctx.logged("done 0 items")), "4 0 true")
+    check("auction prices: every line is recorded with the recorder off",
+        tostring(ctx.addon.Debug.IsOn()) .. " " .. tostring(#ctx.lines() > 0), "false true")
+    check("auction prices: the channel is capped", AP.LOG_MAX, 400)
+
+    -- Closing stops the scan; the next open rebuilds the queue from the ages with a new ticker; stale prices return.
+    ctx = aload(legacyEnv())
+    AP = ctx.addon.AuctionPrices
+    ctx.items({ 2, 3 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    ctx.fire("AUCTION_HOUSE_CLOSED")
+    a.rows = { { 2, 1, 50 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    ctx.tick()
+    check("auction prices: close cancels the ticker and forgets the waited item",
+        ctx.live() .. " " .. #a.queries .. " " .. ctx.price(2), "0 1 nil")
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    check("auction prices: reopening resumes with a new ticker", ctx.live(), 1)
+    ctx.tick()
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: the resumed scan saves", ctx.price(2), "50/nil/1/" .. EPOCH)
+    epoch = EPOCH + AP.FRESH
+    check("auction prices: a price FRESH seconds old is queued again", table.concat(AP.Queue(epoch), " "), "3 2")
+
+    -- An item without a loaded name is requested and skipped this visit on the legacy API.
+    ctx = aload(legacyEnv())
+    ctx.items({ 1, 2 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    local requested = false
+    for _, id in ipairs(a.loads) do requested = requested or id == 1 end
+    check("auction prices: a nameless item is requested, logged and skipped",
+        tostring(requested) .. " " .. tostring(ctx.logged("no name 1")) .. " " .. a.queries[1][1],
+        "true true Copper Ore")
+
+    -- A list of only other items (the player browsing) is not the waited result; an empty list is "none listed".
+    ctx = aload(legacyEnv())
+    ctx.items({ 2 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    a.rows = { { 9, 1, 10 }, { 8, 2, 40 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    ctx.tick()
+    check("auction prices: a list of other items is ignored and the item stays waited",
+        ctx.price(2) .. " " .. #a.queries, "nil 1")
+    a.rows = { { 9, 1, 10 }, { 2, 1, 30 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: the waited item's list then saves", ctx.price(2), "30/nil/1/" .. EPOCH)
+
+    -- A raise in the ticker or the button is logged, never escapes.
+    ctx = aload(legacyEnv())
+    ctx.items({ 2, 5 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    local createFrame = ctx.env.CreateFrame
+    ctx.env.CreateFrame = function() error("no button") end
+    local ok1 = pcall(ctx.tick, 5)
+    check("auction prices: a raising tick is logged, not raised",
+        tostring(ok1) .. " " .. tostring(ctx.logged("error ")) .. " " .. ctx.live(), "true true 0")
+    ctx.env.CreateFrame = createFrame
+    ctx.fire("AUCTION_HOUSE_CLOSED")
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    ctx.tick(5)
+    local sb = ctx.button()
+    local logged = #ctx.lines()
+    sb.SetText = function() error("no text") end
+    local ok2 = pcall(sb.scripts.OnClick, sb)
+    local raised = false
+    for i = logged + 1, #ctx.lines() do
+        raised = raised or ctx.lines()[i]:find("auction: error ", 1, true) ~= nil
+    end
+    check("auction prices: a raising click is logged, not raised", tostring(ok2) .. " " .. tostring(raised),
+        "true true")
+
+    -- A save that fails (time() unreadable) is logged as failed, not as a result.
+    ctx = aload(legacyEnv())
+    ctx.env.time = function() return "x" end
+    ctx.items({ 2 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    a.rows = { { 2, 1, 30 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: a failed save is logged as failed and not counted",
+        ctx.price(2) .. " " .. tostring(ctx.logged("save failed 2 rows 1 price 30")) .. " "
+        .. tostring(ctx.logged("result 2")) .. " " .. tostring(ctx.logged("done 0 items")), "nil true false true")
+
+    -- Blocked actions naming Tandem are logged; other addons' are not.
+    ctx.fire("ADDON_ACTION_BLOCKED", "Tandem", "QueryAuctionItems()")
+    ctx.fire("ADDON_ACTION_FORBIDDEN", "Other", "Foo()")
+    check("auction prices: a blocked action naming Tandem is logged, another addon's is not",
+        tostring(ctx.logged("blocked ADDON_ACTION_BLOCKED Tandem QueryAuctionItems()")) .. " "
+        .. tostring(ctx.logged("blocked ADDON_ACTION_FORBIDDEN")), "true false")
+
+    -- The modern API: an item key search, commodity and item results.
+    local modern = { QueryAuctionItems = false, C_AuctionHouse = {
+        IsThrottledMessageSystemReady = function() return a.ready end,
+        MakeItemKey = function(id) return { itemID = id } end,
+        SendSearchQuery = function(...) a.searches[#a.searches + 1] = { ... } end,
+        GetNumCommoditySearchResults = function() return #a.rows end,
+        GetCommoditySearchResultInfo = function(_, i) return a.rows[i] end,
+        GetNumItemSearchResults = function() return #a.rows end,
+        GetItemSearchResultInfo = function(_, i) return a.rows[i] end,
+    } }
+    ctx = aload(modern)
+    ctx.items({ 2, 7 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    local s1 = a.searches[1]
+    check("auction prices: the modern API sends an item key search sorted by price",
+        tostring(ctx.logged("api modern")) .. " " .. #a.searches .. " " .. s1[1].itemID .. " " .. s1[2][1].sortOrder
+        .. " " .. tostring(s1[2][1].reverseSort) .. " " .. tostring(s1[3]), "true 1 2 0 false true")
+    a.rows = { { unitPrice = 300, quantity = 4 }, { unitPrice = 250, quantity = 1 }, { unitPrice = 100, quantity = 0 } }
+    ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 9)
+    check("auction prices: a commodity result for another item is ignored", ctx.price(2), "nil")
+    ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2)
+    check("auction prices: a commodity result saves its unit prices", ctx.price(2), "250/300/2/" .. EPOCH)
+    ctx.tick()
+    check("auction prices: a nameless item is still sent on the modern API",
+        tostring(ctx.logged("send 7 ? timer")) .. " " .. #a.searches, "true 2")
+    a.rows = { { buyoutAmount = 1000, quantity = 4 }, { buyoutAmount = 900, quantity = 2 } }
+    ctx.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 7 })
+    check("auction prices: an item search result saves buyout per unit", ctx.price(7), "250/450/2/" .. EPOCH)
+
+    -- Neither API: logged once, no scan, no button.
+    ctx = aload({ QueryAuctionItems = false })
+    ctx.items({ 2 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.fire("AUCTION_HOUSE_CLOSED")
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    local nones = 0
+    for _, line in ipairs(ctx.lines()) do
+        if line:find("auction: api none", 1, true) then nones = nones + 1 end
+    end
+    check("auction prices: no API logs once, scans nothing and shows no button",
+        nones .. " " .. ctx.live() .. " " .. tostring(ctx.button()), "1 0 nil")
+
+    -- An unreadable realm keys "?"; Price never raises.
+    ctx = aload(legacyEnv())
+    realmName = ""
+    ctx.items({ 2 })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tick()
+    a.rows = { { 2, 1, 40 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction prices: an empty realm name saves under ?", ctx.addon.Store.Price("?", 2).price, 40)
+    local ok = pcall(ctx.addon.AuctionPrices.Price, {})
+    check("auction prices: Price never raises", tostring(ok) .. " " .. ctx.price("x"), "true nil")
+
+    -- Crafts.PriceItems: every cached recipe's output, reagents and alts, distinct, lowest first.
+    ctx = aload(legacyEnv(), { schemaVersion = 10, crafts = { Jaina = { recipes = {
+        [10] = { name = "Bronze", item = 100, reagents = { { item = 2, count = 1, alts = { 3 } },
+            { item = 100, count = 1 } } },
+        [11] = { name = "Other", reagents = { { item = 2, count = 2 } } },
+    } } } })
+    check("auction prices: PriceItems lists recipe outputs, reagents and alts once",
+        table.concat(ctx.addon.Crafts.PriceItems(), " "), "2 3 100")
+end
+
+-- Store: auction prices are validated on load and through SetPrice.
+do
+    local _, _, env = loadWithDB({ schemaVersion = 10, prices = {
+        Realm = { [2] = { price = 10, second = 12, count = 2, at = 5 }, [3] = { count = 0, at = 5 },
+            [4] = { price = 10, count = 0, at = 5 }, [5] = { count = 1, at = 5 }, [0] = { count = 0, at = 1 },
+            [6] = { price = 1.5, count = 1, at = 1 } },
+        [""] = { [2] = { count = 0, at = 1 } },
+        Bad = "x",
+    } })
+    check("store prices: migrate keeps valid records and drops the rest", dump(env.TandemDB.prices),
+        dump({ Realm = { [2] = { price = 10, second = 12, count = 2, at = 5 }, [3] = { count = 0, at = 5 } } }))
+    local addon = loadWithDB(nil)
+    local S = addon.Store
+    check("store prices: SetPrice rejects bad input",
+        tostring(S.SetPrice("", 2, { count = 0, at = 1 })) .. " " .. tostring(S.SetPrice("R", 0, { count = 0, at = 1 }))
+        .. " " .. tostring(S.SetPrice("R", 2, { price = 1, count = 0, at = 1 })), "false false false")
+    check("store prices: SetPrice saves and Price returns a copy",
+        tostring(S.SetPrice("R", 2, { price = 3, count = 1, at = 1 })) .. " " .. S.Price("R", 2).price, "true 3")
+    S.Price("R", 2).price = 99
+    check("store prices: the copy does not write through", S.Price("R", 2).price, 3)
+    S.SetPrice("R", 2, nil)
+    check("store prices: nil clears", tostring(S.Price("R", 2)), "nil")
+    local ro = loadWithDB({ schemaVersion = 99, prices = { R = { [2] = { count = 0, at = 1 } } } }).Store
+    check("store prices: a newer db reads nothing and writes nothing",
+        tostring(ro.Price("R", 2)) .. " " .. tostring(ro.SetPrice("R", 3, { count = 0, at = 1 })), "nil false")
 end
 
 if failures > 0 then

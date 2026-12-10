@@ -1,0 +1,375 @@
+local _, ns = ...
+
+-- Auction prices (auction D1, D2, D4): opening the Auction House queues every item of the cached craft recipes
+-- (outputs, reagents and their alts) whose saved price is missing or FRESH seconds old, oldest first, and asks the AH
+-- for one item at a time as its throttle allows, from a TICK ticker. The API is chosen at each open: the legacy
+-- QueryAuctionItems list, or C_AuctionHouse's item search; with neither nothing is scanned. A result saves, per realm
+-- (GetRealmName, "?" when unreadable), the lowest and second-lowest buyout per unit among at most PER_ITEM_ROWS rows,
+-- the listings seen and the time. A timer query with no result within TIMEOUT marks the timer path dead for the visit
+-- and shows a "Scan next (N)" button on the AH frame, each click sending the next query. Closing the AH stops the scan;
+-- the next open resumes from the saved ages. Reads and queries only: nothing is bid on, bought or posted. Every step
+-- (api, path, sends, results, timeouts, done, blocked actions naming Tandem) is recorded to TandemDebug.auction (the
+-- last LOG_MAX lines) whether the debug recorder is on or off.
+local AuctionPrices = {}
+ns.AuctionPrices = AuctionPrices
+
+local FRESH, TICK, TIMEOUT, PER_ITEM_ROWS, LOG_MAX = 3600, 0.5, 5, 50, 400
+AuctionPrices.FRESH, AuctionPrices.TICK, AuctionPrices.TIMEOUT = FRESH, TICK, TIMEOUT
+AuctionPrices.PER_ITEM_ROWS, AuctionPrices.LOG_MAX = PER_ITEM_ROWS, LOG_MAX
+
+AuctionPrices.EVENTS = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_ITEM_LIST_UPDATE",
+    "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ADDON_ACTION_BLOCKED",
+    "ADDON_ACTION_FORBIDDEN" }
+
+local call, Safe = ns.Store.Call, ns.Store.Safe
+local floor = math.floor
+
+local enabled = false
+local noneLogged = false
+-- This visit's backend, queue of item ids, waited query { item, sentAt, path }, ticker and results.
+local backend, queue, waiting, ticker, timerDead, scanned
+local button
+
+local function log(what)
+    ns.Debug.Record("auction", "auction: " .. what, LOG_MAX)
+end
+
+-- Calls fn(...) under pcall, logging "error <err>" when it raises: the ticker, the button and events never raise.
+local function guarded(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        log("error " .. tostring(err))
+    end
+end
+
+local function realm()
+    local name = call(_G.GetRealmName)
+    return type(name) == "string" and name ~= "" and name or "?"
+end
+
+local function clock()
+    return tonumber((call(_G.GetTime))) or 0
+end
+
+local function itemName(item)
+    local name = call(type(_G.C_Item) == "table" and _G.C_Item.GetItemNameByID or nil, item)
+    if type(name) ~= "string" or name == "" then
+        name = call(_G.GetItemInfo, item)
+    end
+    return type(name) == "string" and name ~= "" and name or nil
+end
+
+-- Adds floor(buyout / count) to units when the row is a real listing.
+local function addUnit(units, buyout, count)
+    buyout, count = tonumber(Safe(buyout)), tonumber(Safe(count))
+    if buyout and count and buyout > 0 and count > 0 then
+        units[#units + 1] = floor(buyout / count)
+    end
+end
+
+local legacy = { name = "legacy", needsName = true }
+
+function legacy.ready()
+    return call(_G.CanSendAuctionQuery) == true
+end
+
+function legacy.send(_, name)
+    call(_G.SortAuctionClearSort, "list")
+    call(_G.SortAuctionItems, "list", "buyout")
+    call(_G.QueryAuctionItems, name, nil, nil, 0, nil, nil, false, true)
+end
+
+-- The units of the waited item's rows on AUCTION_ITEM_LIST_UPDATE and the rows read; nil for another event or a list
+-- of other items only (the player's own browsing). An empty list is "none listed".
+function legacy.result(event, item)
+    if event ~= "AUCTION_ITEM_LIST_UPDATE" then
+        return nil
+    end
+    local n = math.min(tonumber((call(_G.GetNumAuctionItems, "list"))) or 0, PER_ITEM_ROWS)
+    local units, mine = {}, false
+    for i = 1, n do
+        local row = { call(_G.GetAuctionItemInfo, "list", i) }
+        if row[17] == item then
+            mine = true
+            addUnit(units, row[10], row[3])
+        end
+    end
+    if n > 0 and not mine then
+        return nil
+    end
+    return units, n
+end
+
+local modern = { name = "modern" }
+
+local function ah()
+    return type(_G.C_AuctionHouse) == "table" and _G.C_AuctionHouse or {}
+end
+
+function modern.ready()
+    local ready = ah().IsThrottledMessageSystemReady
+    return type(ready) ~= "function" or call(ready) == true
+end
+
+function modern.send(item)
+    local key = call(ah().MakeItemKey, item)
+    call(ah().SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, true)
+end
+
+-- The units of the waited item's commodity or item search results and the rows read, or nil for another event or item.
+function modern.result(event, item, arg)
+    local units = {}
+    if event == "COMMODITY_SEARCH_RESULTS_UPDATED" and Safe(arg) == item then
+        local n = math.min(tonumber((call(ah().GetNumCommoditySearchResults, item))) or 0, PER_ITEM_ROWS)
+        for i = 1, n do
+            local r = call(ah().GetCommoditySearchResultInfo, item, i)
+            local quantity = type(r) == "table" and tonumber(Safe(r.quantity))
+            if quantity and quantity > 0 then
+                addUnit(units, r.unitPrice, 1)
+            end
+        end
+        return units, n
+    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" and Safe(arg.itemID) == item then
+        local n = math.min(tonumber((call(ah().GetNumItemSearchResults, arg))) or 0, PER_ITEM_ROWS)
+        for i = 1, n do
+            local r = call(ah().GetItemSearchResultInfo, arg, i)
+            if type(r) == "table" then
+                addUnit(units, r.buyoutAmount, r.quantity)
+            end
+        end
+        return units, n
+    end
+    return nil
+end
+
+local function detect()
+    if type(_G.QueryAuctionItems) == "function" then
+        return legacy
+    elseif type(ah().SendSearchQuery) == "function" then
+        return modern
+    end
+end
+
+-- AuctionPrices.Price(item) -> { price|nil, second|nil, count, at } | nil: the current realm's saved record (a copy);
+-- price nil with count 0 means scanned with none listed. Never raises.
+function AuctionPrices.Price(item)
+    local ok, record = pcall(ns.Store.Price, realm(), Safe(item))
+    return ok and record or nil
+end
+
+-- AuctionPrices.Items() -> { itemID, ... }: the craft recipes' items to price (D1).
+function AuctionPrices.Items()
+    return ns.Crafts.PriceItems()
+end
+
+-- AuctionPrices.Queue(now) -> { itemID, ... }: the items with no record or one FRESH seconds old at now (a time()),
+-- unpriced first, then oldest, then lowest id.
+function AuctionPrices.Queue(now)
+    local here, ages, out = realm(), {}, {}
+    for _, item in ipairs(AuctionPrices.Items()) do
+        local record = ns.Store.Price(here, item)
+        if not record or now - record.at >= FRESH then
+            ages[item] = record and record.at or -1
+            out[#out + 1] = item
+        end
+    end
+    table.sort(out, function(a, b)
+        if ages[a] ~= ages[b] then
+            return ages[a] < ages[b]
+        end
+        return a < b
+    end)
+    return out
+end
+
+-- The queries left this visit: the queue and the waited one.
+local function left()
+    return #(queue or {}) + (waiting and 1 or 0)
+end
+
+local function stopTicker()
+    if ticker then
+        call(ticker.Cancel, ticker)
+        ticker = nil
+    end
+end
+
+local sendNext
+
+local function onClick()
+    if not backend then
+        return
+    end
+    if waiting and clock() - waiting.sentAt >= TIMEOUT then
+        log("timeout " .. waiting.item)
+        table.insert(queue, 1, waiting.item)
+        waiting = nil
+    end
+    if not waiting and backend.ready() then
+        sendNext("click")
+    end
+end
+
+local function updateButton()
+    local show = backend and timerDead and left() > 0 or false
+    if show and not button then
+        local parent = _G.AuctionFrame or _G.AuctionHouseFrame
+        if type(parent) ~= "table" then
+            return
+        end
+        button = CreateFrame("Button", "TandemAuctionScanButton", parent, "UIPanelButtonTemplate")
+        button:SetSize(140, 22)
+        button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -30, -14)
+        button:SetScript("OnClick", function()
+            guarded(onClick)
+        end)
+    end
+    if button then
+        button:SetText(ns.L["Scan next (%d)"]:format(left()))
+        button:SetShown(show)
+    end
+end
+
+local function finish()
+    log(("done %d items"):format(scanned))
+    stopTicker()
+    queue = {}
+    updateButton()
+end
+
+-- Sends the next queued item over path ("timer" or "click"); an item whose name is not loaded is skipped this visit
+-- on the legacy API, which searches by name.
+function sendNext(path)
+    while #queue > 0 do
+        local item = table.remove(queue, 1)
+        local name = itemName(item)
+        if backend.needsName and not name then
+            call(type(_G.C_Item) == "table" and _G.C_Item.RequestLoadItemDataByID or nil, item)
+            log("no name " .. item)
+        else
+            waiting = { item = item, sentAt = clock(), path = path }
+            log(("send %d %s %s"):format(item, name or "?", path))
+            backend.send(item, name)
+            updateButton()
+            return
+        end
+    end
+    finish()
+end
+
+local function killTimer()
+    stopTicker()
+    if not timerDead then
+        timerDead = true
+        log("path click")
+    end
+    updateButton()
+end
+
+local function tick()
+    if waiting then
+        if clock() - waiting.sentAt >= TIMEOUT then
+            log("timeout " .. waiting.item)
+            table.insert(queue, 1, waiting.item)
+            waiting = nil
+            killTimer()
+        end
+    elseif backend.ready() then
+        sendNext("timer")
+    end
+end
+
+local function onShow()
+    stopTicker()
+    backend, waiting, timerDead, scanned = detect(), nil, false, 0
+    queue = {}
+    if not backend then
+        if not noneLogged then
+            noneLogged = true
+            log("api none")
+        end
+        updateButton()
+        return
+    end
+    log("api " .. backend.name)
+    queue = AuctionPrices.Queue(tonumber((call(_G.time))) or 0)
+    if #queue == 0 then
+        finish()
+        return
+    end
+    local ok, t = pcall(_G.C_Timer.NewTicker, TICK, function()
+        guarded(tick)
+    end)
+    if ok and t then
+        ticker = t
+        log("path timer")
+        updateButton()
+    else
+        killTimer()
+    end
+end
+
+local function onClose()
+    stopTicker()
+    backend, queue, waiting = nil, nil, nil
+    if button then
+        button:Hide()
+    end
+end
+
+local function onResult(event, arg)
+    local units, n = backend.result(event, waiting.item, arg)
+    if not units then
+        return
+    end
+    local item = waiting.item
+    waiting = nil
+    table.sort(units)
+    local at = tonumber((call(_G.time)))
+    if ns.Store.SetPrice(realm(), item, { price = units[1], second = units[2], count = #units,
+        at = at and floor(at) }) then
+        scanned = scanned + 1
+        log(("result %d rows %d price %s"):format(item, n, tostring(units[1])))
+    else
+        log(("save failed %d rows %d price %s"):format(item, n, tostring(units[1])))
+    end
+    if #queue == 0 then
+        finish()
+    else
+        updateButton()
+    end
+end
+
+-- Takes AuctionPrices.EVENTS from Tandem's frame once OnLogin registered them; never raises.
+function AuctionPrices.OnEvent(event, ...)
+    if not enabled then
+        return
+    end
+    local args = { ... }
+    guarded(function()
+        if event == "AUCTION_HOUSE_SHOW" then
+            onShow()
+        elseif event == "AUCTION_HOUSE_CLOSED" then
+            onClose()
+        elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+            if args[1] == ns.name then
+                log(("blocked %s %s %s"):format(event, tostring(args[1]), tostring(args[2])))
+            end
+        elseif backend and waiting then
+            onResult(event, args[1])
+        end
+    end)
+end
+
+-- PLAYER_LOGIN: registers AuctionPrices.EVENTS on frame (Tandem's) when the feature's client parts are there; true
+-- when it did.
+function AuctionPrices.OnLogin(frame)
+    if enabled or not ns.Check.Ready("Auction prices") then
+        return enabled
+    end
+    enabled = true
+    for _, event in ipairs(AuctionPrices.EVENTS) do
+        ns.Store.RegisterEvent(frame, event)
+    end
+    return true
+end

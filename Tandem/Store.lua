@@ -3,7 +3,8 @@ local _, ns = ...
 -- Owns TandemDB: validates and migrates it on load and is its only writer. It keeps each character's stat weights,
 -- layout mode, class macro pick, weapon enchant proc counts, the enemy players who killed them and the craft flyout's
 -- learned spell items, recipes, made times and pick, when each of their items' cooldowns is ready, the class trainer
--- spells seen and the UI layout state; every other key an older schema saved is dropped on load.
+-- spells seen, the UI layout state and each realm's auction prices per item; every other key an older schema saved
+-- is dropped on load.
 local Store = { readOnly = false }
 ns.Store = Store
 
@@ -24,7 +25,8 @@ local MAX_SPEC = 3
 
 -- The top-level keys a current db holds; migrate drops and counts any other.
 local KEPT = { schemaVersion = true, weights = true, trainers = true, layout = true, modes = true,
-    picks = true, procs = true, trinketProcs = true, killers = true, crafts = true, itemCooldowns = true }
+    picks = true, procs = true, trinketProcs = true, killers = true, crafts = true, itemCooldowns = true,
+    prices = true }
 -- The weapon enchant families whose procs are counted; windfury is the Windfury Weapon enchant, windfury_totem the
 -- Windfury Totem's.
 local PROC_FAMILIES = { windfury = true, windfury_totem = true, flametongue = true, frostbrand = true }
@@ -245,14 +247,30 @@ local function copyReagents(v)
     return #out > 0 and out or nil
 end
 
+-- Returns a clean copy of a recipe yield { min, max } (whole numbers >= 1), or nil.
+local function copyYield(v)
+    if type(v) == "table" and isInt(v.min, 1) and isInt(v.max, 1) then
+        return { min = v.min, max = v.max }
+    end
+end
+
 -- Returns a clean copy of a cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil, difficulty|nil,
--- skill|nil }, or nil; invalid reagents, difficulty or skill are left out, never the recipe.
+-- skill|nil, yield|nil }, or nil; invalid reagents, difficulty, skill or yield are left out, never the recipe.
 local function copyRecipe(v)
     if type(v) == "table" and isText(v.name) and isOptional(v.icon, isIcon) and isOptional(v.item, isInt, 1)
         and isOptional(v.profession, isText) then
         return { name = v.name, icon = v.icon, item = v.item, profession = v.profession,
             reagents = copyReagents(v.reagents), difficulty = isInt(v.difficulty, 0) and v.difficulty or nil,
-            skill = isInt(v.skill, 0) and v.skill or nil }
+            skill = isInt(v.skill, 0) and v.skill or nil, yield = copyYield(v.yield) }
+    end
+end
+
+-- Returns a clean copy of an auction price record { price|nil, second|nil, count, at } (copper per unit, listings
+-- seen, a time()), or nil; price is present exactly when count > 0.
+local function copyPrice(v)
+    if type(v) == "table" and isInt(v.count, 0) and isInt(v.at, 0) and isOptional(v.price, isInt, 1)
+        and isOptional(v.second, isInt, 1) and (v.price ~= nil) == (v.count > 0) then
+        return { price = v.price, second = v.second, count = v.count, at = v.at }
     end
 end
 
@@ -475,6 +493,24 @@ local function migrate(raw, report)
             end
             db.itemCooldowns = db.itemCooldowns or {}
             db.itemCooldowns[name] = clean
+        else
+            drop()
+        end
+    end
+
+    for realm, items in pairs(entries(raw.prices)) do
+        if isText(realm) and type(items) == "table" then
+            local clean = {}
+            for itemID, v in pairs(items) do
+                local record = isInt(itemID, 1) and copyPrice(v)
+                if record then
+                    clean[itemID] = record
+                else
+                    drop()
+                end
+            end
+            db.prices = db.prices or {}
+            db.prices[realm] = clean
         else
             drop()
         end
@@ -774,8 +810,8 @@ function Store.SetCraftPair(key, spellID, itemID)
     return true
 end
 
--- Saves the character key's cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil } (nil clears
--- it); false when invalid or read-only.
+-- Saves the character key's cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil, difficulty|nil,
+-- skill|nil, yield|nil } (nil clears it); false when invalid or read-only.
 function Store.SetCraftRecipe(key, recipeID, recipe)
     local clean = recipe ~= nil and copyRecipe(recipe) or nil
     local mine = isInt(recipeID, 1) and (recipe == nil or clean) and crafts(key)
@@ -832,6 +868,26 @@ function Store.SetItemCooldown(key, itemID, readyAt)
     end
     Store.db.itemCooldowns[key] = mine
     mine[itemID] = readyAt
+    return true
+end
+
+-- Returns a copy of the realm's auction price record for itemID { price|nil, second|nil, count, at }, or nil (none,
+-- or the db is newer).
+function Store.Price(realm, itemID)
+    local prices = not Store.readOnly and Store.db.prices
+    local mine = type(prices) == "table" and prices[realm]
+    local record = type(mine) == "table" and mine[itemID]
+    return record and copyPrice(record) or nil
+end
+
+-- Saves the realm's auction price record for itemID (nil clears it); false when invalid or read-only.
+function Store.SetPrice(realm, itemID, record)
+    if Store.readOnly or not isText(realm) or not isInt(itemID, 1) or (record ~= nil and not copyPrice(record)) then
+        return false
+    end
+    Store.db.prices = Store.db.prices or {}
+    Store.db.prices[realm] = Store.db.prices[realm] or {}
+    Store.db.prices[realm][itemID] = record and copyPrice(record) or nil
     return true
 end
 
