@@ -245,14 +245,21 @@ local function copyReagents(v)
     return #out > 0 and out or nil
 end
 
+-- Returns a clean copy of a recipe yield { min, max } (whole numbers >= 1), or nil.
+local function copyYield(v)
+    if type(v) == "table" and isInt(v.min, 1) and isInt(v.max, 1) then
+        return { min = v.min, max = v.max }
+    end
+end
+
 -- Returns a clean copy of a cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil, difficulty|nil,
--- skill|nil }, or nil; invalid reagents, difficulty or skill are left out, never the recipe.
+-- skill|nil, yield|nil }, or nil; invalid reagents, difficulty, skill or yield are left out, never the recipe.
 local function copyRecipe(v)
     if type(v) == "table" and isText(v.name) and isOptional(v.icon, isIcon) and isOptional(v.item, isInt, 1)
         and isOptional(v.profession, isText) then
         return { name = v.name, icon = v.icon, item = v.item, profession = v.profession,
             reagents = copyReagents(v.reagents), difficulty = isInt(v.difficulty, 0) and v.difficulty or nil,
-            skill = isInt(v.skill, 0) and v.skill or nil }
+            skill = isInt(v.skill, 0) and v.skill or nil, yield = copyYield(v.yield) }
     end
 end
 
@@ -774,8 +781,8 @@ function Store.SetCraftPair(key, spellID, itemID)
     return true
 end
 
--- Saves the character key's cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil } (nil clears
--- it); false when invalid or read-only.
+-- Saves the character key's cached recipe { name, icon|nil, item|nil, profession|nil, reagents|nil, difficulty|nil,
+-- skill|nil, yield|nil } (nil clears it); false when invalid or read-only.
 function Store.SetCraftRecipe(key, recipeID, recipe)
     local clean = recipe ~= nil and copyRecipe(recipe) or nil
     local mine = isInt(recipeID, 1) and (recipe == nil or clean) and crafts(key)
