@@ -6705,6 +6705,7 @@ do
         .. " " .. table.concat(find(ctx, "StatusBar").barColor, ",") .. " " .. Mode(), "true 0.00  0.75,0.75,0.75 idle")
     hit(ctx, 51)
     check("swing: a hit with auto attack off leaves it empty", state(ctx, 51), "0.00 ")
+    ctx.t = 51.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 52)
     check("swing: a caster's auto attack counts down in swing mode", state(ctx, 52) .. " " .. Mode(), "1.00 3.0 swing")
@@ -6746,9 +6747,9 @@ do
     check("swing: its own event frame", tostring(named(ctx, "TandemSwingEvents") ~= nil), "true")
     hit(ctx, 100)
     check("swing: nothing before auto attack", tostring(timer.shown), "false")
-    ctx.t = 100
+    ctx.t = 100.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
-    check("swing: auto attack shows it empty and blank", tostring(timer.shown) .. " " .. state(ctx, 100),
+    check("swing: auto attack shows it empty and blank", tostring(timer.shown) .. " " .. state(ctx, 100.8),
         "true 0.00 ")
     sw.speed = SECRET
     hit(ctx, 101)
@@ -6792,25 +6793,25 @@ do
     check("swing: due: empty, silver and blank", look(115.9), "0.00  silver")
     check("swing: no spark on an empty bar", tostring(spark.shown), "false")
     check("swing: long overdue it stays empty and silver", look(117), "0.00  silver")
-    hit(ctx, 116.4)
-    check("swing: the next swing brings back the silver countdown", look(116.4), "1.00 3.4 silver")
+    hit(ctx, 116.1)
+    check("swing: the next swing brings back the silver countdown", look(116.1), "1.00 3.1 silver")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
     check("swing: auto attack off hides it", tostring(timer.shown), "false")
     ctx.t = 117
     fire(ctx, "PLAYER_ENTER_COMBAT")
     check("swing: a new fight starts blank", state(ctx, 117), "0.00 ")
-    check("swing: no first swing stays empty and silver", look(118.9), "0.00  silver")
+    check("swing: no first swing stays empty and silver", look(117.3), "0.00  silver")
     sw.speed = 2.0
     fire(ctx, "PLAYER_REGEN_ENABLED")
-    hit(ctx, 118)
-    hit(ctx, 119.5)
+    hit(ctx, 117.35)
+    hit(ctx, 118.85)
     check("swing: a plain speed read out of combat is kept; a 1.5 s gap is a swing on a 2.0 speed",
-        state(ctx, 119.5), "1.00 1.5")
-    hit(ctx, 120.3)
-    check("swing: an off-hand swing sooner than 0.7 of the speed leaves it", state(ctx, 120.3), "0.47 0.7")
+        state(ctx, 118.85), "1.00 1.5")
+    hit(ctx, 119.65)
+    check("swing: an off-hand swing sooner than 0.7 of the speed leaves it", state(ctx, 119.65), "0.47 0.7")
     fire(ctx, "UNIT_COMBAT", "player", "WOUND", 0, 0, 1)
     fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "party1", "guid", 78)
-    check("swing: other units' events leave it", state(ctx, 120.3), "0.47 0.7")
+    check("swing: other units' events leave it", state(ctx, 119.65), "0.47 0.7")
 
     -- The global cooldown: Cast works it out from the player's cast events, and a white marker on the bar shows it.
     local SENT, START, DONE = "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED"
@@ -7162,7 +7163,7 @@ do
     -- With a live swing the fill stays the swing's and a blue marker stands at the cast's end.
     sw.speed = 3.0
     castLoad("WARRIOR")
-    ctx.t = 500
+    ctx.t = 500.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 501)
     hit(ctx, 503.4)
@@ -7178,13 +7179,16 @@ do
     check("cast: the marker goes with the cast; no swing straddled one yet", blueAt(505.5) .. " "
         .. logged("swing: straddle"), "hidden 0")
     hit(ctx, 505.8)
+    ctx.addon.Swing.Flush()
     check("cast: a swing whose gap held a cast is logged with the gap, the period and the cast's length",
         logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
     hit(ctx, 508.2)
+    ctx.addon.Swing.Flush()
     check("cast: a gap with no cast in it is not", logged("swing: straddle"), 1)
     casts.cast = { 509000, 515000, "infoIcon" }
     press(509, 133, START)
     hit(ctx, 510.6)
+    ctx.addon.Swing.Flush()
     check("cast: a swing during a cast is logged too", logged("swing: straddle gap=2.40 period=2.40 cast=6.00"), 1)
     check("cast: a cast longer than the period puts the marker at the right end", blueAt(511), "LEFT 194.0")
     check("cast: the mode holds while the cast runs, the swing long overdue", show(514.5) .. " " .. blueAt(514.5),
@@ -7193,7 +7197,7 @@ do
     check("cast: auto attack off hands the fill to the cast", show(514.5) .. " " .. iconAt(514.5) .. " "
         .. blueAt(514.5), "0.08 0.5 1,0.7,0 cast fireball hidden")
     event(515, DONE, 133)
-    ctx.t = 520
+    ctx.t = 520.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 521)
     casts.cast = { 526000, 528500, "infoIcon" }
@@ -7209,10 +7213,10 @@ do
     press(600, 133, START)
     check("cast: auto attack on with no swing seen is cast mode", show(600.5) .. " " .. iconAt(600.5),
         "0.80 2.0 1,0.7,0 cast fireball")
-    hit(ctx, 601)
+    hit(ctx, 600.3)
     check("cast: a swing during the cast does not flip the mode", show(601.5), "0.40 1.0 1,0.7,0 cast")
     event(602.5, STOP, 133)
-    check("cast: the swing has the fill once the cast ends", show(602.5), "0.50 1.5 0.75,0.75,0.75 swing")
+    check("cast: the swing has the fill once the cast ends", show(602.5), "0.27 0.8 0.75,0.75,0.75 swing")
     casts.cast = { 603000, 605500, "infoIcon" }
     press(603, 133, START)
     check("cast: the next cast, the swing live, is in swing mode", mode() .. " " .. blueAt(603), "swing LEFT 161.7")
@@ -7234,7 +7238,7 @@ do
         "0.00  1,0.7,0 cast true")
     check("cast: then it is dropped and the bar hides out of combat", Casting(807.6) .. " " .. iconAt(807.6) .. " "
         .. tostring(gbar.shown) .. " " .. mode(), "none hidden false idle")
-    ctx.t = 810
+    ctx.t = 810.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 811)
     hit(ctx, 813.4)
@@ -7270,7 +7274,7 @@ do
 
     -- A cast whose times cannot be read still counts for the straddle line, by its START and end events.
     castLoad("WARRIOR")
-    ctx.t = 900
+    ctx.t = 900.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 901)
     hit(ctx, 903.4)
@@ -7279,19 +7283,24 @@ do
         .. logged("cast: source=none"), "none hidden 1")
     event(905.5, DONE, 133)
     hit(ctx, 905.8)
+    ctx.addon.Swing.Flush()
     check("cast: but a swing whose gap held it is logged, with the length measured from START to its end",
         logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
     hit(ctx, 908.2)
     press(909, 133, START)
     hit(ctx, 910.6)
+    ctx.addon.Swing.Flush()
     check("cast: one still running is logged with the time since its START", logged("swing: straddle gap=2.40 "
         .. "period=2.40 cast=1.60"), 1)
-    hit(ctx, 913)
+    for t = 913, 923, 2.4 do
+        hit(ctx, t)
+    end
     state(ctx, 924.5)
     hit(ctx, 925)
-    hit(ctx, 928)
+    hit(ctx, 927.4)
+    ctx.addon.Swing.Flush()
     check("cast: with no end event it straddles until it is dropped, 15 s after its START",
-        logged("swing: straddle"), 4)
+        logged("swing: straddle"), 8)
     fire(ctx, "PLAYER_LEAVE_COMBAT")
 
     -- The off-hand: with two weapon speeds read out of combat, a thin line in a dark groove along the bar's bottom
@@ -7401,7 +7410,8 @@ do
     check("off-hand: none is counted for it", logged("swing: fight swings=3 skipped=0 off=0 period=2.70"), 1)
 
     -- Windfury once the off-hand has swung: inside its window after a main swing, only a swing near the off-hand's
-    -- due time is the off-hand's.
+    -- due time is the off-hand's. In the main hand's window a swing 0.3 s after another is that one's Windfury
+    -- attack and a swing nearer the off-hand's due time is the off-hand's: neither is a rival.
     dualLoad(2.6, 1.8)
     ctx.t = 1600
     fire(ctx, "PLAYER_ENTER_COMBAT")
@@ -7409,8 +7419,9 @@ do
     hit(ctx, 1600.9)
     hit(ctx, 1602.04)
     hit(ctx, 1602.34)
-    check("off-hand: Windfury 0.3 s after a main swing, the off-hand 80% through its period, leaves the line",
-        lineAt(1602.34) .. " " .. state(ctx, 1602.34), "38.8 0.85 1.7")
+    check("off-hand: Windfury 0.3 s after a main swing leaves the bar; in the off-hand's window, the live guess "
+        .. "gives it the line until the off-hand's own swing comes", lineAt(1602.34) .. " " .. state(ctx, 1602.34),
+        "194.0 0.85 1.7")
     hit(ctx, 1602.7)
     check("off-hand: the off-hand's own swing after it is counted", lineAt(1602.7), "194.0")
     hit(ctx, 1604.2)
@@ -7418,7 +7429,8 @@ do
     check("off-hand: one due 0.3 s after a main swing is the off-hand's", state(ctx, 1604.5) .. " "
         .. lineAt(1604.5), "0.86 1.9 194.0")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
-    check("off-hand: the Windfury fight's count", logged("swing: fight swings=3 skipped=1 off=3 period=2.16"), 1)
+    check("off-hand: the Windfury fight's count",
+        logged("swing: fight swings=3 skipped=1 off=3 period=2.16 speed=2.6 foreign=0"), 1)
 
     -- An on-next-swing ability is the main hand's swing, and its own hit is neither hand's.
     dualLoad(2.6, 1.8)
@@ -7488,6 +7500,155 @@ do
         "1.00 2.6 194.0")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
     check("off-hand: the synced fight's count", logged("swing: fight swings=3 skipped=1 off=3 period=2.60"), 1)
+
+    -- The decided stream (Swing.Listen): each target event once its hold has passed (or at Swing.Flush), in arrival
+    -- order, as main (with its anchor), off, extra, foreign, cast or spell, with the nearest main-hand due time.
+    local heard
+    local function listenLoad(main, off)
+        sw.speed, sw.off = main, off
+        gbar = gcdLoad("WARRIOR")
+        heard = {}
+        ctx.addon.Swing.Listen(function(t, kind, _, _, info)
+            heard[#heard + 1] = ("%.2f %s"):format(t, kind) .. (info.anchor and (":" .. info.anchor) or "")
+                .. (info.k and (" k=%d due=%.2f"):format(info.k, math.floor(info.due * 100 + 0.5) / 100) or "")
+        end)
+    end
+    local function stream(from)
+        ctx.addon.Swing.Flush()
+        return table.concat(heard, " | ", from or 1)
+    end
+
+    listenLoad(2.6)
+    ctx.t = 4000
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4000)
+    check("stream: nothing is decided before its hold", #heard, 0)
+    hit(ctx, 4001.2)
+    check("stream: a foreign swing off the due window leaves the bar", state(ctx, 4001.2), "0.54 1.4")
+    check("stream: the fight's first swing anchors; the foreign one is foreign", stream(),
+        "4000.00 main:start | 4001.20 foreign k=1 due=-1.40")
+    hit(ctx, 4002.6)
+    hit(ctx, 4003, "WOUND", 4)
+    check("stream: and moved no due time: the next swing is due 2.6 s after the first", stream(3),
+        "4002.60 main k=1 due=0.00 | 4003.00 spell k=1 due=-2.20")
+    hit(ctx, 4004.8)
+    check("stream: a foreign swing early in the window shows at once", state(ctx, 4004.8), "1.00 2.2")
+    hit(ctx, 4005.3)
+    check("stream: the player's swing nearer the due time takes the window back", state(ctx, 4005.3), "1.00 2.7")
+    check("stream: it is the main swing, the farther one foreign", stream(5),
+        "4004.80 foreign k=1 due=-0.40 | 4005.30 main k=1 due=0.10")
+    ctx.t = 4005.4
+    fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 17364)
+    hit(ctx, 4005.45)
+    check("stream: a hit at a cast is the cast's", stream(7), "4005.45 cast k=1 due=-2.55")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("stream: the fight's line counts the foreign swings",
+        logged("swing: fight swings=3 skipped=2 off=0 period=2.70 speed=2.6 foreign=2"), 1)
+
+    heard = {}
+    ctx.t = 4100
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4100)
+    hit(ctx, 4102)
+    check("stream: a Flurry onset, 0.77 of the period, is the main hand's at once", state(ctx, 4102) .. " | "
+        .. stream(2), "1.00 2.0 | 4102.00 main k=1 due=-0.60")
+    hit(ctx, 4104)
+    hit(ctx, 4104.1)
+    hit(ctx, 4104.35)
+    check("stream: a swing 0.1 s after the player's is foreign, one 0.35 s after it Windfury's", stream(3),
+        "4104.00 main k=1 due=0.00 | 4104.10 foreign k=1 due=-1.90 | 4104.35 extra k=1 due=-1.65")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    heard = {}
+    ctx.t = 4150
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4150)
+    hit(ctx, 4152)
+    hit(ctx, 4152.3)
+    check("stream: a Flurry onset and its Windfury attack 0.3 s later, both in the window: main, then extra", stream(2),
+        "4152.00 main k=1 due=-0.60 | 4152.30 extra k=1 due=-1.70")
+    ctx.t = 4154
+    fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 285)
+    hit(ctx, 4154.05)
+    check("stream: with one weapon an on-next-swing cast's own hit is the cast's", stream(4),
+        "4154.05 cast:next k=1 due=-1.95")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- Timing alone: a foreign swing 0.3 s before the player's in one window takes it, though farther from the due
+    -- time; the player's, in the Windfury band after it, is the extra.
+    heard = {}
+    ctx.t = 4160
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4160)
+    hit(ctx, 4162.3)
+    hit(ctx, 4162.6)
+    check("stream: a foreign swing 0.3 s before the player's on-time one is main, the player's extra", stream(2),
+        "4162.30 main k=1 due=-0.30 | 4162.60 extra k=1 due=-2.00")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- A fight already under way: the first swing comes late, the player's swings mixed with another attacker's.
+    heard = {}
+    ctx.t = 4200
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    for _, t in ipairs({ 4201, 4202.1, 4203.6, 4204.9, 4206.2, 4207, 4207.9, 4208.8 }) do
+        hit(ctx, t)
+    end
+    check("stream: with no anchor, foreign swings mixed in never anchor", state(ctx, 4209) .. "| "
+        .. stream():gsub("%d+%.%d+ foreign", "f"), "0.00 | f | f | f | f | f | f | f | f")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    heard = {}
+    ctx.t = 4300
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4300)
+    for _, t in ipairs({ 4310, 4311, 4312.4, 4313.4, 4314.8, 4315.8, 4317.2, 4318.2 }) do
+        hit(ctx, t)
+    end
+    check("stream: two foreign attackers interleaved, each 2.4 s apart, never form a comb", state(ctx, 4319) .. "| "
+        .. stream(2):gsub("%d+%.%d+ foreign k=%d due=%-?%d+%.%d+", "f"), "0.00 | f | f | f | f | f | f | f | f")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    heard = {}
+    ctx.t = 4400
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4401)
+    hit(ctx, 4403.4)
+    hit(ctx, 4405.8)
+    check("stream: alone, three swings 2.4 s apart comb the main hand back, the gap its period",
+        state(ctx, 4405.8) .. " | " .. stream(), "1.00 2.4 | 4401.00 foreign | 4403.40 foreign | 4405.80 main:comb")
+    hit(ctx, 4408.2)
+    check("stream: and the gate runs on from it", stream(4), "4408.20 main k=1 due=0.00")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- A slow weapon holds longer: a foreign swing 1.1 s early is still held when a 2.5 s weapon's hold would end.
+    listenLoad(3.8)
+    ctx.t = 4500
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4500)
+    hit(ctx, 4502.7)
+    hit(ctx, 4504.25)
+    state(ctx, 4504.6)
+    check("stream: a 3.8 s weapon holds 2.18 s: 1.9 s on, past a 2.5 s weapon's 1.63 s, both swings are held",
+        table.concat(heard, " | "), "4500.00 main:start")
+    state(ctx, 4507)
+    check("stream: then the player's swing at the window's late edge, nearer the due time, is the main hand's",
+        table.concat(heard, " | "), "4500.00 main:start | 4502.70 foreign k=1 due=-1.10 | 4504.25 main k=1 due=0.45")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    listenLoad(2.6, 1.8)
+    line = nil
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Texture" and w.parent == find(ctx, "StatusBar") and w.height == 3 then
+            line = w
+        end
+    end
+    ctx.t = 4600
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4600)
+    hit(ctx, 4600.45)
+    check("stream: with two weapons a first off-hand swing 0.45 s after the main hand's is the off-hand's, not extra",
+        lineAt(4600.45) .. " | " .. stream(), "194.0 | 4600.00 main:start | 4600.45 off k=1 due=-2.15")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
     sw.off = nil
     swingEnv.UnitCastingInfo, swingEnv.UnitChannelInfo = nil, nil
     swingEnv.C_Spell.GetSpellInfo, swingEnv.C_Spell.GetSpellTexture = nil, nil
