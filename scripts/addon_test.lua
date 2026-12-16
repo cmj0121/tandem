@@ -5861,6 +5861,76 @@ do
 end
 
 do
+    local faction = { name = "Darnassus", standing = 6, low = 9000, high = 21000, now = 12000 }
+    local ctx = loadXP({ env = {
+        GetWatchedFactionInfo = function()
+            if faction.name then
+                return faction.name, faction.standing, faction.low, faction.high, faction.now, 69
+            end
+        end,
+        FACTION_STANDING_LABEL6 = "Honored", FACTION_STANDING_LABEL8 = "Exalted",
+        FACTION_BAR_COLORS = { [6] = { r = 0, g = 0.6, b = 0.1 } },
+    } })
+    local function repBar()
+        local n = 0
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "StatusBar" then
+                n = n + 1
+                if n == 2 then
+                    return w
+                end
+            end
+        end
+    end
+    ctx.run("layout on")
+    local bar, rep = ctx.bar(), repBar()
+    check("rep bar: shown 5px under the XP bar, as wide", tostring(rep.shown) .. " " .. rep.height .. " "
+        .. rep.width .. " " .. tostring(rep.points[1][2] == bar) .. " " .. rep.points[1][1] .. " "
+        .. rep.points[1][3] .. " " .. rep.points[1][5], "true 5 480 true TOP BOTTOM -1")
+    check("rep bar: value within the standing", rep.value .. " " .. rep.min .. " " .. rep.max, "3000 0 12000")
+    check("rep bar: coloured by standing", rgb(rep.barColor), "0.00,0.60,0.10")
+    check("rep bar: map info goes under the lowest bar", ctx.addon.XPBar.Frame() == rep, true)
+    rep.scripts.OnEnter(rep)
+    check("rep bar: tooltip", ctx.tip.title .. " / " .. texts(ctx.tip), "Darnassus / Honored 3000 / 12000 (25%)")
+    rep.scripts.OnLeave(rep)
+    faction.now = 15000
+    ctx.fire("UPDATE_FACTION")
+    check("rep bar: UPDATE_FACTION updates", rep.value, 6000)
+    ctx.xp.level = 60
+    ctx.fire("PLAYER_XP_UPDATE")
+    check("rep bar: takes the XP bar's place at the maximum level", tostring(bar.shown) .. " "
+        .. tostring(rep.shown) .. " " .. tostring(rep.points[1][2] == ctx.env.UIParent) .. " " .. rep.points[1][5],
+        "false true true -4")
+    faction.standing, faction.low, faction.high, faction.now = 8, 42000, 42000, 42999
+    ctx.fire("UPDATE_FACTION")
+    check("rep bar: exalted with no span is full", rep.value .. " " .. rep.max .. " " .. rgb(rep.barColor),
+        "1 1 0.00,0.60,0.10")
+    faction.name = nil
+    ctx.fire("UPDATE_FACTION")
+    check("rep bar: hidden with no watched faction", rep.shown, false)
+    check("rep bar: no frame for map info when both hide", ctx.addon.XPBar.Frame(), nil)
+    faction.name = "Darnassus"
+    ctx.run("layout off")
+    check("rep bar: hidden when the layout is off", rep.shown, false)
+end
+
+do
+    local ctx = loadXP({ env = { C_Reputation = { GetWatchedFactionData = function()
+        return { name = "Stormwind", reaction = 5, currentReactionThreshold = 3000, nextReactionThreshold = 9000,
+            currentStanding = 4500 }
+    end } } })
+    ctx.run("layout on")
+    local rep
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "StatusBar" and w ~= ctx.bar() then
+            rep = w
+        end
+    end
+    check("rep bar: C_Reputation watched faction", tostring(rep.shown) .. " " .. rep.value .. " " .. rep.max,
+        "true 1500 6000")
+end
+
+do
     local ctx = loadXP({ env = { GetMaxPlayerLevel = false, MAX_PLAYER_LEVEL = 20 } })
     ctx.run("layout on")
     check("xp bar: MAX_PLAYER_LEVEL when GetMaxPlayerLevel is missing", ctx.bar().shown, false)
