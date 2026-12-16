@@ -17150,6 +17150,117 @@ do
         tostring(ro.Price("R", 2)) .. " " .. tostring(ro.SetPrice("R", 3, { count = 0, at = 1 })), "nil false")
 end
 
+-- Vendor flip: with the AH open, a list update reads the rows whose buyout is below the vendor's price for the stack,
+-- most profit first, into a panel beside the AH frame; a row click buys it when the row still holds the listing, a
+-- moved one rereads the list; Scan all sends a getAll query only when the server allows one. C_AuctionHouse browse
+-- results are listed without buying.
+do
+    local v
+    local sells = { [10] = 50, [11] = 100, [12] = 0, [13] = 30 }
+    local function row(r)
+        local out = { r.name, "icon", r.count }
+        out[10], out[17] = r.buyout, r.item
+        return unpack(out, 1, 17)
+    end
+    local function vload(extra)
+        v = { rows = {}, bids = {}, queries = {}, all = true }
+        local env = {
+            UnitName = function(u) if u == "player" then return "Jaina" end end,
+            GetRealmName = function() return "Realm" end,
+            AuctionFrame = { name = "AuctionFrame" },
+            GetItemInfo = function(id)
+                if sells[id] == nil then return nil end
+                return "Item" .. id, nil, nil, nil, nil, nil, nil, nil, nil, nil, sells[id]
+            end,
+            C_Item = { RequestLoadItemDataByID = function() end },
+            CanSendAuctionQuery = function() return true, v.all end,
+            QueryAuctionItems = function(...) v.queries[#v.queries + 1] = { ... } end,
+            GetNumAuctionItems = function(kind) return kind == "list" and #v.rows or 0 end,
+            GetAuctionItemInfo = function(kind, i)
+                if kind == "list" and v.rows[i] then return row(v.rows[i]) end
+            end,
+            PlaceAuctionBid = function(kind, i, amount) v.bids[#v.bids + 1] = kind .. ":" .. i .. ":" .. amount end,
+        }
+        for k, val in pairs(extra or {}) do env[k] = val end
+        local ctx = loadShaman({ env = env })
+        ctx.fire("PLAYER_LOGIN")
+        function ctx.panel()
+            for _, w in ipairs(ctx.ui.widgets) do
+                if w.name == "TandemVendorFlip" then return w end
+            end
+        end
+        function ctx.labels()
+            local out = {}
+            for _, r in ipairs(ctx.panel().rows) do
+                if r.shown then out[#out + 1] = r.label.text .. " " .. r.profit.text end
+            end
+            return table.concat(out, " | ")
+        end
+        return ctx
+    end
+
+    local ctx = vload()
+    local VF = ctx.addon.VendorFlip
+    check("vendor flip: profit is the stack's vendor price over its buyout", tostring(VF.Flip(10, 3, 100)), "50")
+    check("vendor flip: no profit, no buyout, no sell price, or unknown item is nil",
+        tostring(VF.Flip(10, 1, 50)) .. " " .. tostring(VF.Flip(10, 1, 0)) .. " " .. tostring(VF.Flip(12, 1, 1))
+        .. " " .. tostring(VF.Flip(99, 1, 1)), "nil nil nil nil")
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("vendor flip: nothing made before the AH opens", tostring((ctx.panel())), "nil")
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    local p = ctx.panel()
+    check("vendor flip: the panel sits right of the AH frame", tostring(p.shown) .. " "
+        .. tostring(p.points[1][2] == ctx.env.AuctionFrame) .. " " .. p.points[1][1] .. " " .. p.points[1][3],
+        "true true TOPLEFT TOPRIGHT")
+    check("vendor flip: empty until a list shows", p.summary.text .. " / " .. ctx.labels(), "No flips in this list / ")
+    v.rows = {
+        { item = 10, name = "Linen", count = 3, buyout = 100 },
+        { item = 11, name = "Wool", count = 1, buyout = 150 },
+        { item = 11, name = "Wool", count = 2, buyout = 20 },
+        { item = 13, name = "Junk", count = 1, buyout = 29 },
+        { item = 12, name = "Quest", count = 1, buyout = 1 },
+    }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("vendor flip: flips most profit first", ctx.labels(), "Wool ×2 +1s 80c | Linen ×3 +50c | Junk ×1 +1c")
+    check("vendor flip: summary counts and totals", p.summary.text, "3 to flip, +2s 31c")
+    local first = p.rows[1]
+    first.scripts.OnClick(first)
+    check("vendor flip: a click buys the row at its buyout", table.concat(v.bids, " "), "list:3:20")
+    v.rows[1], v.rows[3] = v.rows[3], v.rows[1]
+    p.rows[2].scripts.OnClick(p.rows[2])
+    check("vendor flip: a moved listing is not bought and the list is reread",
+        #v.bids .. " / " .. ctx.labels(), "1 / Wool ×2 +1s 80c | Linen ×3 +50c | Junk ×1 +1c")
+    check("vendor flip: the reread row is the moved one", p.rows[1].flip.index, 1)
+    p.scan.scripts.OnClick(p.scan)
+    check("vendor flip: Scan all sends a getAll query", #v.queries .. " " .. tostring(v.queries[1][7]), "1 true")
+    v.all = false
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("vendor flip: Scan all shows its wait while the server refuses", p.scan.text, "Scan all (wait)")
+    p.scan.scripts.OnClick(p.scan)
+    check("vendor flip: no getAll while refused", #v.queries, 1)
+    ctx.fire("AUCTION_HOUSE_CLOSED")
+    check("vendor flip: closing hides the panel", p.shown, false)
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("vendor flip: a list while closed is ignored", #VF.List(), 0)
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    check("vendor flip: reopening reuses the panel, empty", tostring(ctx.panel() == p) .. " " .. ctx.labels(),
+        "true ")
+
+    ctx = vload({ AuctionFrame = false, AuctionHouseFrame = { name = "AuctionHouseFrame" },
+        QueryAuctionItems = false, GetAuctionItemInfo = false,
+        C_AuctionHouse = { GetBrowseResults = function()
+            return { { itemKey = { itemID = 11 }, minPrice = 40, totalQuantity = 5 },
+                { itemKey = { itemID = 10 }, minPrice = 60, totalQuantity = 1 } }
+        end } })
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    p = ctx.panel()
+    check("vendor flip: C_AuctionHouse browse results list the lowest unit price", ctx.labels(), "Item11 ×1 +60c")
+    p.rows[1].scripts.OnClick(p.rows[1])
+    check("vendor flip: browse flips are not bought from the panel", #v.bids, 0)
+
+end
+
 if failures > 0 then
     os.exit(1)
 end

@@ -121,21 +121,7 @@ local function addRecipes(tooltip, id)
     end
 end
 
--- Returns copper as the client's money text, else as gold, silver and copper text; a negative amount gets a minus.
-local function money(copper)
-    copper = math.floor(copper + 0.5)
-    local sign, n = copper < 0 and "-" or "", math.abs(copper)
-    local text = call(_G.GetMoneyString, n)
-    if type(text) ~= "string" or text == "" then
-        text = call(_G.GetCoinTextureString, n)
-    end
-    if type(text) ~= "string" or text == "" then
-        local g, s, c = math.floor(n / 10000), math.floor(n / 100) % 100, n % 100
-        text = g > 0 and L["%dg %ds %dc"]:format(g, s, c) or s > 0 and L["%ds %dc"]:format(s, c)
-            or L["%dc"]:format(c)
-    end
-    return sign .. text
-end
+local money = ns.View.Money
 
 -- Returns how long ago the time at was, in minutes, hours or days.
 local function age(at)
