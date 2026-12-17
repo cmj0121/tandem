@@ -14332,12 +14332,12 @@ local MACRO_NAMES = {
         [8050] = "Flame Shock", [66844] = "Call of the Spirits", [36936] = "Totemic Recall",
         [16188] = "Nature's Swiftness", [324] = "Lightning Shield", [408510] = "Water Shield",
         [131] = "Water Breathing", [546] = "Water Walking", [2645] = "Ghost Wolf", [580] = "Timber Wolf",
-        [370] = "Purge", [8143] = "Tremor Totem", [8177] = "Grounding Totem" },
+        [370] = "Purge", [8143] = "Tremor Totem", [8177] = "Grounding Totem", [425336] = "Prophet's Wrath" },
     zhTW = { [526] = "解毒術", [2870] = "祛病術", [17364] = "風暴打擊", [556] = "星界傳送", [66842] = "元素召喚",
         [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波", [403] = "閃電箭", [421] = "閃電鏈",
         [8042] = "地震術", [8050] = "烈焰震擊", [66844] = "靈魂召喚", [36936] = "圖騰召回", [16188] = "自然迅捷",
         [324] = "閃電之盾", [408510] = "水之盾", [131] = "水下呼吸", [546] = "水上行走", [2645] = "幽魂之狼",
-        [580] = "森林狼", [370] = "淨化術", [8143] = "戰慄圖騰", [8177] = "根基圖騰" },
+        [580] = "森林狼", [370] = "淨化術", [8143] = "戰慄圖騰", [8177] = "根基圖騰", [425336] = "先知之怒" },
 }
 local function loadClassMacros(opts)
     opts = opts or {}
@@ -14479,9 +14479,10 @@ do
     ctx.known[17364] = true
     ctx.list()
     local text = debugText(ctx.env)
-    check("class macros debug: the stormstrike known line", text:match("class macros: stormstrike known=false")
-        ~= nil, true)
-    check("class macros debug: logged once per login", select(2, text:gsub("stormstrike known", "")), 1)
+    check("class macros debug: the stormstrike known lines", tostring(text:match("class macros: stormstrike 17364 "
+        .. "known=false") ~= nil) .. " " .. tostring(text:match("class macros: stormstrike 425336 known=false") ~= nil),
+        "true true")
+    check("class macros debug: logged once per login", select(2, text:gsub("stormstrike %d+ known", "")), 2)
     check("class macros debug: each totems spell logged, 66843 even with 66842 unknown",
         tostring(text:match("class macros: totems 66842 known=false") ~= nil) .. " "
             .. tostring(text:match("class macros: totems 66843 known=false") ~= nil), "true true")
@@ -14648,6 +14649,31 @@ do
     check("zhTW purge: localized rank text", l[2].body, "#showtooltip\n/cast [btn:2][mod:shift] 地震術(等級 1); 淨化術")
     check("zhTW purge/ground: pair descriptions", l[2].description .. " | " .. l[3].description, "左鍵或按鍵對目標"
         .. "施放淨化術，右鍵或 Shift 加按鍵施放等級 1 地震術 | 左鍵或按鍵施放根基圖騰，右鍵或 Shift 加按鍵施放戰慄圖騰")
+end
+
+-- The stormstrike entry with the talent 425336 known: that strike on a right click or with Shift, the tooltip
+-- following the clause that would cast; Stormstrike alone keeps its old body.
+do
+    local ctx = loadClassMacros()
+    ctx.known[425336] = true
+    check("stormstrike: not shown with only the second strike", ctx.ids(), "")
+    ctx.known[17364] = true
+    local e = ctx.list()[1]
+    check("stormstrike: pair fields", table.concat({ e.title, e.icon, e.macro, e.body }, " | "), "Stormstrike / "
+        .. "Prophet's Wrath | icon17364 | Tandem Stormstrike | #showtooltip\n/targetenemy [noharm][dead]\n"
+        .. "/startattack [harm]\n/cast [btn:2][mod:shift] Prophet's Wrath; Stormstrike")
+    check("stormstrike: pair description names the strike", e.description, "Switches to the nearest enemy when "
+        .. "your target is missing, dead or friendly (it may be one not yet fighting), starts attacking and casts "
+        .. "Stormstrike, or Prophet's Wrath on a right click or Shift with your key")
+end
+
+do
+    local ctx = loadClassMacros({ locale = "zhTW" })
+    ctx.known[17364], ctx.known[425336] = true, true
+    local e = ctx.list()[1]
+    check("zhTW stormstrike: pair description", e.description, "目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是"
+        .. "還沒開打的怪），開始攻擊並施放風暴打擊；右鍵或 Shift 加按鍵改施放先知之怒")
+    check("zhTW stormstrike: body fits the 255-byte macro limit", #e.body <= 255, true)
 end
 
 -- The wolf entry (wolf D1, D2): Ghost Wolf on a plain click, the mount on a right click or with Shift (out of Ghost

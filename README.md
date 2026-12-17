@@ -749,7 +749,8 @@ entry you have learned:
   `Purge not learned yet`. The rank comes from the client's own rank text; when the client gives none, the macro casts
   your highest Earth Shock.
 - `Stormstrike` switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet
-  fighting), starts attacking and casts Stormstrike.
+  fighting), starts attacking and casts Stormstrike. Once you also know the talent strike 425336 (先知之怒 on a zhTW
+  client), a right click or Shift with its key casts that strike instead, and the macro's icon follows the modifier.
 - `Water Shield / Lightning Shield`, once you know Lightning Shield, casts Water Shield on a left click or its key and
   Lightning Shield on a right click or Shift with its key, and shows Water Shield's icon. Until you learn Water Shield
   the row shows only `Lightning Shield`, every click casts Lightning Shield, and the tooltip says
@@ -775,9 +776,9 @@ entry you have learned:
   `No Hearthstone in your bags`.
 
 An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Purge`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`, `Tandem Wolf`) gets the
-modifier only while that modifier+key combination is not bound to anything else; by default Shift+1 to Shift+6 switch
-action bar pages, so with the macro on keys 1 to 6 those reach the bar pages instead.
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Purge`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`,
+`Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else; by default
+Shift+1 to Shift+6 switch action bar pages, so with the macro on keys 1 to 6 those reach the bar pages instead.
 
 Click a row: it casts that entry, becomes the button's pick and the list closes. `Astral Recall` is the exception: it
 casts and closes the list but never becomes the pick. The pick is saved per character, so

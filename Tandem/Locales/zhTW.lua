@@ -121,6 +121,10 @@ L["Left-click or your key casts Tremor Totem, right-click or Shift with your key
     "左鍵或按鍵施放戰慄圖騰，右鍵或 Shift 加按鍵施放根基圖騰"
 L["Grounding Totem not learned yet"] = "尚未學會根基圖騰"
 L["Switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet fighting), "
+    .. "starts attacking and casts Stormstrike, or %s on a right click or Shift with your key"] =
+    "目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是還沒開打的怪），開始攻擊並施放風暴打擊；右鍵或 Shift 加按鍵"
+    .. "改施放%s"
+L["Switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet fighting), "
     .. "starts attacking and casts Stormstrike"] =
     "目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是還沒開打的怪），開始攻擊並施放風暴打擊"
 L["Left-click casts Astral Recall, or uses your Hearthstone while it is on cooldown; right-click uses your "
