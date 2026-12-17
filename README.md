@@ -749,8 +749,9 @@ entry you have learned:
   `Frost Shock not learned yet`. The rank comes from the client's own rank text; when the client gives none, the macro
   casts your highest rank.
 - `Stormstrike` switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet
-  fighting), starts attacking and casts Stormstrike. Once you also know the talent strike 425336 (先知之怒 on a zhTW
-  client), a right click or Shift with its key casts that strike instead, and the macro's icon follows the modifier.
+  fighting), starts attacking and casts Stormstrike; without the mana for it you still start attacking. Once
+  you also know the talent strike 425336 (先知之怒 on a zhTW client), a right click or Shift with its key
+  casts that strike instead, and the macro's icon follows the modifier.
 - `Water Shield / Lightning Shield`, once you know Lightning Shield, casts Water Shield on a left click or its key and
   Lightning Shield on a right click or Shift with its key, and shows Water Shield's icon. Until you learn Water Shield
   the row shows only `Lightning Shield`, every click casts Lightning Shield, and the tooltip says

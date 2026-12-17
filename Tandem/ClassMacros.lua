@@ -8,10 +8,11 @@ ns.ClassMacros = ClassMacros
 local Cure = ns.Cure
 local call = ns.Store.Call
 
-local STORMSTRIKE = "#showtooltip %s\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast %s"
+-- Attacking is started again after the cast: with too little mana the cast fails and the first start does not hold.
+local STORMSTRIKE = "#showtooltip %s\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast %s\n/startattack [harm]"
 -- The same with a second strike on a right click or with Shift, the tooltip following the clause that would cast.
 local STORMSTRIKE_PAIR = "#showtooltip\n/targetenemy [noharm][dead]\n/startattack [harm]\n"
-    .. "/cast [btn:2][mod:shift] %s; %s"
+    .. "/cast [btn:2][mod:shift] %s; %s\n/startattack [harm]"
 -- Nature's Swiftness, then Healing Wave on the friendly living target, else the player; Lightning Bolt instead on a
 -- right click or with Shift.
 local SWIFT = "#showtooltip\n/cast %s\n/cast [btn:2][mod:shift] %s; [@target,help,nodead][@player] %s"
