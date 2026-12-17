@@ -208,8 +208,9 @@ end
 local function onChange(layoutOn)
     on = layoutOn and ns.Check.Ready("XP bar")
     if on then
-        for _, name in ipairs({ "MainStatusTrackingBarContainer", "SecondaryStatusTrackingBarContainer",
-            "MainMenuExpBar" }) do
+        -- The manager too: entering a battleground swaps its bars (honor) and fades the containers back in.
+        for _, name in ipairs({ "StatusTrackingBarManager", "MainStatusTrackingBarContainer",
+            "SecondaryStatusTrackingBarContainer", "MainMenuExpBar" }) do
             if type(_G[name]) == "table" then
                 ns.Layout.Conceal(name)
             end

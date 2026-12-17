@@ -5860,6 +5860,38 @@ do
     check("xp bar: shown again, one bar", tostring(bar.shown) .. " " .. tostring(ctx.bar() == bar), "true true")
 end
 
+-- Entering a battleground swaps Blizzard's status bars in and fades their containers back: the manager is faded too,
+-- and the bars are faded again 3 s after entering the world and on an honor update.
+do
+    local after = {}
+    local ctx = loadXP({ frames = { "StatusTrackingBarManager", "MainStatusTrackingBarContainer",
+        "SecondaryStatusTrackingBarContainer" },
+        env = { C_Timer = { After = function(delay, fn) after[#after + 1] = { delay = delay, fn = fn } end,
+            NewTicker = function() return { Cancel = function() end } end } } })
+    ctx.run("layout on")
+    local frames = ctx.state.frames
+    check("bg status bar: the manager is faded", frames.StatusTrackingBarManager.alpha, 0)
+    after = {}
+    frames.StatusTrackingBarManager.alpha, frames.SecondaryStatusTrackingBarContainer.alpha = 1, 1
+    ctx.fire("PLAYER_ENTERING_WORLD")
+    local delays = {}
+    for _, a in ipairs(after) do
+        delays[#delays + 1] = a.delay
+    end
+    check("bg status bar: entering the world schedules a refade", table.concat(delays, " "):match("3") ~= nil, true)
+    frames.SecondaryStatusTrackingBarContainer.alpha = 1
+    for _, a in ipairs(after) do
+        if a.delay == 3 then a.fn() end
+    end
+    check("bg status bar: the delayed refade fades the bars shown after loading",
+        frames.SecondaryStatusTrackingBarContainer.alpha, 0)
+    frames.MainStatusTrackingBarContainer.alpha = 1
+    ctx.fire("HONOR_XP_UPDATE")
+    check("bg status bar: an honor update fades them again", frames.MainStatusTrackingBarContainer.alpha, 0)
+    ctx.run("layout off")
+    check("bg status bar: the manager is restored", frames.StatusTrackingBarManager.alpha, 1)
+end
+
 do
     local faction = { name = "Darnassus", standing = 6, low = 9000, high = 21000, now = 12000 }
     local ctx = loadXP({ env = {
