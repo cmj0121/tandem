@@ -675,7 +675,9 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
 
 按住 Shift、Alt 或 Ctrl 加按鍵會改做別的事的項目（`Tandem Cure`、`Tandem Totems`、`Tandem Heal`、`Tandem Swift`、`Tandem Bolt`、
 `Tandem Shocks`、`Tandem Stormstrike`、`Tandem Rank1`、`Tandem Shield`、`Tandem Ground`、`Tandem Water`、`Tandem Wolf`），只有在該組合鍵沒有綁定其他功能時才收得到修飾鍵；
-預設 Shift+1 到 Shift+6 用來切換快捷列頁面，因此巨集放在 1 到 6 鍵時，這些組合會切換頁面而不是施放巨集。
+遊戲預設把 Shift+1 到 Shift+6 綁定為切換快捷列頁面；只要對應的數字鍵綁定在主快捷列的格子，Tandem 會在登入時讓它們改為按下該格子，因此會施放巨集的 Shift
+法術（格子裡是一般法術時也會施放）。你儲存的按鍵設定不會被更改，你綁定到其他功能的 Shift 組合鍵也會保留，Shift 加滑鼠滾輪仍可切換頁面。
+更改按鍵設定後，請用 `/reload` 套用；在戰鬥中 `/reload` 則等戰鬥結束才生效。
 
 點擊一列：施放該項目，它成為按鈕選用的巨集，清單隨即關閉。`星界傳送` 例外：它會施放並關閉清單，但絕不會成為選用的巨集。選擇依角色儲存，因此 `/reload` 後仍會保留；它的法術不再
 可用時，改用第一個項目。[`/tandem check`](#tandem-check) 的 `Class macros` 這行為 `ok` 時，戰鬥中也能這樣選；沒有時

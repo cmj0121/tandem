@@ -29,6 +29,7 @@ Layout.lua
 Debug.lua
 XPBar.lua
 BagButton.lua
+ShiftKeys.lua
 Macro.lua
 Rod.lua
 Cure.lua

@@ -6650,6 +6650,42 @@ do
         "/click MainMenuBarBackpackButton")
 end
 
+-- Shift with a number key: every Shift key still bound to an action bar page presses its plain key's action button.
+do
+    local binds, cleared = {}, 0
+    local pages = { ACTIONPAGE1 = { "SHIFT-1" }, ACTIONPAGE3 = { "SHIFT-3", "CTRL-3" }, ACTIONPAGE4 = { "SHIFT-F" },
+        ACTIONPAGE5 = { "F5" }, ACTIONPAGE6 = { "SHIFT-6" } }
+    local actions = { ["1"] = "ACTIONBUTTON1", ["3"] = "ACTIONBUTTON3", F = "JUMP", ["6"] = "" }
+    local env = {
+        GetBindingKey = function(action) return unpack(pages[action] or {}) end,
+        GetBindingAction = function(key) return actions[key] end,
+        SetOverrideBinding = function(owner, priority, key, action)
+            binds[#binds + 1] = type(owner) .. " " .. tostring(priority) .. " " .. key .. ">" .. action
+        end,
+        ClearOverrideBindings = function() cleared = cleared + 1 end,
+    }
+    local ctx = loadBags({ env = env })
+    ctx.fire("PLAYER_LOGIN")
+    check("shift keys: only a Shift page key whose plain key is an action button is overridden",
+        table.concat(binds, " | ") .. " " .. cleared,
+        "table false SHIFT-1>ACTIONBUTTON1 | table false SHIFT-3>ACTIONBUTTON3 1")
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    check("shift keys: nothing pending, combat end binds nothing again", #binds, 2)
+
+    binds = {}
+    ctx.state.combat = true
+    ctx.fire("PLAYER_LOGIN")
+    check("shift keys: no binding change in combat", #binds, 0)
+    ctx.state.combat = false
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    check("shift keys: bound when combat ends", #binds, 2)
+
+    binds = {}
+    pages = {}
+    ctx.fire("PLAYER_LOGIN")
+    check("shift keys: no page key bound changes nothing", #binds, 0)
+end
+
 -- The bag row in combat: the bag icon is secure, so only its count changes; the row is laid out again and the
 -- macro set once combat ends.
 do
@@ -14687,7 +14723,7 @@ local WOLF_HEAD = "#showtooltip\n/cast [nomounted,nobtn:2,nomod:shift] Ghost Wol
     .. "/cancelform [form,btn:2][form,mod:shift]\n"
 local WOLF_ONLY = "#showtooltip\n/cast [nomounted] Ghost Wolf\n/dismount [mounted]"
 local WOLF_DESCRIPTION = "Left-click or your key casts Ghost Wolf; right-click summons your mount, leaving Ghost Wolf "
-    .. "first (Shift with your key too, unless Shift switches your bar page); while mounted it dismounts"
+    .. "first (Shift with your key too); while mounted it dismounts"
 
 local function wolfEntry(ctx)
     for _, e in ipairs(ctx.list()) do
@@ -14766,7 +14802,7 @@ do
         .. "/cancelform [form,btn:2][form,mod:shift]\n/cast [nomounted,btn:2][nomounted,mod:shift] 森林狼\n"
         .. "/dismount [mounted]")
     check("zhTW wolf: description", e.description, "左鍵或按鍵施放幽魂之狼；右鍵召喚坐騎，會先解除幽魂之狼（Shift "
-        .. "加按鍵亦可，除非 Shift 會切換快捷列頁面）；騎乘中則下坐騎")
+        .. "加按鍵亦可）；騎乘中則下坐騎")
     ctx.mounts = nil
     check("zhTW wolf: note", wolfEntry(ctx).note, "找不到坐騎")
 end
