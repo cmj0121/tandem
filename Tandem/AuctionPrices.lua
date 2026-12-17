@@ -13,9 +13,9 @@ local _, ns = ...
 local AuctionPrices = {}
 ns.AuctionPrices = AuctionPrices
 
-local FRESH, TICK, TIMEOUT, PER_ITEM_ROWS, LOG_MAX = 3600, 0.5, 5, 50, 400
+local FRESH, TICK, TIMEOUT, PER_ITEM_ROWS, LOG_MAX, NAME_WAIT = 3600, 0.5, 5, 50, 400, 10
 AuctionPrices.FRESH, AuctionPrices.TICK, AuctionPrices.TIMEOUT = FRESH, TICK, TIMEOUT
-AuctionPrices.PER_ITEM_ROWS, AuctionPrices.LOG_MAX = PER_ITEM_ROWS, LOG_MAX
+AuctionPrices.PER_ITEM_ROWS, AuctionPrices.LOG_MAX, AuctionPrices.NAME_WAIT = PER_ITEM_ROWS, LOG_MAX, NAME_WAIT
 
 AuctionPrices.EVENTS = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_ITEM_LIST_UPDATE",
     "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_UPDATED", "ADDON_ACTION_BLOCKED",
@@ -28,6 +28,8 @@ local enabled = false
 local noneLogged = false
 -- This visit's backend, queue of item ids, waited query { item, sentAt, path }, ticker and results.
 local backend, queue, waiting, ticker, timerDead, scanned
+-- When each nameless item was first passed over this visit.
+local nameless = {}
 local button
 
 local function log(what)
@@ -237,24 +239,41 @@ local function finish()
     updateButton()
 end
 
--- Sends the next queued item over path ("timer" or "click"); an item whose name is not loaded is skipped this visit
--- on the legacy API, which searches by name.
+local function requestItem(item)
+    call(type(_G.C_Item) == "table" and _G.C_Item.RequestLoadItemDataByID or nil, item)
+end
+
+-- Sends the first queued item whose name is loaded over path ("timer" or "click"): on Forever's C_AuctionHouse a
+-- search for an item the client has not cached never answers, so every API waits for the name. A nameless item stays
+-- queued, requested again, until NAME_WAIT seconds after it was first passed over, then is dropped this visit.
 function sendNext(path)
-    while #queue > 0 do
-        local item = table.remove(queue, 1)
+    for i, item in ipairs(queue) do
         local name = itemName(item)
-        if backend.needsName and not name then
-            call(type(_G.C_Item) == "table" and _G.C_Item.RequestLoadItemDataByID or nil, item)
-            log("no name " .. item)
-        else
+        if name then
+            table.remove(queue, i)
             waiting = { item = item, sentAt = clock(), path = path }
-            log(("send %d %s %s"):format(item, name or "?", path))
+            log(("send %d %s %s"):format(item, name, path))
             backend.send(item, name)
             updateButton()
             return
         end
     end
-    finish()
+    local now, kept = clock(), {}
+    for _, item in ipairs(queue) do
+        nameless[item] = nameless[item] or now
+        if now - nameless[item] >= NAME_WAIT then
+            log("no name " .. item)
+        else
+            requestItem(item)
+            kept[#kept + 1] = item
+        end
+    end
+    queue = kept
+    if #queue == 0 then
+        finish()
+    else
+        updateButton()
+    end
 end
 
 local function killTimer()
@@ -292,7 +311,13 @@ local function onShow()
         return
     end
     log("api " .. backend.name)
-    queue = AuctionPrices.Queue(tonumber((call(_G.time))) or 0)
+    queue, nameless = AuctionPrices.Queue(tonumber((call(_G.time))) or 0), {}
+    -- Ask for every queued item now, so its name has loaded by its turn.
+    for _, item in ipairs(queue) do
+        if not itemName(item) then
+            requestItem(item)
+        end
+    end
     if #queue == 0 then
         finish()
         return
