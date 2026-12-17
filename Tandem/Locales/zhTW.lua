@@ -110,11 +110,9 @@ L["Chain Lightning not learned yet"] = "尚未學會閃電鏈"
 L["Left-click or your key casts Earth Shock on your target, right-click or Shift with your key casts Flame Shock"] =
     "左鍵或按鍵對目標施放地震術，右鍵或 Shift 加按鍵施放烈焰震擊"
 L["Flame Shock not learned yet"] = "尚未學會烈焰震擊"
-L["Left-click or your key casts Purge on your target, right-click or Shift with your key casts rank 1 Earth Shock"] =
-    "左鍵或按鍵對目標施放淨化術，右鍵或 Shift 加按鍵施放等級 1 地震術"
-L["Left-click or your key casts rank 1 Earth Shock on your target, right-click or Shift with your key casts Purge"] =
-    "左鍵或按鍵對目標施放等級 1 地震術，右鍵或 Shift 加按鍵施放淨化術"
-L["Purge not learned yet"] = "尚未學會淨化術"
+L["Left-click or your key casts rank 1 Earth Shock on your target, right-click or Shift with your key casts rank 1 "
+    .. "Frost Shock"] = "左鍵或按鍵對目標施放等級 1 地震術，右鍵或 Shift 加按鍵施放等級 1 冰霜震擊"
+L["Frost Shock not learned yet"] = "尚未學會冰霜震擊"
 L["Left-click or your key casts Grounding Totem, right-click or Shift with your key casts Tremor Totem"] =
     "左鍵或按鍵施放根基圖騰，右鍵或 Shift 加按鍵施放戰慄圖騰"
 L["Left-click or your key casts Tremor Totem, right-click or Shift with your key casts Grounding Totem"] =

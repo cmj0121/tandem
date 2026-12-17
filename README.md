@@ -743,11 +743,11 @@ entry you have learned:
 - `Earth Shock / Flame Shock`, once you know Earth Shock, casts Earth Shock on your target on a left click or its key
   and Flame Shock on a right click or Shift with its key. Until you learn Flame Shock the row shows only `Earth Shock`,
   every click casts Earth Shock, and the tooltip says `Flame Shock not learned yet`.
-- `Purge / Earth Shock`, once you know Earth Shock, casts Purge on your target on a left click or its key and rank 1
-  Earth Shock on a right click or Shift with its key, a cheap interrupt, and shows Purge's icon. Until you learn Purge
-  (level 12) the row shows only `Earth Shock`, every click casts rank 1 Earth Shock, and the tooltip says
-  `Purge not learned yet`. The rank comes from the client's own rank text; when the client gives none, the macro casts
-  your highest Earth Shock.
+- `Earth Shock / Frost Shock` (`Tandem Rank1`), once you know Earth Shock, casts rank 1 Earth Shock on your target on a
+  left click or its key and rank 1 Frost Shock on a right click or Shift with its key: a cheap interrupt and a cheap
+  slow. Until you learn Frost Shock (level 20) every click casts rank 1 Earth Shock and the tooltip says
+  `Frost Shock not learned yet`. The rank comes from the client's own rank text; when the client gives none, the macro
+  casts your highest rank.
 - `Stormstrike` switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet
   fighting), starts attacking and casts Stormstrike. Once you also know the talent strike 425336 (先知之怒 on a zhTW
   client), a right click or Shift with its key casts that strike instead, and the macro's icon follows the modifier.
@@ -776,7 +776,7 @@ entry you have learned:
   `No Hearthstone in your bags`.
 
 An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Purge`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`,
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Rank1`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`,
 `Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else; by default
 Shift+1 to Shift+6 switch action bar pages, so with the macro on keys 1 to 6 those reach the bar pages instead.
 

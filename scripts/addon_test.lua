@@ -14332,12 +14332,12 @@ local MACRO_NAMES = {
         [8050] = "Flame Shock", [66844] = "Call of the Spirits", [36936] = "Totemic Recall",
         [16188] = "Nature's Swiftness", [324] = "Lightning Shield", [408510] = "Water Shield",
         [131] = "Water Breathing", [546] = "Water Walking", [2645] = "Ghost Wolf", [580] = "Timber Wolf",
-        [370] = "Purge", [8143] = "Tremor Totem", [8177] = "Grounding Totem", [425336] = "Prophet's Wrath" },
+        [8056] = "Frost Shock", [8143] = "Tremor Totem", [8177] = "Grounding Totem", [425336] = "Prophet's Wrath" },
     zhTW = { [526] = "解毒術", [2870] = "祛病術", [17364] = "風暴打擊", [556] = "星界傳送", [66842] = "元素召喚",
         [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波", [403] = "閃電箭", [421] = "閃電鏈",
         [8042] = "地震術", [8050] = "烈焰震擊", [66844] = "靈魂召喚", [36936] = "圖騰召回", [16188] = "自然迅捷",
         [324] = "閃電之盾", [408510] = "水之盾", [131] = "水下呼吸", [546] = "水上行走", [2645] = "幽魂之狼",
-        [580] = "森林狼", [370] = "淨化術", [8143] = "戰慄圖騰", [8177] = "根基圖騰", [425336] = "先知之怒" },
+        [580] = "森林狼", [8056] = "冰霜震擊", [8143] = "戰慄圖騰", [8177] = "根基圖騰", [425336] = "先知之怒" },
 }
 local function loadClassMacros(opts)
     opts = opts or {}
@@ -14603,52 +14603,54 @@ do
         "左鍵或按鍵施放水之盾，右鍵或 Shift 加按鍵施放閃電之盾")
 end
 
--- The purge and ground entries: shown once the first spell is known, the one-spell body until the second is known;
--- purge's Earth Shock carries the client's rank text, the plain name when the client gives none.
+-- The rank1 and ground entries: shown once the first spell is known, the one-spell body until the second is known;
+-- rank1's shocks carry the client's rank text, the plain names when the client gives none.
 do
     local ctx = loadClassMacros()
-    ctx.known[370], ctx.known[8177] = true, true
-    check("purge/ground: not shown with only the second spell", ctx.ids(), "")
-    ctx.known[370], ctx.known[8177] = nil, nil
+    ctx.known[8056], ctx.known[8177] = true, true
+    check("rank1/ground: not shown with only the second spell", ctx.ids(), "")
+    ctx.known[8056], ctx.known[8177] = nil, nil
     ctx.known[8042], ctx.known[8143], ctx.known[324] = true, true, true
-    check("purge/ground: purge after shocks, ground after shield", ctx.ids(), "shocks,purge,shield,ground")
+    check("rank1/ground: rank1 after shocks, ground after shield", ctx.ids(), "shocks,rank1,shield,ground")
     local function fields(e)
         return table.concat({ e.title, e.icon, e.macro, tostring(e.note), e.body }, " | ")
     end
     local l = ctx.list()
-    check("purge: one-spell fields, no rank text", fields(l[2]), "Earth Shock | icon8042 | Tandem Purge | Purge not "
-        .. "learned yet | #showtooltip\n/cast Earth Shock")
+    check("rank1: one-spell fields, no rank text", fields(l[2]), "Earth Shock | icon8042 | Tandem Rank1 | Frost Shock "
+        .. "not learned yet | #showtooltip\n/cast Earth Shock")
     check("ground: one-spell fields", fields(l[4]), "Tremor Totem | icon8143 | Tandem Ground | Grounding Totem not "
         .. "learned yet | #showtooltip\n/cast Tremor Totem")
     ctx.subtext = { [8042] = "Rank 1" }
-    ctx.known[370], ctx.known[8177] = true, true
+    check("rank1: one-spell body at rank 1", ctx.list()[2].body, "#showtooltip\n/cast Earth Shock(Rank 1)")
+    ctx.subtext = { [8042] = "Rank 1", [8056] = "Rank 1" }
+    ctx.known[8056], ctx.known[8177] = true, true
     l = ctx.list()
-    check("purge: pair fields lead with Purge, Shift casts rank 1 Earth Shock", fields(l[2]), "Purge / Earth Shock | "
-        .. "icon370 | Tandem Purge | nil | #showtooltip\n/cast [btn:2][mod:shift] Earth Shock(Rank 1); Purge")
+    check("rank1: pair fields, both shocks at rank 1", fields(l[2]), "Earth Shock / Frost Shock | icon8042 | Tandem "
+        .. "Rank1 | nil | #showtooltip\n/cast [btn:2][mod:shift] Frost Shock(Rank 1); Earth Shock(Rank 1)")
     check("ground: pair fields lead with Grounding Totem", fields(l[4]), "Grounding Totem / Tremor Totem | icon8177 | "
         .. "Tandem Ground | nil | #showtooltip\n/cast [btn:2][mod:shift] Tremor Totem; Grounding Totem")
     check("shocks: Earth Shock keeps its highest rank", l[1].body, "#showtooltip\n/cast Earth Shock")
-    check("purge/ground: descriptions", l[2].description .. " | " .. l[4].description, "Left-click or your key casts "
-        .. "Purge on your target, right-click or Shift with your key casts rank 1 Earth Shock | Left-click or your key "
-        .. "casts Grounding Totem, right-click or Shift with your key casts Tremor Totem")
-    ctx.subtext = { [8042] = "" }
-    check("purge: empty rank text gives the plain name", ctx.list()[2].body, "#showtooltip\n/cast "
-        .. "[btn:2][mod:shift] Earth Shock; Purge")
+    check("rank1/ground: descriptions", l[2].description .. " | " .. l[4].description, "Left-click or your key casts "
+        .. "rank 1 Earth Shock on your target, right-click or Shift with your key casts rank 1 Frost Shock | "
+        .. "Left-click or your key casts Grounding Totem, right-click or Shift with your key casts Tremor Totem")
+    ctx.subtext = { [8042] = "", [8056] = "" }
+    check("rank1: empty rank text gives the plain names", ctx.list()[2].body, "#showtooltip\n/cast "
+        .. "[btn:2][mod:shift] Frost Shock; Earth Shock")
 end
 
 do
     local ctx = loadClassMacros({ locale = "zhTW" })
     ctx.known[8042], ctx.known[8143] = true, true
     local l = ctx.list()
-    check("zhTW purge/ground: one-spell notes and descriptions", table.concat({ l[2].note, l[2].description,
-        l[3].note, l[3].description }, " | "), "尚未學會淨化術 | 左鍵或按鍵對目標施放等級 1 地震術，右鍵或 Shift 加按鍵"
-        .. "施放淨化術 | 尚未學會根基圖騰 | 左鍵或按鍵施放戰慄圖騰，右鍵或 Shift 加按鍵施放根基圖騰")
-    ctx.subtext = { [8042] = "等級 1" }
-    ctx.known[370], ctx.known[8177] = true, true
+    check("zhTW rank1/ground: one-spell notes and descriptions", table.concat({ l[2].note, l[2].description,
+        l[3].note, l[3].description }, " | "), "尚未學會冰霜震擊 | 左鍵或按鍵對目標施放等級 1 地震術，右鍵或 Shift 加"
+        .. "按鍵施放等級 1 冰霜震擊 | 尚未學會根基圖騰 | 左鍵或按鍵施放戰慄圖騰，右鍵或 Shift 加按鍵施放根基圖騰")
+    ctx.subtext = { [8042] = "等級 1", [8056] = "等級 1" }
+    ctx.known[8056], ctx.known[8177] = true, true
     l = ctx.list()
-    check("zhTW purge: localized rank text", l[2].body, "#showtooltip\n/cast [btn:2][mod:shift] 地震術(等級 1); 淨化術")
-    check("zhTW purge/ground: pair descriptions", l[2].description .. " | " .. l[3].description, "左鍵或按鍵對目標"
-        .. "施放淨化術，右鍵或 Shift 加按鍵施放等級 1 地震術 | 左鍵或按鍵施放根基圖騰，右鍵或 Shift 加按鍵施放戰慄圖騰")
+    check("zhTW rank1: localized rank text", l[2].body, "#showtooltip\n/cast [btn:2][mod:shift] 冰霜震擊(等級 1); "
+        .. "地震術(等級 1)")
+    check("zhTW ground: pair description", l[3].description, "左鍵或按鍵施放根基圖騰，右鍵或 Shift 加按鍵施放戰慄圖騰")
 end
 
 -- The stormstrike entry with the talent 425336 known: that strike on a right click or with Shift, the tooltip
@@ -14822,7 +14824,7 @@ do
     ctx.known[421], ctx.known[8050] = nil, nil
     ctx.known[403], ctx.known[8042] = true, true
     check("bolt/shocks: in order once the first spell is known", ctx.ids(),
-        "cure,totems,heal,bolt,shocks,purge,stormstrike,recall")
+        "cure,totems,heal,bolt,shocks,rank1,stormstrike,recall")
     local l = ctx.list()
     local function fields(e)
         return table.concat({ e.title, e.icon, e.macro, #e.kinds, tostring(e.note) }, " | ")
