@@ -261,21 +261,14 @@ ClassMacros.ENTRIES = {
             end,
         },
         {
-            id = "purge", spells = { 8042, 370 }, optional = 2, lead = 2, macro = "Tandem Purge", kinds = {},
-            logKnown = true,
-            description = function(names)
-                if names[2] then
-                    return "Left-click or your key casts Purge on your target, right-click or Shift with your key "
-                        .. "casts rank 1 Earth Shock"
-                end
-                return "Left-click or your key casts rank 1 Earth Shock on your target, right-click or Shift with "
-                    .. "your key casts Purge"
-            end,
+            id = "rank1", spells = { 8042, 8056 }, optional = 2, macro = "Tandem Rank1", kinds = {}, logKnown = true,
+            description = "Left-click or your key casts rank 1 Earth Shock on your target, right-click or Shift with "
+                .. "your key casts rank 1 Frost Shock",
             body = function(names)
-                return leadPair(ranked(8042, names[1]), names[2])
+                return pair({ ranked(8042, names[1]), names[2] and ranked(8056, names[2]) })
             end,
             note = function(names)
-                return names[2] == nil and "Purge not learned yet" or nil
+                return names[2] == nil and "Frost Shock not learned yet" or nil
             end,
         },
         {
