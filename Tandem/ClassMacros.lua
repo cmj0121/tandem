@@ -339,7 +339,7 @@ ClassMacros.ENTRIES = {
         {
             id = "wolf", spells = { 2645 }, macro = "Tandem Wolf", kinds = {}, logKnown = true,
             description = "Left-click or your key casts Ghost Wolf; right-click summons your mount, leaving Ghost Wolf "
-                .. "first (Shift with your key too, unless Shift switches your bar page); while mounted it dismounts",
+                .. "first (Shift with your key too); while mounted it dismounts",
             body = function(names)
                 local kind, value = mount()
                 if kind == nil then

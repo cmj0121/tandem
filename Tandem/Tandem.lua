@@ -204,6 +204,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.Swing.OnLogin()
         ns.FiveSecond.OnLogin()
         ns.BagButton.OnLogin()
+        ns.ShiftKeys.OnLogin()
         -- Before the rod button, whose first update places the class macro button. Aura events only once it exists.
         if ns.Flyout.OnLogin() then
             ns.Store.RegisterEvent(self, "UNIT_AURA")
@@ -273,6 +274,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.ActionBorders.Schedule()
         ns.Layout.OnCombatEnd()
         ns.BagButton.OnCombatEnd()
+        ns.ShiftKeys.OnCombatEnd()
         ns.Rod.OnCombatEnd()
         ns.Flyout.OnCombatEnd()
         if ns.Flyout.Made() then

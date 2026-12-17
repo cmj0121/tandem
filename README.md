@@ -777,8 +777,12 @@ entry you have learned:
 
 An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Cure`, `Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
 `Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Rank1`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`,
-`Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else; by default
-Shift+1 to Shift+6 switch action bar pages, so with the macro on keys 1 to 6 those reach the bar pages instead.
+`Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else. By default the client
+binds Shift+1 to Shift+6 to the action bar pages; at login Tandem makes each of them press the button of its number key
+instead, when that number key presses a main action bar button, so the macro's Shift spell casts (a plain spell on that
+button casts too). Your saved key bindings are not
+changed, a Shift combination you bound to something else keeps it, and Shift with the mouse wheel still switches pages.
+After changing key bindings, `/reload` to apply them here; a `/reload` in combat takes effect once the fight ends.
 
 Click a row: it casts that entry, becomes the button's pick and the list closes. `Astral Recall` is the exception: it
 casts and closes the list but never becomes the pick. The pick is saved per character, so
