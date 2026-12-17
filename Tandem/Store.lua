@@ -3,8 +3,8 @@ local _, ns = ...
 -- Owns TandemDB: validates and migrates it on load and is its only writer. It keeps each character's stat weights,
 -- layout mode, class macro pick, weapon enchant proc counts, the enemy players who killed them and the craft flyout's
 -- learned spell items, recipes, made times and pick, when each of their items' cooldowns is ready, the class trainer
--- spells seen, the UI layout state and each realm's auction prices per item; every other key an older schema saved
--- is dropped on load.
+-- spells seen, the UI layout state and each realm's auction prices and price history per item; every other key an
+-- older schema saved is dropped on load.
 local Store = { readOnly = false }
 ns.Store = Store
 
@@ -26,7 +26,9 @@ local MAX_SPEC = 3
 -- The top-level keys a current db holds; migrate drops and counts any other.
 local KEPT = { schemaVersion = true, weights = true, trainers = true, layout = true, modes = true,
     picks = true, procs = true, trinketProcs = true, killers = true, crafts = true, itemCooldowns = true,
-    prices = true }
+    prices = true, history = true }
+-- Price history: at most HISTORY_MAX samples per item, none older than HISTORY_DAYS days, one per clock hour.
+Store.HISTORY_MAX, Store.HISTORY_DAYS = 48, 14
 -- The weapon enchant families whose procs are counted; windfury is the Windfury Weapon enchant, windfury_totem the
 -- Windfury Totem's.
 local PROC_FAMILIES = { windfury = true, windfury_totem = true, flametongue = true, frostbrand = true }
@@ -274,6 +276,32 @@ local function copyPrice(v)
     end
 end
 
+-- Returns a clean copy of a price history sample { at, price, count } (a time(), copper per unit, listings seen),
+-- or nil.
+local function copySample(v)
+    if type(v) == "table" and isInt(v.at, 0) and isInt(v.price, 1) and isInt(v.count, 0) then
+        return { at = v.at, price = v.price, count = v.count }
+    end
+end
+
+-- Returns a clean copy of an item's history list, oldest first, or nil when it is not a list; drop is called for
+-- each invalid or out-of-order sample.
+local function copyHistory(v, drop)
+    if type(v) ~= "table" then
+        return nil
+    end
+    local out = {}
+    for _, x in ipairs(v) do
+        local sample = copySample(x)
+        if sample and (#out == 0 or sample.at > out[#out].at) and #out < Store.HISTORY_MAX then
+            out[#out + 1] = sample
+        else
+            drop()
+        end
+    end
+    return out
+end
+
 -- Returns a clean copy of a character's crafts { pairs = { [spellID] = itemID }, recipes = { [recipeID] = recipe },
 -- made = { [entryId] = time }, pick = entryId|nil }, or nil when v is not a table; drop is called once for each
 -- invalid field or entry inside it.
@@ -511,6 +539,24 @@ local function migrate(raw, report)
             end
             db.prices = db.prices or {}
             db.prices[realm] = clean
+        else
+            drop()
+        end
+    end
+
+    for realm, items in pairs(entries(raw.history)) do
+        if isText(realm) and type(items) == "table" then
+            local clean = {}
+            for itemID, v in pairs(items) do
+                local list = isInt(itemID, 1) and copyHistory(v, drop)
+                if list and #list > 0 then
+                    clean[itemID] = list
+                else
+                    drop()
+                end
+            end
+            db.history = db.history or {}
+            db.history[realm] = clean
         else
             drop()
         end
@@ -888,6 +934,46 @@ function Store.SetPrice(realm, itemID, record)
     Store.db.prices = Store.db.prices or {}
     Store.db.prices[realm] = Store.db.prices[realm] or {}
     Store.db.prices[realm][itemID] = record and copyPrice(record) or nil
+    return true
+end
+
+-- Returns a copy of the realm's price history for itemID, oldest first ({} when none, or the db is newer).
+function Store.History(realm, itemID)
+    local history = not Store.readOnly and Store.db.history
+    local mine = type(history) == "table" and history[realm]
+    local list = type(mine) == "table" and mine[itemID]
+    local out = {}
+    for _, sample in ipairs(type(list) == "table" and list or {}) do
+        out[#out + 1] = copySample(sample)
+    end
+    return out
+end
+
+-- Adds a price sample { at, price, count } to the realm's history for itemID: a sample in the same clock hour as the
+-- last one replaces it, one older than the last is refused, and samples beyond HISTORY_MAX or HISTORY_DAYS days
+-- before it are dropped. False when invalid or read-only.
+function Store.AddSample(realm, itemID, sample)
+    sample = copySample(sample)
+    if Store.readOnly or not isText(realm) or not isInt(itemID, 1) or not sample then
+        return false
+    end
+    Store.db.history = Store.db.history or {}
+    Store.db.history[realm] = Store.db.history[realm] or {}
+    local list = Store.db.history[realm][itemID] or {}
+    local last = list[#list]
+    if last and sample.at < last.at then
+        return false
+    end
+    if last and floor(last.at / 3600) == floor(sample.at / 3600) then
+        list[#list] = sample
+    else
+        list[#list + 1] = sample
+    end
+    local oldest = sample.at - Store.HISTORY_DAYS * 86400
+    while #list > 0 and (#list > Store.HISTORY_MAX or list[1].at < oldest) do
+        table.remove(list, 1)
+    end
+    Store.db.history[realm][itemID] = list
     return true
 end
 

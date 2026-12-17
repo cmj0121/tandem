@@ -189,10 +189,27 @@ local function cheaper(a, b)
     return a.cost < b.cost
 end
 
+-- The history lines: the median, low and high unit price of the last days' samples, and the current lowest price's
+-- distance from that median, green below it and red above.
+local function addHistory(tooltip, id, rec)
+    local now = tonumber((call(_G.time)))
+    local hist = now and ns.AuctionPrices.History(id, now)
+    if not hist then
+        return
+    end
+    tooltip:AddLine(L["%d-day median %s (%s - %s, %d samples)"]:format(ns.AuctionPrices.HISTORY_WINDOW,
+        money(hist.median), money(hist.low), money(hist.high), hist.n), WHITE[1], WHITE[2], WHITE[3], false)
+    if rec and rec.price ~= nil and hist.median > 0 then
+        local pct = math.floor((rec.price - hist.median) / hist.median * 100 + 0.5)
+        local colour = pct < 0 and GREEN or pct > 0 and RED or WHITE
+        tooltip:AddLine(L["Now %+d%% against the median"]:format(pct), colour[1], colour[2], colour[3], false)
+    end
+end
+
 -- The price lines. For an item a cached recipe makes: a header, its sale price (or that none is listed), the cheapest
 -- recipe's craft cost when a reagent of it is priced (a lower bound marked (?) when one is not), and the net per item,
 -- floor(sale * 0.95) - cost, green or red, when sale and cost are both known per item. For any other item: its unit
--- price when priced. Nothing when no price is saved.
+-- price when priced. Either way the price history lines follow the sale price when two samples are saved.
 local function addPrices(tooltip, id)
     local prices = {}
     local rec = ns.AuctionPrices.Price(id)
@@ -208,6 +225,7 @@ local function addPrices(tooltip, id)
         if rec and rec.price ~= nil then
             tooltip:AddLine(L["Tandem: AH %s"]:format(priceText(rec)), GOLD[1], GOLD[2], GOLD[3], false)
         end
+        addHistory(tooltip, id, rec)
         return
     end
     if rec == nil and best == nil then
@@ -218,6 +236,7 @@ local function addPrices(tooltip, id)
         local text = rec.price ~= nil and priceText(rec) or L["none listed (%s ago)"]:format(age(rec.at))
         tooltip:AddLine(L["Sale: %s"]:format(text), WHITE[1], WHITE[2], WHITE[3], false)
     end
+    addHistory(tooltip, id, rec)
     if best == nil then
         return
     end

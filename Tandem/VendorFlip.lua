@@ -5,7 +5,8 @@ local _, ns = ...
 -- for the whole stack (GetItemInfo's sell price × count). A panel beside the AH frame lists the best ROWS of them,
 -- most profit first; a click on a row buys it at its buyout (a hardware click, as PlaceAuctionBid needs) after checking
 -- the row still holds the same listing. With only C_AuctionHouse the browse results' lowest unit price is compared
--- and listed, without buying. Every step goes to TandemDebug.auction as "flip: ...", the recorder on or off.
+-- and listed, without buying, and each browse result's lowest unit price is added to the price history. Every step
+-- goes to TandemDebug.auction as "flip: ...", the recorder on or off.
 local VendorFlip = {}
 ns.VendorFlip = VendorFlip
 
@@ -106,6 +107,10 @@ local function readModern()
         n = n + 1
         local key = type(r) == "table" and r.itemKey
         local item = type(key) == "table" and number(key.itemID)
+        local low = type(r) == "table" and number(r.minPrice)
+        if item and low and low > 0 then
+            ns.AuctionPrices.Record(item, low, number(r.totalQuantity) or 0)
+        end
         local profit, vendor = VendorFlip.Flip(item, 1, type(r) == "table" and r.minPrice)
         if profit then
             out[#out + 1] = { item = item, name = itemName(item), count = 1, buyout = number(r.minPrice),
