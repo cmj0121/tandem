@@ -13311,8 +13311,10 @@ local function loadFlyout(opts)
     return ctx
 end
 
-local CURE_COMBINED = "/cast [btn:2,@mouseover,help,nodead][btn:2,@target,help,nodead][btn:2,@player] Cure Disease; "
+local CURE_COMBINED = "/cast [btn:2,@mouseover,help,nodead][mod:shift,@mouseover,help,nodead]"
+    .. "[btn:2,@target,help][mod:shift,@target,help][btn:2,@player][mod:shift,@player] Cure Disease; "
     .. "[@mouseover,help,nodead][@target,help,nodead][@player] Cure Poison"
+local CURE_DESCRIPTION = "Left-click or your key cures poison, right-click or Shift with your key cures disease"
 local STORMSTRIKE_CAST = "/targetenemy [noharm][dead]\n/startattack [harm]\n/cast Stormstrike"
 
 -- The shown rows' entry ids bottom-up, joined by ",".
@@ -13467,16 +13469,14 @@ do
     check("flyout: counts every kind", lit(ctx.row(1)) .. " | " .. lit(main), "true '2' | true '2'")
     ctx.row(1).scripts.OnEnter(ctx.row(1))
     check("flyout: a row's tooltip", ctx.tip.title .. " / " .. texts(ctx.tip), "Cure Poison / Cure Disease / "
-        .. "Left-click cures poison, right-click cures disease / Bob: Venom / Me: Plague / Drag to place this macro "
-        .. "on your action bar")
+        .. CURE_DESCRIPTION .. " / Bob: Venom / Me: Plague / Drag to place this macro on your action bar")
     check("flyout: the description in gold, wrapped",
         colour(ctx.tip.lines[1]) .. " " .. tostring(ctx.tip.lines[1].wrap), "1,0.82,0 true")
     ctx.auras.player = nil
     ctx.fire("UNIT_AURA", "player")
     ctx.row(1).scripts.OnEnter(ctx.row(1))
-    check("flyout: the combined entry names both kinds", texts(ctx.tip), "Left-click cures poison, right-click "
-        .. "cures disease / Bob: Venom / No one in your party has a Disease effect / Drag to place this macro on "
-        .. "your action bar")
+    check("flyout: the combined entry names both kinds", texts(ctx.tip), CURE_DESCRIPTION .. " / Bob: Venom / No "
+        .. "one in your party has a Disease effect / Drag to place this macro on your action bar")
     ctx.row(2).scripts.OnEnter(ctx.row(2))
     check("flyout: an entry without cures has no debuff lines", ctx.tip.title .. " / " .. texts(ctx.tip),
         "Stormstrike / Switches to the nearest enemy when your target is missing, dead or friendly (it may be one "
@@ -13493,7 +13493,7 @@ do
     check("flyout: in combat no aura is read and the hint goes dark",
         tostring(ctx.auraCalls == calls) .. " " .. lit(main) .. " " .. lit(ctx.row(1)), "true false '' false ''")
     ctx.row(1).scripts.OnEnter(ctx.row(1))
-    check("flyout: the combat tooltip", texts(ctx.tip), "Left-click cures poison, right-click cures disease / "
+    check("flyout: the combat tooltip", texts(ctx.tip), CURE_DESCRIPTION .. " / "
         .. "Party debuffs show again after combat / Drag out of combat to place this macro")
     ctx.row(2).scripts.OnDragStart(ctx.row(2))
     check("flyout: no macro dragged in combat",
@@ -14409,7 +14409,8 @@ local function loadClassMacros(opts)
 end
 
 local MACRO_TARGETS = "[@mouseover,help,nodead][@target,help,nodead][@player]"
-local MACRO_RIGHT = "[btn:2,@mouseover,help,nodead][btn:2,@target,help,nodead][btn:2,@player]"
+local MACRO_RIGHT = "[btn:2,@mouseover,help,nodead][mod:shift,@mouseover,help,nodead][btn:2,@target,help]"
+    .. "[mod:shift,@target,help][btn:2,@player][mod:shift,@player]"
 
 do
     local ctx = loadClassMacros()
@@ -14451,8 +14452,9 @@ do
         .. MACRO_TARGETS .. " Cure Poison")
     check("class macros: stormstrike cast", l[2].cast, "/targetenemy [noharm][dead]\n/startattack [harm]\n"
         .. "/cast Stormstrike")
+    check("class macros: enUS cure body fits the 255-byte macro limit", #l[1].body <= 255, true)
     check("class macros: enUS cure description", l[1].description,
-        "Left-click cures poison, right-click cures disease")
+        CURE_DESCRIPTION)
     check("class macros: stormstrike description", l[2].description, "Switches to the nearest enemy when your "
         .. "target is missing, dead or friendly (it may be one not yet fighting), starts attacking and casts "
         .. "Stormstrike")
@@ -14467,8 +14469,9 @@ do
         "#showtooltip 風暴打擊\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast 風暴打擊")
     check("zhTW class macros: cure body", l[1].body, "#showtooltip\n/cast " .. MACRO_RIGHT .. " 祛病術; "
         .. MACRO_TARGETS .. " 解毒術")
+    check("zhTW class macros: cure body fits the 255-byte macro limit", #l[1].body <= 255, true)
     check("zhTW class macros: descriptions", l[1].description .. " | " .. l[2].description,
-        "左鍵解除中毒，右鍵解除疾病 | 目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是還沒開打的怪），"
+        "左鍵或按鍵解除中毒，右鍵或 Shift 加按鍵解除疾病 | 目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是還沒開打的怪），"
         .. "開始攻擊並施放風暴打擊")
 end
 

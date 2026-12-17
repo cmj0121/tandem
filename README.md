@@ -722,8 +722,8 @@ A Shaman gets one more icon left of the rod icon (or of the bag row, with no rod
 totem bar's flyouts, a click casts the macro you picked, and the small arrow above it opens an upward list of every
 entry you have learned:
 
-- `Cure Poison / Cure Disease`, once you know both, casts Cure Poison on a left click and Cure Disease on a right click,
-  on the friend under your mouse, else on your friendly target, else on yourself.
+- `Cure Poison / Cure Disease`, once you know both, casts Cure Poison on a left click or its key and Cure Disease on a
+  right click or Shift with its key, on the friend under your mouse, else on your friendly target, else on yourself.
 - `Call of the Elements / Call of the Ancestors / Call of the Spirits / Totemic Recall`, once you know Call of the
   Elements, casts Call of the Elements on a left click or its key, Call of the Ancestors on a right click or Shift,
   Call of the Spirits with Alt and Totemic Recall with Ctrl. A call you have not learned yet is left out of the row's
@@ -775,7 +775,7 @@ entry you have learned:
   ends. With no Hearthstone in your bags combat changes nothing, Astral Recall still casts, and the tooltip says
   `No Hearthstone in your bags`.
 
-An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
+An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Cure`, `Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
 `Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Rank1`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`,
 `Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else; by default
 Shift+1 to Shift+6 switch action bar pages, so with the macro on keys 1 to 6 those reach the bar pages instead.

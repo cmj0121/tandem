@@ -25,7 +25,8 @@ for _, unit in ipairs(UNITS) do
 end
 local MAX_AURAS = 40
 local TARGETS = "[@mouseover,help,nodead][@target,help,nodead][@player]"
-local RIGHT_TARGETS = "[btn:2,@mouseover,help,nodead][btn:2,@target,help,nodead][btn:2,@player]"
+local RIGHT_TARGETS = "[btn:2,@mouseover,help,nodead][mod:shift,@mouseover,help,nodead][btn:2,@target,help]"
+    .. "[mod:shift,@target,help][btn:2,@player][mod:shift,@player]"
 
 local lastScan
 -- afflicted[kind] = { "<unit name>: <debuff name>", ... } from the last scan.
@@ -73,7 +74,9 @@ function Cure.Body(name)
 end
 
 -- Cure.CombinedBody(left, right) -> text: the combined macro's body for the localized cure names, casting left on a
--- left click and right on a right click, each on the mouseover friend, else the friendly target, else the player.
+-- left click or the key and right on a right click or with Shift, each on the mouseover friend, else the friendly
+-- target, else the player. The right side's target clauses drop nodead so the body fits the 255-byte macro limit
+-- with the enUS names.
 function Cure.CombinedBody(left, right)
     return "#showtooltip\n/cast " .. RIGHT_TARGETS .. " " .. right .. "; " .. TARGETS .. " " .. left
 end

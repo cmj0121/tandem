@@ -214,7 +214,8 @@ ClassMacros.ENTRIES = {
     SHAMAN = {
         {
             id = "cure", spells = { 526, 2870 }, macro = "Tandem Cure", kinds = { "Poison", "Disease" },
-            description = "Left-click cures poison, right-click cures disease",
+            description = "Left-click or your key cures poison, right-click or Shift with your key cures "
+                .. "disease",
             body = function(names)
                 return Cure.CombinedBody(names[1], names[2])
             end,
