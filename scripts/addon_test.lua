@@ -13351,7 +13351,7 @@ local CURE_COMBINED = "/cast [btn:2,@mouseover,help,nodead][mod:shift,@mouseover
     .. "[btn:2,@target,help][mod:shift,@target,help][btn:2,@player][mod:shift,@player] Cure Disease; "
     .. "[@mouseover,help,nodead][@target,help,nodead][@player] Cure Poison"
 local CURE_DESCRIPTION = "Left-click or your key cures poison, right-click or Shift with your key cures disease"
-local STORMSTRIKE_CAST = "/targetenemy [noharm][dead]\n/startattack [harm]\n/cast Stormstrike"
+local STORMSTRIKE_CAST = "/targetenemy [noharm][dead]\n/startattack [harm]\n/cast Stormstrike\n/startattack [harm]"
 
 -- The shown rows' entry ids bottom-up, joined by ",".
 local function rowIds(ctx)
@@ -14483,11 +14483,11 @@ do
     check("class macros: cure body", l[1].body, "#showtooltip\n/cast " .. MACRO_RIGHT .. " Cure Disease; "
         .. MACRO_TARGETS .. " Cure Poison")
     check("class macros: stormstrike body", l[2].body, "#showtooltip Stormstrike\n/targetenemy [noharm][dead]\n"
-        .. "/startattack [harm]\n/cast Stormstrike")
+        .. "/startattack [harm]\n/cast Stormstrike\n/startattack [harm]")
     check("class macros: cast drops the #showtooltip line", l[1].cast, "/cast " .. MACRO_RIGHT .. " Cure Disease; "
         .. MACRO_TARGETS .. " Cure Poison")
     check("class macros: stormstrike cast", l[2].cast, "/targetenemy [noharm][dead]\n/startattack [harm]\n"
-        .. "/cast Stormstrike")
+        .. "/cast Stormstrike\n/startattack [harm]")
     check("class macros: enUS cure body fits the 255-byte macro limit", #l[1].body <= 255, true)
     check("class macros: enUS cure description", l[1].description,
         CURE_DESCRIPTION)
@@ -14502,7 +14502,7 @@ do
     local l = ctx.list()
     check("zhTW class macros: titles", l[1].title .. " | " .. l[2].title, "解毒術 / 祛病術 | 風暴打擊")
     check("zhTW class macros: stormstrike body", l[2].body,
-        "#showtooltip 風暴打擊\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast 風暴打擊")
+        "#showtooltip 風暴打擊\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast 風暴打擊\n/startattack [harm]")
     check("zhTW class macros: cure body", l[1].body, "#showtooltip\n/cast " .. MACRO_RIGHT .. " 祛病術; "
         .. MACRO_TARGETS .. " 解毒術")
     check("zhTW class macros: cure body fits the 255-byte macro limit", #l[1].body <= 255, true)
@@ -14702,7 +14702,7 @@ do
     local e = ctx.list()[1]
     check("stormstrike: pair fields", table.concat({ e.title, e.icon, e.macro, e.body }, " | "), "Stormstrike / "
         .. "Prophet's Wrath | icon17364 | Tandem Stormstrike | #showtooltip\n/targetenemy [noharm][dead]\n"
-        .. "/startattack [harm]\n/cast [btn:2][mod:shift] Prophet's Wrath; Stormstrike")
+        .. "/startattack [harm]\n/cast [btn:2][mod:shift] Prophet's Wrath; Stormstrike\n/startattack [harm]")
     check("stormstrike: pair description names the strike", e.description, "Switches to the nearest enemy when "
         .. "your target is missing, dead or friendly (it may be one not yet fighting), starts attacking and casts "
         .. "Stormstrike, or Prophet's Wrath on a right click or Shift with your key")
