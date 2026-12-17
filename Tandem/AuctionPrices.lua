@@ -14,6 +14,9 @@ local AuctionPrices = {}
 ns.AuctionPrices = AuctionPrices
 
 local FRESH, TICK, TIMEOUT, PER_ITEM_ROWS, LOG_MAX, NAME_WAIT = 3600, 0.5, 5, 50, 400, 10
+-- The days of history the tooltip's median covers.
+local HISTORY_WINDOW = 7
+AuctionPrices.HISTORY_WINDOW = HISTORY_WINDOW
 AuctionPrices.FRESH, AuctionPrices.TICK, AuctionPrices.TIMEOUT = FRESH, TICK, TIMEOUT
 AuctionPrices.PER_ITEM_ROWS, AuctionPrices.LOG_MAX, AuctionPrices.NAME_WAIT = PER_ITEM_ROWS, LOG_MAX, NAME_WAIT
 
@@ -157,6 +160,37 @@ end
 function AuctionPrices.Price(item)
     local ok, record = pcall(ns.Store.Price, realm(), Safe(item))
     return ok and record or nil
+end
+
+-- AuctionPrices.Record(item, price, count): adds a history sample (lowest unit price, listings seen) at time() for
+-- the current realm; false when it was not saved. Never raises.
+function AuctionPrices.Record(item, price, count)
+    local at = tonumber((call(_G.time)))
+    local ok, saved = pcall(ns.Store.AddSample, realm(), Safe(item), { at = at and floor(at), price = Safe(price),
+        count = Safe(count) or 0 })
+    return ok and saved == true
+end
+
+-- AuctionPrices.History(item, now) -> { median, low, high, n } | nil: the current realm's samples of the last
+-- HISTORY_WINDOW days before now (a time()), nil with fewer than two. Never raises.
+function AuctionPrices.History(item, now)
+    local ok, list = pcall(ns.Store.History, realm(), Safe(item))
+    if not ok or type(now) ~= "number" then
+        return nil
+    end
+    local prices = {}
+    for _, sample in ipairs(list) do
+        if now - sample.at <= HISTORY_WINDOW * 86400 then
+            prices[#prices + 1] = sample.price
+        end
+    end
+    if #prices < 2 then
+        return nil
+    end
+    table.sort(prices)
+    local n, mid = #prices, floor((#prices + 1) / 2)
+    local median = n % 2 == 1 and prices[mid] or floor((prices[mid] + prices[mid + 1]) / 2)
+    return { median = median, low = prices[1], high = prices[n], n = n }
 end
 
 -- AuctionPrices.Items() -> { itemID, ... }: the craft recipes' items to price (D1).
@@ -354,6 +388,9 @@ local function onResult(event, arg)
     if ns.Store.SetPrice(realm(), item, { price = units[1], second = units[2], count = #units,
         at = at and floor(at) }) then
         scanned = scanned + 1
+        if units[1] then
+            AuctionPrices.Record(item, units[1], #units)
+        end
         log(("result %d rows %d price %s"):format(item, n, tostring(units[1])))
     else
         log(("save failed %d rows %d price %s"):format(item, n, tostring(units[1])))

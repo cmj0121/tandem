@@ -16962,6 +16962,8 @@ do
         ctx.price(2), "120/130/2/" .. EPOCH)
     check("auction prices: the result is logged", ctx.logged("result 2 rows 5 price 120"), true)
     check("auction prices: the price is saved under the realm", Store.Price("Realm", 2).price, 120)
+    check("history: a scan result adds a sample", Store.History("Realm", 2)[1].price .. " "
+        .. Store.History("Realm", 2)[1].count, "120 " .. Store.Price("Realm", 2).count)
     check("auction prices: another realm's price is kept apart", Store.Price("Other", 2).price, 10)
 
     ctx.tick()
@@ -17295,7 +17297,7 @@ do
         "true ")
 
     ctx = vload({ AuctionFrame = false, AuctionHouseFrame = { name = "AuctionHouseFrame" },
-        QueryAuctionItems = false, GetAuctionItemInfo = false,
+        QueryAuctionItems = false, GetAuctionItemInfo = false, time = function() return 3000000 end,
         C_AuctionHouse = { GetBrowseResults = function()
             return { { itemKey = { itemID = 11 }, minPrice = 40, totalQuantity = 5 },
                 { itemKey = { itemID = 10 }, minPrice = 60, totalQuantity = 1 } }
@@ -17306,7 +17308,84 @@ do
     check("vendor flip: C_AuctionHouse browse results list the lowest unit price", ctx.labels(), "Item11 ×1 +60c")
     p.rows[1].scripts.OnClick(p.rows[1])
     check("vendor flip: browse flips are not bought from the panel", #v.bids, 0)
+    local hist = ctx.addon.Store.History("Realm", 11)
+    check("history: each browse result adds a sample of its lowest unit price and listings",
+        #hist .. " " .. hist[1].price .. " " .. hist[1].count .. " " .. #ctx.addon.Store.History("Realm", 10),
+        "1 40 5 1")
 
+end
+
+-- Price history (auction history): Store keeps per realm and item up to HISTORY_MAX samples, one per clock hour, none
+-- HISTORY_DAYS days older than the newest; AuctionPrices.History summarises the last HISTORY_WINDOW days as median, low
+-- and high; a price scan result and a browse result each add a sample; the tooltip shows the median and the current
+-- price against it.
+do
+    local S = loadWithDB(nil).Store
+    local H = 3600
+    check("history: AddSample rejects bad input",
+        tostring(S.AddSample("", 2, { at = 1, price = 1, count = 1 })) .. " "
+        .. tostring(S.AddSample("R", 0, { at = 1, price = 1, count = 1 })) .. " "
+        .. tostring(S.AddSample("R", 2, { at = 1, price = 0, count = 1 })), "false false false")
+    S.AddSample("R", 2, { at = 10 * H, price = 100, count = 3 })
+    S.AddSample("R", 2, { at = 10 * H + 600, price = 90, count = 2 })
+    S.AddSample("R", 2, { at = 11 * H, price = 80, count = 5 })
+    local function prices(list)
+        local out = {}
+        for _, x in ipairs(list) do out[#out + 1] = x.price .. "@" .. x.at end
+        return table.concat(out, " ")
+    end
+    check("history: one sample per clock hour, the later one kept", prices(S.History("R", 2)),
+        "90@" .. (10 * H + 600) .. " 80@" .. (11 * H))
+    check("history: an older sample is refused",
+        tostring(S.AddSample("R", 2, { at = 5, price = 1, count = 1 })), "false")
+    check("history: other realms and items are apart", #S.History("Q", 2) .. " " .. #S.History("R", 3), "0 0")
+    S.History("R", 2)[1].price = 1
+    check("history: History returns a copy", S.History("R", 2)[1].price, 90)
+    for i = 1, S.HISTORY_MAX + 5 do
+        S.AddSample("R", 4, { at = i * H, price = i, count = 1 })
+    end
+    local l = S.History("R", 4)
+    check("history: at most HISTORY_MAX samples, oldest dropped", #l .. " " .. l[1].price, S.HISTORY_MAX .. " 6")
+    S.AddSample("R", 4, { at = (S.HISTORY_MAX + 5) * H + S.HISTORY_DAYS * 86400 + 1, price = 7, count = 1 })
+    check("history: samples HISTORY_DAYS older than the newest are dropped", #S.History("R", 4), 1)
+
+    local env = select(3, loadWithDB({ schemaVersion = S.SCHEMA, history = {
+        Realm = { [2] = { { at = 1, price = 10, count = 1 }, { at = 5, price = 20, count = 2 },
+            { at = 3, price = 9, count = 1 }, { at = 9, price = 0, count = 1 } }, [3] = {}, [0] = {} },
+        [""] = {},
+    } }))
+    check("history: migrate keeps valid in-order samples and drops the rest", dump(env.TandemDB.history),
+        dump({ Realm = { [2] = { { at = 1, price = 10, count = 1 }, { at = 5, price = 20, count = 2 } } } }))
+end
+
+do
+    local epoch = 5000000
+    local ctx = loadShaman({ env = { GetRealmName = function() return "Realm" end,
+        time = function() return epoch end } })
+    local AP, D = ctx.addon.AuctionPrices, 86400
+    for i, p in ipairs({ 100, 300, 200, 50 }) do
+        epoch = 5000000 + i * 7200
+        AP.Record(9, p, i)
+    end
+    local now = epoch
+    local h = AP.History(9, now)
+    check("history: median, low, high and count", h.median .. " " .. h.low .. " " .. h.high .. " " .. h.n,
+        "150 50 300 4")
+    check("history: fewer than two samples is nil", tostring(AP.History(8, now)), "nil")
+    check("history: samples older than HISTORY_WINDOW days are left out",
+        tostring(AP.History(9, now + AP.HISTORY_WINDOW * D - 7200).n), "2")
+end
+
+do
+    local ctx = withPrices(loadTooltip(), {}, { [3576] = { price = 80, count = 2, at = 100000 - 60 } })
+    ctx.addon.AuctionPrices.History = function(id)
+        if id == 3576 then return { median = 100, low = 60, high = 200, n = 5 } end
+    end
+    check("tooltip history: median line and the current price below it",
+        ctx.text({ id = 3576 }), "Tandem: AH 80c each (2 listed, 1 min ago)"
+            .. " / 7-day median 1s 0c (60c - 2s 0c, 5 samples)"
+            .. " / Now -20% against the median")
+    check("tooltip history: below the median is green", colour(ctx.env.GameTooltip.lines[3]), "0.1,1,0.1")
 end
 
 if failures > 0 then
