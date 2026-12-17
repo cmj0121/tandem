@@ -17020,16 +17020,25 @@ do
     epoch = EPOCH + AP.FRESH
     check("auction prices: a price FRESH seconds old is queued again", table.concat(AP.Queue(epoch), " "), "3 2")
 
-    -- An item without a loaded name is requested and skipped this visit on the legacy API.
+    -- An item without a loaded name is requested at open, passed over for a named one, and dropped this visit
+    -- NAME_WAIT seconds after it was first passed over.
     ctx = aload(legacyEnv())
     ctx.items({ 1, 2 })
     ctx.fire("AUCTION_HOUSE_SHOW")
-    ctx.tick()
     local requested = false
     for _, id in ipairs(a.loads) do requested = requested or id == 1 end
-    check("auction prices: a nameless item is requested, logged and skipped",
-        tostring(requested) .. " " .. tostring(ctx.logged("no name 1")) .. " " .. a.queries[1][1],
-        "true true Copper Ore")
+    ctx.tick()
+    check("auction prices: a nameless item is requested at open and a named one sent first",
+        tostring(requested) .. " " .. a.queries[1][1], "true Copper Ore")
+    a.rows = { { 2, 1, 30 } }
+    ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    ctx.tick()
+    check("auction prices: the nameless item stays queued while it may still load",
+        #a.queries .. " " .. tostring(ctx.logged("no name 1")) .. " " .. ctx.live(), "1 false 1")
+    ctx.tick(AP.NAME_WAIT)
+    check("auction prices: dropped NAME_WAIT seconds later and the scan ends",
+        tostring(ctx.logged("no name 1")) .. " " .. tostring(ctx.logged("done 1 items")) .. " " .. ctx.live(),
+        "true true 0")
 
     -- A list of only other items (the player browsing) is not the waited result; an empty list is "none listed".
     ctx = aload(legacyEnv())
@@ -17114,8 +17123,15 @@ do
     ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2)
     check("auction prices: a commodity result saves its unit prices", ctx.price(2), "250/300/2/" .. EPOCH)
     ctx.tick()
-    check("auction prices: a nameless item is still sent on the modern API",
-        tostring(ctx.logged("send 7 ? timer")) .. " " .. #a.searches, "true 2")
+    check("auction prices: a nameless item waits for its name on the modern API (Forever never answers it)",
+        #a.searches .. " " .. tostring(ctx.logged("send 7")), "1 false")
+    local asked = 0
+    for _, id in ipairs(a.loads) do asked = asked + (id == 7 and 1 or 0) end
+    check("auction prices: it was requested at open and again while waiting", asked >= 2, true)
+    names[7] = "Silk Cloth"
+    ctx.tick()
+    check("auction prices: once named it is sent", tostring(ctx.logged("send 7 Silk Cloth timer")) .. " "
+        .. #a.searches, "true 2")
     a.rows = { { buyoutAmount = 1000, quantity = 4 }, { buyoutAmount = 900, quantity = 2 } }
     ctx.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 7 })
     check("auction prices: an item search result saves buyout per unit", ctx.price(7), "250/450/2/" .. EPOCH)
