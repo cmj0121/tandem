@@ -88,7 +88,8 @@ L["Drag out of combat to place this macro"] = "離開戰鬥後才能拖曳放置
 L["Character macros full: no room for this macro"] = "角色巨集已滿：沒有空間放這個巨集"
 L["Click to choose the button's macro"] = "點擊選擇按鈕要用的巨集"
 L["Choosing waits until combat ends"] = "要等戰鬥結束才能選擇"
-L["Left-click cures poison, right-click cures disease"] = "左鍵解除中毒，右鍵解除疾病"
+L["Left-click or your key cures poison, right-click or Shift with your key cures disease"] =
+    "左鍵或按鍵解除中毒，右鍵或 Shift 加按鍵解除疾病"
 L["Left-click casts Call of the Elements, right-click or Shift casts Call of the Ancestors, Alt casts Call of the "
     .. "Spirits, Ctrl casts Totemic Recall"] = "左鍵施放元素召喚，右鍵或 Shift 施放先祖召喚，Alt 施放靈魂召喚，Ctrl 施放圖騰召回"
 L["Casts Nature's Swiftness, then Healing Wave on a left click or your key (on your friendly target, else yourself), "
