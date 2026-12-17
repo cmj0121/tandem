@@ -743,12 +743,21 @@ entry you have learned:
 - `Earth Shock / Flame Shock`, once you know Earth Shock, casts Earth Shock on your target on a left click or its key
   and Flame Shock on a right click or Shift with its key. Until you learn Flame Shock the row shows only `Earth Shock`,
   every click casts Earth Shock, and the tooltip says `Flame Shock not learned yet`.
+- `Purge / Earth Shock`, once you know Earth Shock, casts Purge on your target on a left click or its key and rank 1
+  Earth Shock on a right click or Shift with its key, a cheap interrupt, and shows Purge's icon. Until you learn Purge
+  (level 12) the row shows only `Earth Shock`, every click casts rank 1 Earth Shock, and the tooltip says
+  `Purge not learned yet`. The rank comes from the client's own rank text; when the client gives none, the macro casts
+  your highest Earth Shock.
 - `Stormstrike` switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet
   fighting), starts attacking and casts Stormstrike.
 - `Water Shield / Lightning Shield`, once you know Lightning Shield, casts Water Shield on a left click or its key and
   Lightning Shield on a right click or Shift with its key, and shows Water Shield's icon. Until you learn Water Shield
   the row shows only `Lightning Shield`, every click casts Lightning Shield, and the tooltip says
   `Water Shield not learned yet`.
+- `Grounding Totem / Tremor Totem`, once you know Tremor Totem, casts Grounding Totem on a left click or its key and
+  Tremor Totem on a right click or Shift with its key, and shows Grounding Totem's icon. Until you learn Grounding
+  Totem (level 30) the row shows only `Tremor Totem`, every click casts Tremor Totem, and the tooltip says
+  `Grounding Totem not learned yet`.
 - `Water Breathing / Water Walking`, once you know Water Breathing, casts Water Breathing on a left click or its key and
   Water Walking on a right click or Shift with its key, on your friendly target, else on yourself. Until you learn
   Water Walking the row shows only `Water Breathing`, every click casts Water Breathing, and the tooltip says
@@ -766,9 +775,9 @@ entry you have learned:
   `No Hearthstone in your bags`.
 
 An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Shield`, `Tandem Water`, `Tandem Wolf`) gets the modifier only while that modifier+key
-combination is not bound to anything else; by default Shift+1 to Shift+6 switch action bar pages, so with the macro on
-keys 1 to 6 those reach the bar pages instead.
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Purge`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`, `Tandem Wolf`) gets the
+modifier only while that modifier+key combination is not bound to anything else; by default Shift+1 to Shift+6 switch
+action bar pages, so with the macro on keys 1 to 6 those reach the bar pages instead.
 
 Click a row: it casts that entry, becomes the button's pick and the list closes. `Astral Recall` is the exception: it
 casts and closes the list but never becomes the pick. The pick is saved per character, so

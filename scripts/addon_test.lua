@@ -13351,8 +13351,8 @@ do
     check("flyout: the arrow and the list are secure handlers", arrow.template .. " " .. list.template .. " "
         .. tostring(arrow.parent == main) .. " " .. tostring(list.parent == main),
         "SecureHandlerClickTemplate SecureHandlerBaseTemplate true true")
-    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(11) ~= nil) .. " "
-        .. tostring(ctx.row(12) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
+    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(13) ~= nil) .. " "
+        .. tostring(ctx.row(14) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
         "true true SecureActionButtonTemplate true")
     check("flyout: aura events registered once it exists",
         tostring(ctx.frame.registered.UNIT_AURA) .. " " .. tostring(ctx.frame.registered.GROUP_ROSTER_UPDATE),
@@ -13399,7 +13399,7 @@ do
     check("flyout: the secure snippets are wired",
         tostring(arrow.attrs._onclick == ctx.addon.Flyout.SNIPPETS.arrow) .. " "
             .. tostring(arrow.refs.list == list) .. " " .. tostring(list.refs.main == main) .. " " .. #ctx.wraps,
-        "true true true 12")
+        "true true true 14")
     local wrapped = {}
     for _, w in ipairs(ctx.wraps) do
         wrapped[#wrapped + 1] = (w.frame == main and "main" or tostring(w.frame.name):match("%d+$")) .. ":"
@@ -13409,7 +13409,8 @@ do
     check("flyout: each row and the main button wrapped by the list", table.concat(wrapped, " "),
         "1:OnClick:true:true 2:OnClick:true:true 3:OnClick:true:true 4:OnClick:true:true 5:OnClick:true:true "
             .. "6:OnClick:true:true 7:OnClick:true:true 8:OnClick:true:true 9:OnClick:true:true "
-            .. "10:OnClick:true:true 11:OnClick:true:true main:OnClick:true:true")
+            .. "10:OnClick:true:true 11:OnClick:true:true 12:OnClick:true:true 13:OnClick:true:true "
+            .. "main:OnClick:true:true")
 
     check("flyout: the list starts closed", list.shown, false)
     ctx.click(arrow)
@@ -13567,7 +13568,7 @@ do
         .. " " .. tostring(list.template) .. " " .. main.template .. " " .. ctx.row(1).template .. " " .. #ctx.wraps,
         "nil nil SecureActionButtonTemplate SecureActionButtonTemplate 0")
     check("flyout insecure: logged at login", debugText(ctx.env):match("flyout login: class=SHAMAN ready=true "
-        .. "secure=false rows=11") ~= nil, true)
+        .. "secure=false rows=13") ~= nil, true)
     ctx.click(arrow)
     check("flyout insecure: the arrow opens the list out of combat", list.shown, true)
     ctx.click(ctx.row(2))
@@ -13888,7 +13889,7 @@ do
     ctx.state.combat = false
     ctx.fire("PLAYER_REGEN_ENABLED")
     check("flyout: set up at combat's end", tostring(main.shown) .. " " .. main.attrs.entry .. " " .. #ctx.wraps,
-        "true cure 12")
+        "true cure 14")
 end
 
 -- Mute button: left of the class macro button (or the rod button, or the bag row) while the layout is on, flipping
@@ -14330,12 +14331,13 @@ local MACRO_NAMES = {
         [331] = "Healing Wave", [403] = "Lightning Bolt", [421] = "Chain Lightning", [8042] = "Earth Shock",
         [8050] = "Flame Shock", [66844] = "Call of the Spirits", [36936] = "Totemic Recall",
         [16188] = "Nature's Swiftness", [324] = "Lightning Shield", [408510] = "Water Shield",
-        [131] = "Water Breathing", [546] = "Water Walking", [2645] = "Ghost Wolf", [580] = "Timber Wolf" },
+        [131] = "Water Breathing", [546] = "Water Walking", [2645] = "Ghost Wolf", [580] = "Timber Wolf",
+        [370] = "Purge", [8143] = "Tremor Totem", [8177] = "Grounding Totem" },
     zhTW = { [526] = "解毒術", [2870] = "祛病術", [17364] = "風暴打擊", [556] = "星界傳送", [66842] = "元素召喚",
         [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波", [403] = "閃電箭", [421] = "閃電鏈",
         [8042] = "地震術", [8050] = "烈焰震擊", [66844] = "靈魂召喚", [36936] = "圖騰召回", [16188] = "自然迅捷",
         [324] = "閃電之盾", [408510] = "水之盾", [131] = "水下呼吸", [546] = "水上行走", [2645] = "幽魂之狼",
-        [580] = "森林狼" },
+        [580] = "森林狼", [370] = "淨化術", [8143] = "戰慄圖騰", [8177] = "根基圖騰" },
 }
 local function loadClassMacros(opts)
     opts = opts or {}
@@ -14361,6 +14363,7 @@ local function loadClassMacros(opts)
             end
         end,
         UnitLevel = function() return ctx.level end,
+        GetSpellSubtext = function(id) return ctx.subtext and ctx.subtext[id] end,
         C_MountJournal = {
             GetMountIDs = function()
                 if ctx.mounts == nil then
@@ -14599,6 +14602,54 @@ do
         "左鍵或按鍵施放水之盾，右鍵或 Shift 加按鍵施放閃電之盾")
 end
 
+-- The purge and ground entries: shown once the first spell is known, the one-spell body until the second is known;
+-- purge's Earth Shock carries the client's rank text, the plain name when the client gives none.
+do
+    local ctx = loadClassMacros()
+    ctx.known[370], ctx.known[8177] = true, true
+    check("purge/ground: not shown with only the second spell", ctx.ids(), "")
+    ctx.known[370], ctx.known[8177] = nil, nil
+    ctx.known[8042], ctx.known[8143], ctx.known[324] = true, true, true
+    check("purge/ground: purge after shocks, ground after shield", ctx.ids(), "shocks,purge,shield,ground")
+    local function fields(e)
+        return table.concat({ e.title, e.icon, e.macro, tostring(e.note), e.body }, " | ")
+    end
+    local l = ctx.list()
+    check("purge: one-spell fields, no rank text", fields(l[2]), "Earth Shock | icon8042 | Tandem Purge | Purge not "
+        .. "learned yet | #showtooltip\n/cast Earth Shock")
+    check("ground: one-spell fields", fields(l[4]), "Tremor Totem | icon8143 | Tandem Ground | Grounding Totem not "
+        .. "learned yet | #showtooltip\n/cast Tremor Totem")
+    ctx.subtext = { [8042] = "Rank 1" }
+    ctx.known[370], ctx.known[8177] = true, true
+    l = ctx.list()
+    check("purge: pair fields lead with Purge, Shift casts rank 1 Earth Shock", fields(l[2]), "Purge / Earth Shock | "
+        .. "icon370 | Tandem Purge | nil | #showtooltip\n/cast [btn:2][mod:shift] Earth Shock(Rank 1); Purge")
+    check("ground: pair fields lead with Grounding Totem", fields(l[4]), "Grounding Totem / Tremor Totem | icon8177 | "
+        .. "Tandem Ground | nil | #showtooltip\n/cast [btn:2][mod:shift] Tremor Totem; Grounding Totem")
+    check("shocks: Earth Shock keeps its highest rank", l[1].body, "#showtooltip\n/cast Earth Shock")
+    check("purge/ground: descriptions", l[2].description .. " | " .. l[4].description, "Left-click or your key casts "
+        .. "Purge on your target, right-click or Shift with your key casts rank 1 Earth Shock | Left-click or your key "
+        .. "casts Grounding Totem, right-click or Shift with your key casts Tremor Totem")
+    ctx.subtext = { [8042] = "" }
+    check("purge: empty rank text gives the plain name", ctx.list()[2].body, "#showtooltip\n/cast "
+        .. "[btn:2][mod:shift] Earth Shock; Purge")
+end
+
+do
+    local ctx = loadClassMacros({ locale = "zhTW" })
+    ctx.known[8042], ctx.known[8143] = true, true
+    local l = ctx.list()
+    check("zhTW purge/ground: one-spell notes and descriptions", table.concat({ l[2].note, l[2].description,
+        l[3].note, l[3].description }, " | "), "尚未學會淨化術 | 左鍵或按鍵對目標施放等級 1 地震術，右鍵或 Shift 加按鍵"
+        .. "施放淨化術 | 尚未學會根基圖騰 | 左鍵或按鍵施放戰慄圖騰，右鍵或 Shift 加按鍵施放根基圖騰")
+    ctx.subtext = { [8042] = "等級 1" }
+    ctx.known[370], ctx.known[8177] = true, true
+    l = ctx.list()
+    check("zhTW purge: localized rank text", l[2].body, "#showtooltip\n/cast [btn:2][mod:shift] 地震術(等級 1); 淨化術")
+    check("zhTW purge/ground: pair descriptions", l[2].description .. " | " .. l[3].description, "左鍵或按鍵對目標"
+        .. "施放淨化術，右鍵或 Shift 加按鍵施放等級 1 地震術 | 左鍵或按鍵施放根基圖騰，右鍵或 Shift 加按鍵施放戰慄圖騰")
+end
+
 -- The wolf entry (wolf D1, D2): Ghost Wolf on a plain click, the mount on a right click or with Shift (out of Ghost
 -- Wolf first), dismounting while mounted; the mount a collected journal mount, else a mount item in the bags.
 local WOLF_HEAD = "#showtooltip\n/cast [nomounted,nobtn:2,nomod:shift] Ghost Wolf\n"
@@ -14745,7 +14796,7 @@ do
     ctx.known[421], ctx.known[8050] = nil, nil
     ctx.known[403], ctx.known[8042] = true, true
     check("bolt/shocks: in order once the first spell is known", ctx.ids(),
-        "cure,totems,heal,bolt,shocks,stormstrike,recall")
+        "cure,totems,heal,bolt,shocks,purge,stormstrike,recall")
     local l = ctx.list()
     local function fields(e)
         return table.concat({ e.title, e.icon, e.macro, #e.kinds, tostring(e.note) }, " | ")
