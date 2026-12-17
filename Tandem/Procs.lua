@@ -7,44 +7,51 @@ local _, ns = ...
 -- enchant id tells, else the player's own air totem when the main hand has no known enchant; a known weapon enchant
 -- wins the family over the totem, though a Windfury burst's size can still give the totem its proc (below). Under
 -- either source the icon's rate is the two sources' merged one, and the tooltip lists each source's procs over the
--- merged hits. Forever gives addons no combat log, so the counts come from UNIT_COMBAT on the target (verified in
--- game 2026-11-16: it fires for every swing with its school, the amount kept secret):
--- - a hit is a physical WOUND on the target while auto attack is on, not at the instant of one of the player's own
---   casts (Stormstrike, a shock), which UNIT_SPELLCAST_SUCCEEDED marks;
--- - a Flametongue proc is a fire WOUND, a Frostbrand proc a frost WOUND, neither at a cast's instant; fire within
---   FLAME_SHOCK seconds of a Flame Shock cast is its damage over time and not counted;
--- - a Windfury proc is a burst of extra attacks: physical swings each within WINDFURY seconds of the previous one,
---   neither hits nor avoids. A burst counts one proc whatever its size, added when it closes: at the next swing that
---   is no extra attack, when auto attack stops or when the family changes. With the Windfury Weapon enchant on the
---   main hand and the player's Windfury Totem up (the last readable totem read, kept through the ones combat hides),
---   the burst's size tells the source: two or more extra attacks are the weapon's, one is the totem's. With one source
---   only, or an off-hand weapon (whose swings would blur the size), the burst goes to the main hand's family. Each
---   burst is logged with its size and the seconds since the player's last cast. Not yet seen in game;
--- - a miss, dodge, parry or block is a swing's MISS, DODGE, PARRY or BLOCK on the target, whatever its school (not
---   yet verified in game, so each is logged with its school), not at a cast's instant nor a Windfury extra attack.
--- Any damage on the target counts, so another player hitting it skews the rate: the numbers are exact solo only.
+-- merged hits. Forever gives addons no combat log, so the counts come from UNIT_COMBAT on the target, which fires for
+-- every attacker's swings and spells alike (school readable, amount secret). Procs does not read it itself: Swing
+-- decides each target event by its timing (see Swing.lua's header) and hands it over through Swing.Listen, about a
+-- second late, as cast, main, off, extra, foreign or spell. So that the state read then (the family, the Windfury
+-- Totem, the off-hand, the trinket set, a fire totem, Lightning Shield) is the event's own, Procs takes a snapshot of
+-- it on each target UNIT_COMBAT as it arrives (same GetTime as Swing's queued event) and decides the event by the
+-- latest snapshot taken by its time. Procs counts only while auto attack is on:
+-- - a hit is a main or off-hand WOUND; a cast (an event at one of the player's casts' instant) counts nowhere;
+-- - a miss, dodge, parry or block is a main or off-hand MISS, DODGE, PARRY or BLOCK, each logged with its school;
+-- - a Windfury proc is a burst of extra attacks (Swing's extra: a physical swing 0.25..0.48 s after the player's own
+--   one), taken only under a Windfury family, else foreign. A burst counts one proc whatever its size, added when it
+--   closes: at the next main or off-hand swing, when auto attack stops or when the family changes. With the Windfury
+--   Weapon enchant on the main hand and the player's Windfury Totem up (the last readable totem read, kept through the
+--   ones combat hides), the burst's size tells the source: two or more extra attacks are the weapon's, one is the
+--   totem's. With one source only, or an off-hand weapon (whose swings would blur the size), the burst goes to the
+--   main hand's family. Each burst is logged with its size and the seconds since the player's last cast;
+-- - a Flametongue proc is a fire WOUND, a Frostbrand proc a frost WOUND (Swing's spell), each only with one of the
+--   player's own hits (a main, off-hand or Windfury WOUND) within PROC seconds before or after it: one with none before
+--   waits in a pending list until an own hit or a decided event more than PROC later (or leaving combat) settles it.
+--   Fire within FLAME_SHOCK seconds after any of the last Flame Shock casts is its damage over time and not counted;
+-- - foreign swings and spell damage with no own hit near count nowhere. Timing alone tells them apart, so another
+--   attacker swinging in step with the player can still slip in.
+-- Every decided event is traced into TandemDebug.procs: kind, action, school, Swing's due, k and anchor, the signed
+-- seconds to the nearest own hit, the seconds since the player's last cast and what it was taken as.
 -- Display only, no advice (PLAN decision 6).
 --
 -- Trinket procs: a second icon in the hint row (place 4.5) with how often the worn trinkets' damage procs: procs per
 -- landed melee hit (Windfury attacks included), saved per character and worn trinket set (slots 13 and 14, by item
--- id), split by school, reset by a right-click. A trinket proc is a non-physical WOUND on the target that nothing else
--- of the player's explains: not at a cast's instant, not the main hand enchant's school (fire for Flametongue, frost
--- for Frostbrand), not fire during Flame Shock's damage over time or while a fire totem is up, not nature while
--- Lightning Shield is on (its discharge lands on the attacker). It counts with or without a weapon enchant, so the
--- way to measure a fire trinket is to take Flametongue off. The icon shows once the set has a proc, with the trinket's
--- icon and its most frequent school's rate. Each one is traced into TandemDebug.procs. Not yet seen in game.
+-- id), split by school, reset by a right-click. A trinket proc is a non-physical WOUND on the target within PROC of an
+-- own hit (as above) that nothing else of the player's explains: not at a cast's instant, not the main hand enchant's
+-- school (fire for Flametongue, frost for Frostbrand), not fire during Flame Shock's damage over time or while a fire
+-- totem is up, not nature while Lightning Shield is on (its discharge lands on the attacker). It counts with or
+-- without a weapon enchant, so the way to measure a fire trinket is to take Flametongue off. The icon shows once the
+-- set has a proc, with the trinket's icon and its most frequent school's rate. Not yet seen in game.
 local Procs = {}
 ns.Procs = Procs
 
 -- UNIT_COMBAT schools.
 local PHYSICAL, FIRE, FROST = 1, 4, 16
--- Seconds: a target event this close after one of the player's casts is that cast's; a physical swing this close
--- after the previous one is a Windfury attack (seen in game 2026-12-09 0.28 to 0.43 s after it, so 0.3 lost most of
--- them); fire this long after a Flame Shock cast is its damage over time.
-local CAST, WINDFURY, FLAME_SHOCK = 0.1, 0.5, 12.5
+-- Seconds: a spell WOUND is a proc only with one of the player's own hits this close to it, before or after; fire
+-- this long after a Flame Shock cast is its damage over time.
+local PROC, FLAME_SHOCK = 0.3, 12.5
 local FLAME_SHOCK_SPELL = 8050
--- The trace channel TandemDebug.procs keeps this many lines.
-local TRACE = 600
+-- The trace channel TandemDebug.procs keeps this many lines; the player's casts kept for its cast gap.
+local TRACE, CASTS = 2000, 8
 -- The enchant ids of each family's ranks, as GetWeaponEnchantInfo returns them (3 = Flametongue seen in game; the
 -- Windfury Totem's are the classic ids, not yet seen in game).
 local FAMILY = {}
@@ -80,11 +87,13 @@ local ICON = {
     flametongue = "Interface\\Icons\\Spell_Fire_FlameTounge",
     frostbrand = "Interface\\Icons\\Spell_Frost_FrostBrand",
 }
--- The physical outcomes that are a swing (a Windfury attack's timing counts from any of them).
-local SWING = { WOUND = true, MISS = true, DODGE = true, PARRY = true, BLOCK = true, ABSORB = true, IMMUNE = true,
-    EVADE = true, DEFLECT = true, RESIST = true }
 -- The swing outcomes counted apart, each with its count's field.
 local AVOID = { MISS = "misses", DODGE = "dodges", PARRY = "parries", BLOCK = "blocks" }
+-- The tooltips' notes.
+local NOTE = "Counted from your own melee swings on your target, told by their timing; another attacker swinging in"
+    .. " step with you can still slip in"
+local TRINKET_NOTE = "Spell damage on your target next to your own hit that no cast, enchant, totem or shield of yours"
+    .. " explains; another attacker swinging in step with you can still slip in"
 -- A count's fields.
 local FIELDS = { "hits", "procs", "misses", "dodges", "parries", "blocks" }
 
@@ -103,7 +112,11 @@ local trinketButton, trinketSet, trinketIDs, fireTotemUp
 local trinketFight = { hits = 0, schools = {} }
 -- The open Windfury burst: { extra = n, family = f, sized = bool, totemUp = bool, since = seconds }, or nil.
 local burst
-local lastCast, lastSwing, flameShockUntil = -math.huge, -math.huge, -math.huge
+-- The player's last casts' GetTime, oldest first, and the last Flame Shock casts'; the last own hit's (a main,
+-- off-hand or Windfury WOUND); the spell WOUNDs waiting for an own hit within PROC after them; the state snapshots
+-- taken as target events arrive, oldest first, kept SNAPSHOTS seconds.
+local casts, flameShocks, lastOwn, pending, snaps = {}, {}, -math.huge, {}, {}
+local SNAPSHOTS = 10
 local fight = zero()
 
 local call, Safe = ns.Store.Call, ns.Store.Safe
@@ -176,7 +189,7 @@ local function showTooltip(self)
     end
     tip:AddLine(L["Miss %d / dodge %d / parry %d / block %d"]:format(count.misses, count.dodges, count.parries,
         count.blocks), 1, 1, 1)
-    tip:AddLine(L["Counted from your melee hits on your target; exact when solo"], 0.5, 0.5, 0.5, true)
+    tip:AddLine(L[NOTE], 0.5, 0.5, 0.5, true)
     tip:AddLine(L["Right-click to start counting again"], 0.5, 0.5, 0.5)
     tip:Show()
 end
@@ -262,8 +275,7 @@ local function showTrinketTooltip(self)
         tip:AddLine(L["%s: procs %d / hits %d (%s)"]:format(schoolName(s.school), s.procs, count.hits,
             Procs.Rate({ procs = s.procs, hits = count.hits })), 1, 1, 1)
     end
-    local note = "Spell damage on your target that no cast, enchant, totem or shield of yours explains; exact when solo"
-    tip:AddLine(L[note], 0.5, 0.5, 0.5, true)
+    tip:AddLine(L[TRINKET_NOTE], 0.5, 0.5, 0.5, true)
     tip:AddLine(L["Right-click to start counting again"], 0.5, 0.5, 0.5)
     tip:Show()
 end
@@ -347,13 +359,13 @@ local function readTrinkets()
     renderTrinket()
 end
 
--- Adds one to the worn trinket set's hits (field "hits") or to a school's procs (field a school number).
-local function addTrinket(field)
+-- Adds one to a trinket set's hits (field "hits") or to a school's procs (field a school number).
+local function addTrinket(field, set)
     local k = key()
-    if not (k and trinketSet) then
+    if not (k and set) then
         return
     end
-    local count = Procs.TrinketCount()
+    local count = ns.Store.TrinketProcs(k, set) or { hits = 0, schools = {} }
     if field == "hits" then
         count.hits = count.hits + 1
         trinketFight.hits = trinketFight.hits + 1
@@ -361,29 +373,24 @@ local function addTrinket(field)
         count.schools[field] = (count.schools[field] or 0) + 1
         trinketFight.schools[field] = (trinketFight.schools[field] or 0) + 1
     end
-    ns.Store.SetTrinketProcs(k, trinketSet, count)
+    ns.Store.SetTrinketProcs(k, set, count)
     renderTrinket()
 end
 
--- A non-physical WOUND on the target that is not the weapon enchant's proc: a trinket proc when nothing else of the
--- player's explains it. Returns what it was taken as.
-local function trinketProc(t, school)
-    local why
-    if not trinketSet then
+-- A non-physical WOUND next to an own hit that is not the weapon enchant's proc (shock: during Flame Shock's damage
+-- over time; at: the state when it arrived): a trinket proc when nothing else of the player's explains it. Returns
+-- what it was taken as: "trinket", or why not ("none" with no trinket, "fire", "frost", "shield").
+local function trinketProc(school, shock, at)
+    if not at.trinketSet then
         return "none"
-    elseif school == FIRE and (family == "flametongue" or t < flameShockUntil or fireTotemUp) then
-        why = "fire"
-    elseif school == FROST and family == "frostbrand" then
-        why = "frost"
-    elseif school == NATURE and ns.Maelstrom and ns.Maelstrom.LightningShieldUp() then
-        why = "shield"
+    elseif school == FIRE and (at.family == "flametongue" or shock or at.fireTotemUp) then
+        return "fire"
+    elseif school == FROST and at.family == "frostbrand" then
+        return "frost"
+    elseif school == NATURE and at.shield then
+        return "shield"
     end
-    local line = ("trinket school=%s -> %s"):format(tostring(school), why or "proc")
-    ns.Debug.LogTo("procs", line, TRACE)
-    if why then
-        return "spell"
-    end
-    addTrinket(school)
+    addTrinket(school, at.trinketSet)
     return "trinket"
 end
 
@@ -402,9 +409,8 @@ local function readTotem()
     return "up=true name=" .. name, spell ~= nil and name:find(spell, 1, true) == 1
 end
 
--- Adds one to a family's saved count field, the active family's when f is nil.
+-- Adds one to family f's saved count field (none for no family).
 local function add(field, f)
-    f = f or family
     local k = key()
     if not (k and f) then
         return
@@ -470,76 +476,164 @@ local function readEnchant()
     render()
 end
 
--- Counts one UNIT_COMBAT event on the target; returns what it was taken as, for the trace.
-local function count(t, action, school)
-    if t - lastCast < CAST then
-        return "cast"
-    end
-    local avoid = AVOID[action]
-    if avoid then
-        ns.Debug.Log(("procs: avoid %s school %s"):format(action, tostring(school)))
-    end
-    if avoid or (school == PHYSICAL and SWING[action]) then
-        local extra = IS_WINDFURY[family] and t - lastSwing < WINDFURY
-        lastSwing = t
-        if extra then
-            if action == "WOUND" then
-                addTrinket("hits")
-            end
-            if burst then
-                burst.extra = burst.extra + 1
-            else
-                burst = { extra = 1, family = family, totemUp = totemUp, since = t - lastCast,
-                    sized = family == "windfury" and totemUp and not offhand }
-            end
-            return "extra"
-        end
-        closeBurst()
-        if avoid then
-            add(avoid)
-            return avoid
-        elseif action == "WOUND" then
-            add("hits")
-            addTrinket("hits")
-            return "hit"
-        end
-        return "swing"
-    elseif action == "WOUND" and type(school) == "number" and school ~= PHYSICAL then
-        if (family == "flametongue" and school == FIRE and t >= flameShockUntil)
-            or (family == "frostbrand" and school == FROST) then
-            add("procs")
-            return "proc"
-        end
-        return trinketProc(t, school)
-    end
-    return "none"
+-- The state that decides a target event, as it stands now: the family, the Windfury Totem, the off-hand, the trinket
+-- set, a fire totem, and (with a trinket set) Lightning Shield.
+local function snapshot(t)
+    return { t = t, family = family, totemUp = totemUp, offhand = offhand, trinketSet = trinketSet,
+        fireTotemUp = fireTotemUp, shield = trinketSet and ns.Maelstrom and ns.Maelstrom.LightningShieldUp() or nil }
 end
 
--- Counts one UNIT_COMBAT event on the target and traces it into TandemDebug.procs (Windfury only): its action,
--- school, indicator, the seconds since the previous swing and since the player's last cast, and what it was taken as.
-local function onCombat(action, indicator, school)
-    local t = now()
-    local gap, since = t - lastSwing, t - lastCast
-    local as = count(t, action, school)
-    if IS_WINDFURY[family] then
-        ns.Debug.LogTo("procs", ("swing %s school=%s ind=%s gap=%.2f cast=%.2f -> %s"):format(tostring(action),
-            tostring(school), tostring(indicator), gap, since, as), TRACE)
+-- The state when a target event at t arrived: the latest snapshot taken by t, else the state now.
+local function stateAt(t)
+    for i = #snaps, 1, -1 do
+        if snaps[i].t <= t then
+            return snaps[i]
+        end
     end
+    return snapshot(t)
+end
+
+-- Fire at t is Flame Shock's damage over time: a Flame Shock cast lies within FLAME_SHOCK seconds before it.
+local function flameShock(t)
+    for _, c in ipairs(flameShocks) do
+        if c <= t and t - c < FLAME_SHOCK then
+            return true
+        end
+    end
+    return false
+end
+
+-- Seconds from the player's last cast before t (inf with none kept).
+local function sinceCast(t)
+    for i = #casts, 1, -1 do
+        if casts[i] <= t then
+            return t - casts[i]
+        end
+    end
+    return math.huge
+end
+
+-- Traces one decided event into TandemDebug.procs: Swing's kind, the action and school, Swing's due, k and anchor,
+-- the signed seconds from it to the player's nearest own hit (nil with none), the seconds since the player's last
+-- cast, and what it was taken as.
+local function trace(e, own, as)
+    local info = e.info or {}
+    local function num(v, fmt)
+        return v and v > -math.huge and v < math.huge and (fmt or "%.2f"):format(v) or "nil"
+    end
+    ns.Debug.LogTo("procs", ("%s %s school=%s due=%s k=%s anchor=%s own=%s cast=%.2f -> %s"):format(e.kind,
+        tostring(e.action), tostring(e.school), num(info.due), tostring(info.k), tostring(info.anchor),
+        num(own, "%+.2f"), e.cast, as), TRACE)
+end
+
+-- A non-physical WOUND with an own hit within PROC of it: the main hand enchant's proc when it is the enchant's
+-- school (fire within FLAME_SHOCK of a Flame Shock cast excepted), else a trinket's when nothing else explains it.
+local function spellProc(e)
+    local at, shock = e.at, flameShock(e.t)
+    if (at.family == "flametongue" and e.school == FIRE and not shock)
+        or (at.family == "frostbrand" and e.school == FROST) then
+        add("procs", at.family)
+        return "proc"
+    end
+    return trinketProc(e.school, shock, at)
+end
+
+-- Settles the pending spell WOUNDs: with own (an own WOUND's GetTime) every one still pending was within PROC
+-- before it and counts; else (t a decided event's GetTime, nil to settle them all) each more than PROC before t had
+-- no own hit near it and is foreign.
+local function settle(t, own)
+    while pending[1] and (own or not t or t - pending[1].t > PROC) do
+        local p = table.remove(pending, 1)
+        if own then
+            trace(p, own - p.t, spellProc(p))
+        else
+            trace(p, p.before, "foreign")
+        end
+    end
+end
+
+-- An own swing outcome (main, off, or a Windfury extra attack under a Windfury family); returns what it was taken as.
+local function ownSwing(e)
+    local at = e.at
+    if e.kind == "extra" then
+        if e.action == "WOUND" then
+            addTrinket("hits", at.trinketSet)
+        end
+        if burst then
+            burst.extra = burst.extra + 1
+        else
+            burst = { extra = 1, family = at.family, totemUp = at.totemUp, since = e.cast,
+                sized = at.family == "windfury" and at.totemUp and not at.offhand }
+        end
+        return "extra"
+    end
+    closeBurst()
+    local avoid = AVOID[e.action]
+    if avoid then
+        ns.Debug.Log(("procs: avoid %s school %s"):format(e.action, tostring(e.school)))
+        add(avoid, at.family)
+        return avoid
+    elseif e.action == "WOUND" then
+        add("hits", at.family)
+        addTrinket("hits", at.trinketSet)
+        return "hit"
+    end
+    return "swing"
+end
+
+-- Swing.Listen's listener: counts one decided target event while auto attack is on, by the state when it arrived,
+-- and traces it. A burst begun under another family than the event's closes first.
+local function onSwing(t, kind, action, school, info)
+    local at = stateAt(t)
+    if not (button and attacking and (at.family or at.trinketSet)) then
+        return
+    end
+    local e = { t = t, kind = kind, action = action, school = school, info = info, cast = sinceCast(t), at = at }
+    settle(t)
+    if burst and burst.family ~= at.family then
+        closeBurst()
+    end
+    local own = lastOwn - t
+    local as
+    if kind == "main" or kind == "off" or (kind == "extra" and IS_WINDFURY[at.family]) then
+        as = ownSwing(e)
+        if action == "WOUND" then
+            lastOwn = t
+            settle(nil, t)
+        end
+    elseif kind == "spell" and action == "WOUND" and type(school) == "number" and school ~= PHYSICAL then
+        if own >= -PROC then
+            as = spellProc(e)
+        else
+            e.before = own
+            pending[#pending + 1] = e
+            return
+        end
+    elseif kind == "extra" then
+        as = "foreign"
+    else
+        as = kind == "spell" and "none" or kind
+    end
+    trace(e, own, as)
 end
 
 -- UNIT_COMBAT, UNIT_SPELLCAST_SUCCEEDED, PLAYER_ENTER_COMBAT, PLAYER_LEAVE_COMBAT, UNIT_INVENTORY_CHANGED,
 -- PLAYER_TOTEM_UPDATE and PLAYER_EQUIPMENT_CHANGED, forwarded by Tandem's frame for a Shaman; counts only while auto
--- attack is on.
-function Procs.OnEvent(event, unit, a2, a3, _, a5)
+-- attack is on. A target UNIT_COMBAT only snapshots the state that will decide it (no counting: Swing hands the event
+-- over later). Leaving combat first has Swing decide its queued events, whichever frame got the event first.
+function Procs.OnEvent(event, unit, _, a3)
     if not button then
         return
     end
     if event == "PLAYER_ENTER_COMBAT" then
         attacking = true
         fight, trinketFight = zero(), { hits = 0, schools = {} }
+        lastOwn, pending = -math.huge, {}
         readEnchant()
         readTrinkets()
     elseif event == "PLAYER_LEAVE_COMBAT" then
+        ns.Swing.Flush()
+        settle()
         attacking = nil
         closeBurst()
         local line = ("fight %s hits %d procs %d misses %d dodges %d parries %d blocks %d"):format(
@@ -558,15 +652,26 @@ function Procs.OnEvent(event, unit, a2, a3, _, a5)
         end
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if Safe(unit) == "player" then
-            lastCast = now()
+            local t = now()
+            casts[#casts + 1] = t
+            if #casts > CASTS then
+                table.remove(casts, 1)
+            end
             local name = spellName(Safe(a3))
             if name and name == spellName(FLAME_SHOCK_SPELL) then
-                flameShockUntil = lastCast + FLAME_SHOCK
+                flameShocks[#flameShocks + 1] = t
+                if #flameShocks > CASTS then
+                    table.remove(flameShocks, 1)
+                end
             end
         end
     elseif event == "UNIT_COMBAT" then
-        if attacking and (family or trinketSet) and Safe(unit) == "target" then
-            onCombat(Safe(a2), Safe(a3), Safe(a5))
+        if Safe(unit) == "target" then
+            local t = now()
+            while snaps[1] and snaps[1].t < t - SNAPSHOTS do
+                table.remove(snaps, 1)
+            end
+            snaps[#snaps + 1] = snapshot(t)
         end
     elseif (event == "UNIT_INVENTORY_CHANGED" and Safe(unit) == "player") or event == "PLAYER_EQUIPMENT_CHANGED"
         or event == "PLAYER_TOTEM_UPDATE" then
@@ -579,8 +684,8 @@ end
 Procs.EVENTS = { "UNIT_COMBAT", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT",
     "UNIT_INVENTORY_CHANGED", "PLAYER_TOTEM_UPDATE" }
 
--- PLAYER_LOGIN: for a Shaman with the feature's client parts, makes the icon and registers Procs.EVENTS on frame
--- (Tandem's); true when it did.
+-- PLAYER_LOGIN: for a Shaman with the feature's client parts, makes the icon, registers Procs.EVENTS on frame
+-- (Tandem's) and listens to Swing's decided target events; true when it did.
 function Procs.OnLogin(frame)
     local _, classFile = call(_G.UnitClass, "player")
     if button or classFile ~= "SHAMAN" or not ns.Check.Ready("Weapon procs") then
@@ -593,6 +698,7 @@ function Procs.OnLogin(frame)
     for _, event in ipairs(Procs.EVENTS) do
         ns.Store.RegisterEvent(frame, event)
     end
+    ns.Swing.Listen(onSwing)
     readEnchant()
     readTrinkets()
     return true

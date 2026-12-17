@@ -165,11 +165,14 @@ L["Procs %d / hits %d (%s)"] = "觸發 %d / 命中 %d（%s）"
 L["Weapon enchant: procs %d / hits %d (%s)"] = "武器附魔：觸發 %d / 命中 %d（%s）"
 L["Totem: procs %d / hits %d (%s)"] = "圖騰：觸發 %d / 命中 %d（%s）"
 L["Miss %d / dodge %d / parry %d / block %d"] = "未命中 %d / 閃躲 %d / 招架 %d / 格擋 %d"
-L["Counted from your melee hits on your target; exact when solo"] = "依你對目標的近戰命中計算；單人時才準確"
+L["Counted from your own melee swings on your target, told by their timing; another attacker swinging in"
+    .. " step with you can still slip in"] =
+    "依揮擊時機辨認你自己對目標的近戰揮擊來計算；與你同步揮擊的其他攻擊者仍可能混入"
 L["Right-click to start counting again"] = "右鍵重新計算"
 L["%s: procs %d / hits %d (%s)"] = "%s：觸發 %d / 命中 %d（%s）"
-L["Spell damage on your target that no cast, enchant, totem or shield of yours explains; exact when solo"] =
-    "目標身上無法歸因於你的施法、附魔、圖騰或護盾的法術傷害；單人時才準確"
+L["Spell damage on your target next to your own hit that no cast, enchant, totem or shield of yours"
+    .. " explains; another attacker swinging in step with you can still slip in"] =
+    "緊鄰你自己命中、且無法歸因於你的施法、附魔、圖騰或護盾的目標法術傷害；與你同步揮擊的其他攻擊者仍可能混入"
 L["School %d"] = "系別 %d"
 L["Equip %s"] = "裝備 %s"
 L["Put back %s"] = "換回 %s"

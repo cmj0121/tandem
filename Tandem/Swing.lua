@@ -22,29 +22,45 @@ local _, ns = ...
 -- speed before the fight's first swing), the cast's length in cast mode and the cooldown's own length in idle mode,
 -- so the markers may jump when the mode or the period changes.
 -- Forever gives addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing
--- arrives as a physical WOUND, MISS, DODGE or PARRY with a readable school, the amount secret):
--- - a swing is a physical swing outcome on the target while auto attack is on, not at the instant of one of the
---   player's own casts (Stormstrike, Sinister Strike), which UNIT_SPELLCAST_SUCCEEDED marks; an on-next-swing ability
---   (Heroic Strike, Cleave, Maul, Raptor Strike) replaces a swing, so its cast counts as one;
--- - one that comes sooner than SOONEST of the weapon speed after the last swing is not the main hand's: a Windfury
---   extra attack (0.2-0.3 s later in game) or an off-hand swing; it leaves the bar as it is;
--- - the weapon speed (UnitAttackSpeed) is secret in combat, so it is read out of combat and kept; in combat the bar
---   runs on the gap measured between the last two swings when that gap is within SOONEST..LATEST of the kept speed
---   (Flurry and other haste show up there), else on the kept speed.
+-- arrives as a physical WOUND, MISS, DODGE or PARRY with a readable school, the amount secret), and every attacker's
+-- hits on the target arrive there alike. While auto attack is on, Swing keeps each target UNIT_COMBAT in a queue and
+-- decides what it was once HOLD (EARLY + LATE of the period, plus EXTRA_TO and 0.1 s) has passed after it, checked each
+-- frame and on each new event; Swing.Flush() decides every queued one at once (auto attack going off calls it). Each
+-- decided event goes, in arrival order, to every Swing.Listen listener as fn(t, kind, action, school, info), kind:
+-- - "cast": within CAST of one of the player's casts (Stormstrike, Sinister Strike) or of an on-next-swing ability
+--   (Heroic Strike, Cleave, Maul, Raptor Strike), whose cast itself is the main-hand swing; that cast's own hit
+--   carries anchor "next";
+-- - "spell": anything not a physical swing outcome, left to the listeners;
+-- - "main": the main hand's swing. The main hand is anchored by the fight's first physical swing within ANCHOR after
+--   auto attack starts ("start"), by an on-next-swing cast ("next"), or by a comb ("comb"); with no anchor every
+--   physical swing is foreign. After it the next swing is due at the last one plus k periods (k 1..3), in a lopsided
+--   window of EARLY before to LATE after the due time, and of the physical swings inside one window the one nearest
+--   the due time is the main hand's (a Flurry onset, about 0.77 of the period, is still inside). No candidate is a
+--   swing EXTRA_FROM..EXTRA_TO after the player's last own swing or after an earlier swing in the window (that one's
+--   Windfury attack), nor, with two weapons, one nearer the off-hand's due time than the main hand's and nearer it
+--   than any later swing; an on-next-swing cast in the window beats them all. Timing cannot tell a foreign swing
+--   EXTRA_FROM..EXTRA_TO before the player's in the same window from a swing and its Windfury attack, so it takes
+--   the main hand and the player's becomes "extra". A comb is COMB successive physical swings whose gaps
+--   agree within AGREE and lie within COMB_MIN..COMB_MAX of the kept speed; it is tried while there is no anchor or
+--   no main swing came for LOST periods, and anchors on its latest swing, its gap the new period;
+-- - "off": with two weapons, the off-hand's swing by the same nearest-to-due gate on its own period once it has
+--   swung; before that, the fight's second swing within OPENING of the first (same-speed weapons open together), or a
+--   swing OFF_OPEN or more after the last main-hand one and too soon for the main hand's window;
+-- - "extra": a Windfury extra attack, a physical swing EXTRA_FROM..EXTRA_TO after the player's last own swing (main,
+--   off or extra) that neither hand took;
+-- - "foreign": any other physical swing, another attacker's; it changes no swing time or period.
+-- info is { due = t minus the nearest main-hand due time, k = its periods since the last main swing, anchor = the
+-- anchor this main swing set }, due and k nil with no anchor.
+-- The weapon speed (UnitAttackSpeed) is secret in combat, so it is read out of combat and kept; a main-hand gap within
+-- SOONEST..LATEST of the kept speed becomes the period (Flurry and other haste show up there), else the kept speed.
+-- The bar draws from the decided swings plus a live guess: the queued events run through the same rules as if they
+-- were decided now, so a swing shows at once and is corrected when a later one in its window wins.
 -- With two weapons (UnitAttackSpeed's second return, read out of combat and kept like the first, dropped when a
 -- change of equipment reads none) the off-hand gets a lane of its own in swing mode: a 4 px dark groove across the
 -- bar's bottom, over the fill, and in it, once the off-hand has swung this fight, a 3 px near-white line draining
--- left as its next swing nears, never gold. Nothing tells the hands apart, nor either from a Windfury extra attack,
--- so this is a guess from timing alone: each hand is due one period (measured from its own gaps, as above) after its
--- last swing, a hand may take a swing once SOONEST of its speed has passed since its last, and the swing goes to the
--- hand whose due time is nearest, the main hand on a tie; one neither hand may take is left out. A fight's first
--- swing is the main hand's, and until the off-hand has swung every swing the main hand may take is the main hand's;
--- the off-hand's first is the fight's second swing when it comes within OPENING of the first (same-speed weapons
--- open together), or a swing WINDFURY or more after the last main-hand one that is too soon to be the main hand's,
--- so a Windfury attack between those is left out. Once the off-hand has swung, a swing between OPENING and WINDFURY
--- after a main-hand one is the off-hand's only within DUE of its due time, else a Windfury attack. An on-next-swing
--- ability is always the main hand's, and with two weapons its own hit on the target is left out like any cast's.
--- Any physical damage on the target counts, so another player hitting it skews the bar: it is exact solo only.
+-- left as its next swing nears, never gold. Timing alone tells the hands, Windfury and other attackers apart, so a
+-- foreign swing nearer a due time than the player's own still takes it. The fight's line (`swing: fight`) counts the
+-- main and off-hand swings, the ones neither hand took (skipped) and of those the foreign ones.
 -- Display only, no advice.
 local Swing = {}
 ns.Swing = Swing
@@ -59,14 +75,20 @@ local SWING = { WOUND = true, MISS = true, DODGE = true, PARRY = true, BLOCK = t
     EVADE = true, DEFLECT = true, RESIST = true }
 -- Seconds: a target event this close after one of the player's casts is that cast's.
 local CAST = 0.1
--- A swing gap counts as the weapon's current speed within these fractions of the kept speed; a physical swing sooner
--- than SOONEST of it after the last swing is not a main-hand swing.
+-- A main-hand gap counts as the weapon's current speed within these fractions of the kept speed.
 local SOONEST, LATEST = 0.7, 1.5
+-- Fractions of a hand's period: its due window runs from EARLY before the due time to LATE after it.
+local EARLY, LATE = 0.30, 0.12
+-- Seconds: a Windfury extra attack lands EXTRA_FROM..EXTRA_TO after the player's own swing before it.
+local EXTRA_FROM, EXTRA_TO = 0.25, 0.48
 -- Seconds after a main-hand swing, while the off-hand has not swung this fight: a fight's second swing within OPENING
--- of its first is the off-hand's, any other swing sooner than WINDFURY is a Windfury extra attack.
-local OPENING, WINDFURY = 0.1, 0.4
--- Seconds: inside that Windfury window, a swing this close to the off-hand's due time is still the off-hand's.
-local DUE = 0.2
+-- of its first is the off-hand's, and so is one OFF_OPEN or more after it that the main hand may not take.
+local OPENING, OFF_OPEN = 0.1, 0.4
+-- Seconds after auto attack starts within which the fight's first physical swing anchors the main hand.
+local ANCHOR = 0.4
+-- A comb: COMB successive physical swings whose gaps agree within AGREE of the latest one and lie within
+-- COMB_MIN..COMB_MAX of the kept speed; tried with no main swing for LOST periods.
+local COMB, AGREE, COMB_MIN, COMB_MAX, LOST = 3, 0.05, 0.65, 1.1, 3
 -- The speed used before any plain read.
 local DEFAULT_SPEED = 2.5
 -- The theme, Blizzard's own art: the tooltip's silver rounded border round a casting-bar black track, the default
@@ -102,14 +124,13 @@ local Cast = ns.Cast
 local frame, bar, label, spark, marker, castMarker, groove, offLine, icon, events
 -- Auto attack is on; the player is in combat.
 local attacking, inCombat
--- The kept weapon speed, the speed the bar runs on, the last main-hand swing's GetTime and the last cast's.
+-- The kept weapon speed; what the bar draws: the main hand's period and last swing's GetTime, the off-hand's (its
+-- kept speed nil with none).
 local speed, period, lastSwing
--- The fight's main-hand swings and the ones left out as too soon, for the debug line at its end.
-local swings, skipped = 0, 0
--- The off-hand: its kept speed (nil with none), the speed its line runs on, its last swing's GetTime and its swings
--- this fight.
 local offSpeed, offPeriod, lastOff
-local offSwings = 0
+-- The decided state (see fresh), the queued target events not yet decided, and the listeners.
+local decided
+local queue, listeners = {}, {}
 -- The running cast took the fill when it started (no swing was live then).
 local castFill
 -- The last cast-time cast: GetTime of its start and of its end (nil while it runs), and its length (nil while it
@@ -320,73 +341,278 @@ local function settle(t)
     end
 end
 
--- Records a main-hand swing at t, unless it comes too soon after the last one; the gap becomes the period when it is
--- a plausible speed. A gap that held any part of a cast-time cast is logged with the period it was expected on.
-local function swing(t)
-    local base = kept()
-    if lastSwing then
-        local gap = t - lastSwing
-        if gap < SOONEST * base then
-            skipped = skipped + 1
-            return
-        end
-        settle(t)
-        if castFrom and (not castTo or castTo >= lastSwing) then
-            ns.Debug.Log(("swing: straddle gap=%.2f period=%.2f cast=%.2f"):format(gap, period or base,
-                castLength or t - castFrom))
-        end
-        period = gap <= LATEST * base and gap or base
-    else
-        period = base
+-- A fight's decided state: the main hand's last swing and period (nil before an anchor), the off-hand's, the
+-- player's last own swing, the latest physical swings (for the comb), the physical swings seen and the counts.
+local function fresh(enter)
+    return { enter = enter, recent = {}, seen = 0, swings = 0, offs = 0, skipped = 0, foreign = 0 }
+end
+
+local function copy(s)
+    local c = {}
+    for k, v in pairs(s) do
+        c[k] = v
     end
-    lastSwing, swings = t, swings + 1
-    paint()
+    c.recent = {}
+    for i, t in ipairs(s.recent) do
+        c.recent[i] = t
+    end
+    return c
 end
 
--- Records an off-hand swing at t; its gap from the last one becomes its period when it is a plausible speed.
-local function offSwing(t)
-    local gap = lastOff and t - lastOff
-    offPeriod = gap and gap <= LATEST * offSpeed and gap or offSpeed
-    lastOff, offSwings = t, offSwings + 1
-    paint()
+-- Seconds an event is held before it is decided, from the main hand's period.
+local function hold(s)
+    return (EARLY + LATE) * (s.period or kept()) + EXTRA_TO + 0.1
 end
 
--- A physical swing at t on the target: the main hand's with one weapon. With two it goes to the hand whose due time
--- is nearest among those that may take it (see the header), the main hand on a tie, and is left out with none; an
--- off-hand that has not swung this fight takes only what the main hand may not.
-local function strike(t)
-    if not offSpeed or not lastSwing then
-        swing(t)
+-- The due time of a hand (its last swing and period) nearest t: k (1..3), the due time, and whether t is in its
+-- window.
+local function due(last, length, t)
+    local k = math.max(1, math.min(3, math.floor((t - last) / length + 0.5)))
+    local at = last + k * length
+    return k, at, t >= at - EARLY * length and t <= at + LATE * length
+end
+
+-- The queued list[i] lies in a due window of the hand and no later physical swing in it is nearer the due time; a
+-- swing skip(j) holds (list[i] included) is no candidate. For the main hand an on-next-swing cast in the window beats
+-- list[i] too.
+local function nearest(list, i, last, length, main, skip)
+    if not last then
+        return false
+    end
+    local t = list[i].t
+    local _, at, inside = due(last, length, t)
+    if not inside or (skip and skip(i, at)) then
+        return false
+    end
+    for j = i + 1, #list do
+        local f = list[j]
+        if f.t > at + LATE * length then
+            break
+        end
+        if (main and f.next) or (f.swing and math.abs(f.t - at) < math.abs(t - at) and not (skip and skip(j, at))) then
+            return false
+        end
+    end
+    return true
+end
+
+-- The main hand's gate. A swing EXTRA_FROM..EXTRA_TO after the player's last own swing, or after an earlier queued
+-- swing in the window, is that one's Windfury extra attack: no candidate. With two weapons a swing in the off-hand's
+-- window nearer its due time than the main hand's, and nearer it than any later one, is the off-hand's: no candidate.
+local function mainTakes(s, list, i)
+    return nearest(list, i, s.last, s.period, true, function(j, at)
+        local t = list[j].t
+        if s.own and t - s.own >= EXTRA_FROM and t - s.own <= EXTRA_TO then
+            return true
+        end
+        for n = i, j - 1 do
+            local gap = t - list[n].t
+            if list[n].swing and gap >= EXTRA_FROM and gap <= EXTRA_TO then
+                return true
+            end
+        end
+        if not (s.off and offSpeed) then
+            return false
+        end
+        local _, offAt, inside = due(s.off, s.offPeriod, t)
+        if not inside or math.abs(t - offAt) >= math.abs(t - at) then
+            return false
+        end
+        for n = j + 1, #list do
+            local f = list[n]
+            if f.swing and math.abs(f.t - offAt) < math.abs(t - offAt) then
+                return false
+            end
+        end
+        return true
+    end)
+end
+
+-- With two weapons: the off-hand's gate once it has swung (a swing the main hand takes is no rival), else its
+-- first-swing rules.
+local function offTakes(s, list, i)
+    if not offSpeed then
+        return false
+    end
+    if s.off then
+        return nearest(list, i, s.off, s.offPeriod, false, function(j)
+            return j ~= i and mainTakes(s, list, j)
+        end)
+    end
+    local since = s.last and list[i].t - s.last
+    return since ~= nil and ((s.seen == 1 and since <= OPENING)
+        or (since >= OFF_OPEN and since < (1 - EARLY) * s.period))
+end
+
+-- The gap of a comb ending on a physical swing at t, or nil.
+local function comb(s, t)
+    local recent, base = s.recent, kept()
+    if #recent < COMB - 1 then
+        return nil
+    end
+    local gap, later = t - recent[#recent], t
+    for i = #recent, #recent - COMB + 2, -1 do
+        local g = later - recent[i]
+        if g < COMB_MIN * base or g > COMB_MAX * base or math.abs(g - gap) > AGREE * gap then
+            return nil
+        end
+        later = recent[i]
+    end
+    return gap
+end
+
+-- Logs a main-hand swing at t whose gap from the last one held any part of a cast-time cast, with the period it was
+-- expected on.
+local function straddle(t, last, expected)
+    settle(now())
+    if castFrom and castFrom < t and (not castTo or castTo >= last) then
+        ns.Debug.Log(("swing: straddle gap=%.2f period=%.2f cast=%.2f"):format(t - last, expected,
+            castLength or t - castFrom))
+    end
+end
+
+-- A main-hand swing at t: a comb's gap becomes the period, else the gap from the last swing when it is a plausible
+-- speed, else the kept speed.
+local function takeMain(s, t, quiet, gap)
+    local base = kept()
+    if gap then
+        s.period = gap
+    elseif s.last then
+        local g = t - s.last
+        if not quiet then
+            straddle(t, s.last, s.period)
+        end
+        s.period = g >= SOONEST * base and g <= LATEST * base and g or base
+    else
+        s.period = base
+    end
+    s.last, s.own, s.swings = t, t, s.swings + 1
+end
+
+-- An off-hand swing at t; its gap from the last one becomes its period when it is a plausible speed.
+local function takeOff(s, t)
+    local gap = s.off and t - s.off
+    s.offPeriod = gap and gap <= LATEST * offSpeed and gap or offSpeed
+    s.off, s.own, s.offs = t, t, s.offs + 1
+end
+
+-- Decides the queued list[i] on the state s and moves s on; returns its kind and info, no kind for an on-next-swing
+-- cast. quiet: the bar's live guess, nothing logged.
+local function classify(s, list, i, quiet)
+    local e = list[i]
+    if e.next then
+        takeMain(s, e.t, quiet)
+        s.seen = s.seen + 1
+        return nil
+    end
+    local info = {}
+    if s.last then
+        local k, at = due(s.last, s.period, e.t)
+        info.k, info.due = k, e.t - at
+    end
+    if e.cast then
+        info.anchor = e.nextHit and "next" or nil
+        return "cast", info
+    elseif not e.swing then
+        return "spell", info
+    end
+    local kind
+    if mainTakes(s, list, i) then
+        kind = "main"
+        takeMain(s, e.t, quiet)
+    elseif not s.last and s.seen == 0 and e.t - s.enter <= ANCHOR then
+        kind, info.anchor = "main", "start"
+        takeMain(s, e.t, quiet)
+    else
+        local gap = (not s.last or e.t - s.last > LOST * s.period) and comb(s, e.t)
+        if gap then
+            kind, info.anchor = "main", "comb"
+            takeMain(s, e.t, quiet, gap)
+        elseif offTakes(s, list, i) then
+            kind = "off"
+            takeOff(s, e.t)
+        elseif s.own and e.t - s.own >= EXTRA_FROM and e.t - s.own <= EXTRA_TO then
+            kind, s.own, s.skipped = "extra", e.t, s.skipped + 1
+        else
+            kind, s.skipped, s.foreign = "foreign", s.skipped + 1, s.foreign + 1
+        end
+    end
+    s.seen = s.seen + 1
+    s.recent[#s.recent + 1] = e.t
+    if #s.recent >= COMB then
+        table.remove(s.recent, 1)
+    end
+    return kind, info
+end
+
+-- The bar's swings: the decided state with the queued events run through as if decided now.
+local function guess()
+    if not decided then
+        lastSwing, period, lastOff, offPeriod = nil, nil, nil, nil
         return
     end
-    local since = t - lastSwing
-    local main = since >= SOONEST * kept() and math.abs(lastSwing + (period or kept()) - t)
-    local off
-    if lastOff then
-        off = t - lastOff >= SOONEST * offSpeed and math.abs(lastOff + (offPeriod or offSpeed) - t)
-        if off and since > OPENING and since < WINDFURY and off > DUE then
-            off = nil
-        end
-    elseif not main and (since >= WINDFURY or (swings + skipped == 1 and since <= OPENING)) then
-        off = 0
+    local s = copy(decided)
+    for i = 1, #queue do
+        classify(s, queue, i, true)
     end
-    if off and (not main or off < main) then
-        offSwing(t)
-    elseif main then
-        swing(t)
-    else
-        skipped = skipped + 1
+    lastSwing, period, lastOff, offPeriod = s.last, s.period, s.off, s.offPeriod
+end
+
+-- Decides every queued event held HOLD by t (all of them with no t) and hands each to the listeners; true when any
+-- was decided.
+local function decide(t)
+    local any
+    while decided and queue[1] and (not t or queue[1].t + hold(decided) <= t) do
+        local kind, info = classify(decided, queue, 1)
+        local e = table.remove(queue, 1)
+        any = true
+        if kind then
+            for _, fn in ipairs(listeners) do
+                fn(e.t, kind, e.action, e.school, info)
+            end
+        end
+    end
+    if any then
+        guess()
+    end
+    return any
+end
+
+-- Swing.Listen(fn): fn(t, kind, action, school, info) gets every decided target event (see the header).
+function Swing.Listen(fn)
+    listeners[#listeners + 1] = fn
+end
+
+-- Swing.Flush(): decides every queued event now.
+function Swing.Flush()
+    if decide() and bar then
+        paint()
+    end
+end
+
+-- Queues an event at t, decides what is due and redraws the guess.
+local function arrive(entry)
+    queue[#queue + 1] = entry
+    if not decide(entry.t) then
+        guess()
+    end
+    if bar then
+        paint()
     end
 end
 
 -- Shows the bar in combat, with auto attack on or while a cast, channel or global cooldown runs, and hides it
--- otherwise; every frame while shown, so it hides itself when a cooldown ends out of combat.
+-- otherwise; every frame while shown, so it hides itself when a cooldown ends out of combat. Decides the queued
+-- events whose hold has passed.
 local function refresh()
     if not frame then
         return
     end
     local t = now()
     settle(t)
+    if attacking then
+        decide(t)
+    end
     if inCombat or attacking or Cast.Gcd(t) or Cast.Casting(t) then
         frame:Show()
         paint()
@@ -396,18 +622,22 @@ local function refresh()
 end
 
 local function start()
-    attacking, lastSwing, period, swings, skipped = true, nil, nil, 0, 0
-    lastOff, offPeriod, offSwings = nil, nil, 0
+    decide()
+    attacking, decided = true, fresh(now())
+    guess()
     readSpeed()
     refresh()
 end
 
 local function stop()
+    decide()
     if attacking then
-        ns.Debug.Log(("swing: fight swings=%d skipped=%d off=%d period=%s speed=%s"):format(swings, skipped,
-            offSwings, period and ("%.2f"):format(period) or "nil", tostring(speed)))
+        local s = decided
+        ns.Debug.Log(("swing: fight swings=%d skipped=%d off=%d period=%s speed=%s foreign=%d"):format(s.swings,
+            s.skipped, s.offs, s.period and ("%.2f"):format(s.period) or "nil", tostring(speed), s.foreign))
     end
-    attacking, lastSwing, period, lastOff, offPeriod = nil, nil, nil, nil, nil
+    attacking, decided = nil, nil
+    guess()
     refresh()
 end
 
@@ -466,20 +696,19 @@ function Swing.OnEvent(event, a1, a2, a3, a4, a5)
         local id = Safe(a3)
         if attacking and Cast.NextSwing(id) then
             lastNext = now()
-            swing(lastNext)
+            arrive({ t = lastNext, next = true })
         else
             lastCast = now()
         end
     elseif event == "UNIT_COMBAT" then
+        if not attacking or Safe(a1) ~= "target" then
+            return
+        end
         local action, school = Safe(a2), Safe(a5)
-        if not attacking or Safe(a1) ~= "target" or school ~= PHYSICAL or not SWING[action] then
-            return
-        end
         local t = now()
-        if t - lastCast < CAST or (offSpeed and t - lastNext < CAST) then
-            return
-        end
-        strike(t)
+        local nextHit = t - lastNext < CAST
+        arrive({ t = t, action = action, school = school, swing = school == PHYSICAL and SWING[action] == true,
+            cast = nextHit or t - lastCast < CAST, nextHit = nextHit })
     end
 end
 

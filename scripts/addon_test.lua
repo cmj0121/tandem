@@ -195,9 +195,9 @@ local function dump(v)
     return "{" .. table.concat(out, ",") .. "}"
 end
 
--- Returns true for a fresh schema-10 db: no keys but schemaVersion and empty weights, trainers and layout.
+-- Returns true for a fresh schema-11 db: no keys but schemaVersion and empty weights, trainers and layout.
 local function isCurrent(db)
-    if type(db) ~= "table" or db.schemaVersion ~= 10 or type(db.weights) ~= "table" or next(db.weights) ~= nil
+    if type(db) ~= "table" or db.schemaVersion ~= 11 or type(db.weights) ~= "table" or next(db.weights) ~= nil
         or type(db.trainers) ~= "table" or next(db.trainers) ~= nil or type(db.layout) ~= "table"
         or next(db.layout) ~= nil then
         return false
@@ -211,15 +211,15 @@ end
 
 do
     local addon, printed, env = loadWithDB(nil)
-    check("nil db becomes a fresh v10 table", isCurrent(env.TandemDB), true)
+    check("nil db becomes a fresh v11 table", isCurrent(env.TandemDB), true)
     check("nil db prints only the load line", #printed, 1)
     check("Store.db is TandemDB", addon.Store.db, env.TandemDB)
-    check("Store.SCHEMA is 10", addon.Store.SCHEMA, 10)
+    check("Store.SCHEMA is 11", addon.Store.SCHEMA, 11)
 end
 
 do
     local _, printed, env = loadWithDB("garbage")
-    check("garbage db becomes a fresh v10 table", isCurrent(env.TandemDB), true)
+    check("garbage db becomes a fresh v11 table", isCurrent(env.TandemDB), true)
     check("garbage db prints a reset line", printed[2], "Tandem: saved data was unreadable and has been reset")
 end
 
@@ -250,14 +250,14 @@ do
         trainers = trainers,
     })
     local db = env.TandemDB
-    check("v5 db migrates to v10", db.schemaVersion, 10)
+    check("v5 db migrates to v11", db.schemaVersion, 11)
     check("v5 db keeps its weights under the bare name", dump(db.weights), dump(rekeyed))
     check("v5 db keeps its trainers", dump(db.trainers), dump(trainers))
-    check("v5 db keeps nothing else", dump(db), dump({ schemaVersion = 10, weights = rekeyed, trainers = trainers,
+    check("v5 db keeps nothing else", dump(db), dump({ schemaVersion = 11, weights = rekeyed, trainers = trainers,
         layout = {} }))
     check("v5 db trainers are read back", addon.Store.TrainerSpells("MAGE")[116].level, 4)
     check("v5 db is writable", addon.Store.readOnly, false)
-    check("v5 db prints the upgrade line", printed[2], "Tandem: saved data upgraded from schema 5 to 10")
+    check("v5 db prints the upgrade line", printed[2], "Tandem: saved data upgraded from schema 5 to 11")
     -- items, stats, statsVersion, scan, npcs, quests, loot, kills, corpses, ui
     check("v5 db counts each dropped key", printed[3], "Tandem: dropped 10 invalid or unused saved entries")
     check("v5 db prints nothing else", #printed, 3)
@@ -265,13 +265,13 @@ end
 
 do
     local _, printed = loadWithDB({ schemaVersion = 5, items = {}, weights = {} }, "zhTW")
-    check("zhTW upgrade line", printed[2], "Tandem：存檔資料已從結構版本 5 升級到 10")
+    check("zhTW upgrade line", printed[2], "Tandem：存檔資料已從結構版本 5 升級到 11")
     check("zhTW dropped line", printed[3], "Tandem：已捨棄 1 筆無效或不再使用的存檔資料")
 end
 
 do
     local _, printed, env = loadWithDB({ unknownTop = true, weights = { ["Tom-Realm"] = { spec = 1 } } })
-    check("old db without a version is migrated to v10", env.TandemDB.schemaVersion, 10)
+    check("old db without a version is migrated to v11", env.TandemDB.schemaVersion, 11)
     check("old db without a version keeps its weights under the bare name", env.TandemDB.weights.Tom.spec, 1)
     check("old db drops unknown top-level keys", env.TandemDB.unknownTop, nil)
     check("old db without a version prints no upgrade line", printed[2],
@@ -280,16 +280,16 @@ end
 
 for _, bad in ipairs({ 1.5, 0 / 0, -1, -math.huge }) do
     local _, printed, env = loadWithDB({ schemaVersion = bad })
-    check("damaged version " .. tostring(bad) .. " is migrated", env.TandemDB.schemaVersion, 10)
+    check("damaged version " .. tostring(bad) .. " is migrated", env.TandemDB.schemaVersion, 11)
     check("damaged version " .. tostring(bad) .. " prints no upgrade line", #printed, 1)
 end
 
 do
-    local _, printed, env = loadWithDB({ schemaVersion = 10, weights = { ["Tom"] = { spec = 3 } },
+    local _, printed, env = loadWithDB({ schemaVersion = 11, weights = { ["Tom"] = { spec = 3 } },
                                          trainers = { WARRIOR = { [100] = { level = 4 } } } })
-    check("v10 db keeps weights", env.TandemDB.weights["Tom"].spec, 3)
-    check("v10 db keeps trainers", env.TandemDB.trainers.WARRIOR[100].level, 4)
-    check("valid v10 db prints only the load line", #printed, 1)
+    check("v11 db keeps weights", env.TandemDB.weights["Tom"].spec, 3)
+    check("v11 db keeps trainers", env.TandemDB.trainers.WARRIOR[100].level, 4)
+    check("valid v11 db prints only the load line", #printed, 1)
 end
 
 -- Schema 8: each per-character table is rekeyed from "<name>-<realm>" to the bare name; enemy names stay.
@@ -309,14 +309,13 @@ for _, version in ipairs({ 7, 5, false, 0 / 0, "8" }) do
     local what = version and "a version " .. tostring(version) or "an unversioned"
     local _, printed, env = loadWithDB(raw)
     local db = env.TandemDB
-    check("schema 8: " .. what .. " db loads as the current schema", db.schemaVersion, 10)
-    check("schema 8: " .. what .. " db rekeys every per-character table to the bare name",
+    check("schema 8: " .. what .. " db loads as the current schema", db.schemaVersion, 11)
+    check("schema 8: " .. what .. " db rekeys every per-character table to the bare name (schema 11 drops procs)",
         dump({ db.weights, db.modes, db.picks, db.procs, db.killers }),
         dump({ { ["五行缺"] = { spec = 2, overrides = {} } }, { ["五行缺"] = "heal" }, { ["五行缺"] = "stormstrike" },
-            { ["五行缺"] = { flametongue = { hits = 10, procs = 3, misses = 0, dodges = 0, parries = 0, blocks = 0 } } },
-            { ["五行缺"] = { ["Gank-Far"] = { name = "Gank", realm = "Far", count = 2, last = 100 } } } }))
+            nil, { ["五行缺"] = { ["Gank-Far"] = { name = "Gank", realm = "Far", count = 2, last = 100 } } } }))
     check("schema 8: " .. what .. " db rekey drops nothing", printed[3] or printed[2] or "", version == 5
-        and "Tandem: saved data upgraded from schema 5 to 10" or "")
+        and "Tandem: saved data upgraded from schema 5 to 11" or "")
 end
 
 do
@@ -346,7 +345,7 @@ end
 -- Store: weights (stage 7, decisions 6-8).
 do
     local _, printed, env = loadWithDB({
-        schemaVersion = 10,
+        schemaVersion = 11,
         weights = {
             ["Thrall"] = { spec = 2, overrides = { [2] = { str = 2.5, sta = 0 }, [1] = { int = 1 } } },
             ["Jaina"] = { spec = 4, overrides = { [1] = { int = 1, fire = 2, sp = "x" }, [5] = { str = 1 },
@@ -380,7 +379,7 @@ do
 end
 
 do
-    local addon, printed, env = loadWithDB({ schemaVersion = 10, weights = "bad" })
+    local addon, printed, env = loadWithDB({ schemaVersion = 11, weights = "bad" })
     check("weights: a non-table weights becomes empty", type(env.TandemDB.weights), "table")
     check("weights: a bad weights counts as dropped", printed[2], "Tandem: dropped 1 invalid or unused saved entries")
     check("STAT_KEYS lists 21 keys", #addon.Store.STAT_KEYS, 21)
@@ -389,7 +388,7 @@ end
 -- Store: class trainer spells (stage 8, decision 4).
 do
     local addon, printed, env = loadWithDB({
-        schemaVersion = 10,
+        schemaVersion = 11,
         trainers = {
             MAGE = { [116] = { level = 4, rank = 1 }, [205] = { level = 8, rank = 2, extra = true },
                      [1459] = { level = 1 }, [0] = { level = 1 }, [10] = { level = 0 }, [11] = { level = 2.5 },
@@ -443,18 +442,18 @@ do
     end
     check("SetTrainerSpell rejections write nothing", mage[1], nil)
 
-    local newer = loadWithDB({ schemaVersion = 11, trainers = { MAGE = { [116] = { level = 4 } } } }).Store
+    local newer = loadWithDB({ schemaVersion = 12, trainers = { MAGE = { [116] = { level = 4 } } } }).Store
     check("newer db blocks SetTrainerSpell", newer.SetTrainerSpell("MAGE", 1, 1, 1), false)
     check("newer db reads no trainer spells", newer.TrainerSpells("MAGE"), nil)
 end
 
 do
-    local newer = { schemaVersion = 11, items = "new format", weights = "new format" }
+    local newer = { schemaVersion = 12, items = "new format", weights = "new format" }
     local addon, printed, env = loadWithDB(newer)
     check("newer db is left untouched", env.TandemDB, newer)
     check("newer db keeps its fields", env.TandemDB.items .. " " .. env.TandemDB.weights, "new format new format")
     check("newer db prints a warning", printed[2],
-        "Tandem: saved data uses newer schema 11; recording is off until the addon is updated")
+        "Tandem: saved data uses newer schema 12; recording is off until the addon is updated")
     check("newer db prints nothing else", #printed, 2)
     check("newer db is read-only", addon.Store.readOnly, true)
 end
@@ -479,7 +478,7 @@ do
         return v
     end
     local addon, printed, env = loadWithDB({
-        schemaVersion = 10,
+        schemaVersion = 11,
         killers = {
             ["Thrall"] = {
                 ["Gank-Realm"] = killer("Gank", "Realm", { class = "ROGUE", level = 60, count = 3, last = 500,
@@ -563,7 +562,7 @@ do
     local _, again = loadWithDB(env.TandemDB)
     check("killers: a saved db reloads without drops", #again, 1)
 
-    local newer = loadWithDB({ schemaVersion = 11, killers = { ["Thrall"] = {} } }).Store
+    local newer = loadWithDB({ schemaVersion = 12, killers = { ["Thrall"] = {} } }).Store
     check("newer db lists no killers", #newer.Killers("Thrall"), 0)
     check("newer db blocks AddKiller", newer.AddKiller("Thrall", { name = "A", realm = "R", when = 1 }), false)
     check("newer db blocks ForgetKiller", newer.ForgetKiller("Thrall", "A-R"), false)
@@ -578,16 +577,19 @@ do
     raw.crafts = { ["五行缺-CAMWOW TW4 Realm 2 PvP"] = { pairs = { [3] = 4 }, recipes = {}, made = {} } }
     raw.trainers = { MAGE = { [116] = { level = 4 } } }
     raw.layout = { on = true }
+    local procs = raw.procs
+    raw.procs = nil
     local before = dump(raw)
+    raw.procs = procs
     local addon, printed, env = loadWithDB(raw)
     local db = env.TandemDB
-    check("schema 9: a schema-8 db loads as 10", addon.Store.db.schemaVersion .. " " .. #printed, "10 1")
+    check("schema 9: a schema-8 db loads as 11", addon.Store.db.schemaVersion .. " " .. #printed, "11 1")
     db.schemaVersion = 8
-    check("schema 9: a schema-8 db keeps all its data", dump(db), before)
+    check("schema 9: a schema-8 db keeps all its data but its procs (schema 11)", dump(db), before)
 end
 
--- Schema 10 (Windfury burst U1, D5): a db older than 10 loses every character's windfury and windfury_totem counts,
--- silently; the other families stay, and a schema-10 db keeps them all.
+-- Schema 11 (own swing procs, D5): a db older than 11 loses every character's weapon proc counts (procs, all
+-- families) and trinket proc counts (trinketProcs), silently, once; a schema-11 db keeps them all.
 do
     local function counts(hits, procs)
         return { hits = hits, procs = procs, misses = 0, dodges = 0, parries = 0, blocks = 0 }
@@ -595,21 +597,27 @@ do
     local function procsDB(version)
         return { schemaVersion = version, weights = {}, trainers = {}, layout = {}, procs = {
             Thrall = { windfury = counts(10, 3), windfury_totem = counts(4, 1), flametongue = counts(8, 2) },
-            Jaina = { windfury = counts(1, 1) },
-        } }
+            Jaina = { frostbrand = counts(1, 1) },
+        }, trinketProcs = { Thrall = { ["1111"] = { hits = 9, schools = { [4] = 2 } } } } }
     end
-    local _, printed, env = loadWithDB(procsDB(9))
-    check("schema 10: a schema-9 db loses the Windfury counts, keeps flametongue, and drops nothing aloud",
-        dump(env.TandemDB.procs) .. " " .. env.TandemDB.schemaVersion .. " " .. #printed,
-        dump({ Thrall = { flametongue = counts(8, 2) }, Jaina = {} }) .. " 10 1")
-    _, printed, env = loadWithDB(procsDB(10))
-    check("schema 10: a schema-10 db keeps its Windfury counts", dump(env.TandemDB.procs) .. " " .. #printed,
-        dump(procsDB(10).procs) .. " 1")
+    local _, printed, env = loadWithDB(procsDB(10))
+    check("schema 11: a schema-10 db loses every proc and trinket proc count and drops nothing aloud",
+        tostring(env.TandemDB.procs) .. " " .. tostring(env.TandemDB.trinketProcs) .. " "
+        .. env.TandemDB.schemaVersion .. " " .. #printed, "nil nil 11 1")
+    local addon = loadWithDB(procsDB(9))
+    check("schema 11: so does a schema-9 db", tostring(addon.Store.db.procs) .. " "
+        .. tostring(addon.Store.db.trinketProcs), "nil nil")
+    env.TandemDB.procs = procsDB(11).procs
+    env.TandemDB.trinketProcs = procsDB(11).trinketProcs
+    _, printed, env = loadWithDB(env.TandemDB)
+    check("schema 11: counts saved after the upgrade survive the next load (dropped once)",
+        dump({ env.TandemDB.procs, env.TandemDB.trinketProcs }) .. " " .. #printed,
+        dump({ procsDB(11).procs, procsDB(11).trinketProcs }) .. " 1")
 end
 
 do
     local addon, printed, env = loadWithDB({
-        schemaVersion = 10,
+        schemaVersion = 11,
         itemCooldowns = {
             Thrall = { [15846] = 1000, [0] = 5, [1.5] = 5, ["7"] = 5, [8] = -1, [9] = 2.5, [10] = "x" },
             [""] = { [1] = 1 },
@@ -648,7 +656,7 @@ do
     local _, again = loadWithDB(env.TandemDB)
     check("itemCooldowns: a saved db reloads without drops", #again, 1)
 
-    local newer = loadWithDB({ schemaVersion = 11, itemCooldowns = { Thrall = { [1] = 1 } } }).Store
+    local newer = loadWithDB({ schemaVersion = 12, itemCooldowns = { Thrall = { [1] = 1 } } }).Store
     check("newer db reads no item cooldowns", next(newer.ItemCooldowns("Thrall")), nil)
     check("newer db blocks SetItemCooldown", newer.SetItemCooldown("Thrall", 1, 1), false)
 end
@@ -749,7 +757,7 @@ do
     end
 
     for _, msg in ipairs({ "killers", "killers forget Gank", "killers clear" }) do
-        local newer, newerPrinted = loadWithDB({ schemaVersion = 11 }, nil, { env = env })
+        local newer, newerPrinted = loadWithDB({ schemaVersion = 12 }, nil, { env = env })
         check(("killers: read-only saved data, %q"):format(msg), table.concat(run(newer, newerPrinted, msg), " / "),
             "Killer list unavailable.")
         local unknown, unknownPrinted = loadWithDB(nil, nil, { env = { UnitName = function() return nil end } })
@@ -4602,24 +4610,24 @@ do
     local trainers = { MAGE = { [116] = { level = 4, rank = 1 } } }
     local _, printed, env = loadWithDB({ schemaVersion = 6, weights = copyTable(weights),
         trainers = copyTable(trainers) })
-    check("schema 7: v6 db migrates", env.TandemDB.schemaVersion, 10)
+    check("schema 7: v6 db migrates", env.TandemDB.schemaVersion, 11)
     check("schema 7: v6 db keeps weights, trainers, gains layout", dump(env.TandemDB),
-        dump({ schemaVersion = 10, weights = { Thrall = weights["Thrall-Realm"] }, trainers = trainers, layout = {} }))
+        dump({ schemaVersion = 11, weights = { Thrall = weights["Thrall-Realm"] }, trainers = trainers, layout = {} }))
     check("schema 7: v6 migration prints only the load line", table.concat(printed, "|"), "Tandem loaded")
 end
 
 do
     local layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" }
-    local addon, printed, env = loadWithDB({ schemaVersion = 10, layout = copyTable(layout) })
+    local addon, printed, env = loadWithDB({ schemaVersion = 11, layout = copyTable(layout) })
     check("schema 7: a valid layout is kept", dump(env.TandemDB.layout), dump(layout))
     check("schema 7: a valid layout prints only the load line", #printed, 1)
     check("schema 7: Store.Layout reads it", addon.Store.Layout().previous.name, "view")
 
-    printed, env = select(2, loadWithDB({ schemaVersion = 10, layout = { on = "yes", previous = { name = "", type = 1 },
+    printed, env = select(2, loadWithDB({ schemaVersion = 11, layout = { on = "yes", previous = { name = "", type = 1 },
         tot = 1, extra = true } }))
     check("schema 7: bad layout fields are dropped", dump(env.TandemDB.layout), "{}")
     check("schema 7: bad layout fields are counted", printed[2], "Tandem: dropped 4 invalid or unused saved entries")
-    addon, printed, env = loadWithDB({ schemaVersion = 10, layout = "bad" })
+    addon, printed, env = loadWithDB({ schemaVersion = 11, layout = "bad" })
     check("schema 7: a non-table layout becomes empty", dump(env.TandemDB.layout), "{}")
     check("schema 7: a non-table layout is counted", printed[2], "Tandem: dropped 1 invalid or unused saved entries")
 
@@ -4635,7 +4643,7 @@ do
     check("SetLayout: previous is copied clean", dump(Store.Layout().previous), dump({ name = "a", type = 2 }))
     check("SetLayout: nil clears", Store.SetLayout("previous", nil) and Store.Layout().previous, nil)
 
-    local newer = loadWithDB({ schemaVersion = 11, layout = { on = true } }).Store
+    local newer = loadWithDB({ schemaVersion = 12, layout = { on = true } }).Store
     check("SetLayout: a newer db is not written", newer.SetLayout("on", false), false)
     check("SetLayout: a newer db reads as off", newer.Layout().on, nil)
 end
@@ -4945,15 +4953,15 @@ end
 
 -- Saved modes: only "heal" under a character key is kept; anything else is dropped and counted.
 do
-    local _, printed, env = loadWithDB({ schemaVersion = 10, weights = {}, trainers = {}, layout = { built = "dps" },
+    local _, printed, env = loadWithDB({ schemaVersion = 11, weights = {}, trainers = {}, layout = { built = "dps" },
         modes = { ["A"] = "heal", ["B"] = "tank", ["C"] = "dps", [""] = "heal", [3] = "heal" } })
     check("heal db: valid modes kept", dump(env.TandemDB.modes), dump({ ["A"] = "heal" }))
     check("heal db: an invalid built dropped", env.TandemDB.layout.built, nil)
     check("heal db: invalid entries counted", printed[2], "Tandem: dropped 5 invalid or unused saved entries")
-    printed, env = select(2, loadWithDB({ schemaVersion = 10, modes = "bad" }))
+    printed, env = select(2, loadWithDB({ schemaVersion = 11, modes = "bad" }))
     check("heal db: a non-table modes dropped", tostring(env.TandemDB.modes) .. " " .. printed[2],
         "nil Tandem: dropped 1 invalid or unused saved entries")
-    env = select(3, loadWithDB({ schemaVersion = 10, layout = { built = "heal" } }))
+    env = select(3, loadWithDB({ schemaVersion = 11, layout = { built = "heal" } }))
     check("heal db: built heal kept", env.TandemDB.layout.built, "heal")
 end
 
@@ -5002,7 +5010,7 @@ end
 -- A rebuild at login that fails after saving is tried once per mismatch, not on every layout event.
 do
     local ctx = loadLayout({ name = "Healer", layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 10, modes = { ["Healer"] = "heal" },
+        db = { schemaVersion = 11, modes = { ["Healer"] = "heal" },
         layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" } } })
     local tries = 0
     ctx.env.C_EditMode.SetActiveLayout = function()
@@ -5021,7 +5029,7 @@ end
 -- A layout an older build turned on from ToT "1" saved no value; off after heal still shows the target of target.
 do
     local ctx = loadLayout({ name = "Healer", layouts = { editLayout(), editLayout("Tandem") }, active = 4, tot = "1",
-        db = { schemaVersion = 10, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 11, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     ctx.addon.Layout.SetMode("heal")
     check("heal old build: ToT hidden, \"1\" saved", ctx.state.cvar .. " " .. ctx.addon.Store.Layout().tot, "0 1")
@@ -5501,7 +5509,7 @@ do
     check("layout coords: off clears the field", ctx.addon.Store.Layout().coords, nil)
 
     ctx = loadLayout({ coords = "0", layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 10, layout = { on = true, previous = { name = "view", type = 1 }, coords = "1" } } })
+        db = { schemaVersion = 11, layout = { on = true, previous = { name = "view", type = 1 }, coords = "1" } } })
     ctx.fire("PLAYER_LOGIN")
     ctx.state.coords = "2"
     ctx.run("layout on")
@@ -5510,7 +5518,7 @@ do
     check("layout coords: off after a reload restores the saved value", ctx.state.coords, "1")
 
     ctx = loadLayout({ coords = "1", layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 10, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 11, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     check("layout coords: on at login hides the client's coordinates", ctx.state.coords, "0")
     check("layout coords: on at login saves the old value", ctx.addon.Store.Layout().coords, "1")
@@ -5542,7 +5550,7 @@ do
     local enumNoVisible = copyTable(LAYOUT_ENUM)
     enumNoVisible.ActionBarVisibleSetting = nil
     local ctx = loadLayout({ env = { Enum = enumNoVisible }, layouts = { editLayout(), editLayout("Tandem") },
-        active = 4, db = { schemaVersion = 10, layout = { on = true, previous = { name = "view", type = 1 },
+        active = 4, db = { schemaVersion = 11, layout = { on = true, previous = { name = "view", type = 1 },
         tot = "0" } } })
     local changes = {}
     ctx.addon.Layout.OnChange(function(on) changes[#changes + 1] = tostring(on) end)
@@ -5564,7 +5572,7 @@ end
 -- Gate: without Edit Mode the layout stays dark.
 do
     local ctx = loadLayout({ env = { MainActionBar = false, C_EditMode = false },
-        db = { schemaVersion = 10, layout = { on = true } } })
+        db = { schemaVersion = 11, layout = { on = true } } })
     local changes = 0
     ctx.addon.Layout.OnChange(function() changes = changes + 1 end)
     ctx.fire("PLAYER_LOGIN")
@@ -5573,7 +5581,7 @@ do
     check("layout gate: on refused", ctx.run("layout on"),
         "Tandem: the layout needs Edit Mode, which this client lacks")
     check("layout gate: nothing changed", ctx.state.cvar .. " " .. #ctx.state.activated, "0 0")
-    local newer = loadLayout({ db = { schemaVersion = 11 } })
+    local newer = loadLayout({ db = { schemaVersion = 12 } })
     check("layout: a newer db refuses", newer.run("layout on"),
         "Tandem: the layout cannot be saved: saved data uses a newer schema")
     local broken = loadLayout()
@@ -5621,7 +5629,7 @@ do
         .. ctx.state.cvar .. " " .. ctx.state.frames.MultiBar5.alpha, "false 0 1")
 
     ctx = loadLayout({ layouts = { editLayout(), editLayout("Tandem") }, active = 3,
-        db = { schemaVersion = 10, layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" } } })
+        db = { schemaVersion = 11, layout = { on = true, previous = { name = "view", type = 1 }, tot = "0" } } })
     ctx.state.cvar = "1"
     changes = {}
     ctx.addon.Layout.OnChange(function(on) changes[#changes + 1] = tostring(on) end)
@@ -5633,7 +5641,7 @@ do
         "0 0")
 
     ctx = loadLayout({ layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 10, layout = { on = true } } })
+        db = { schemaVersion = 11, layout = { on = true } } })
     changes = {}
     ctx.addon.Layout.OnChange(function(on) changes[#changes + 1] = tostring(on) end)
     ctx.state.unknown = true
@@ -5718,7 +5726,7 @@ end
 do
     local _, printed = loadWithDB({ schemaVersion = 6, weights = "bad" })
     check("schema 7: a v6 db with drops still reports the upgrade", printed[2],
-        "Tandem: saved data upgraded from schema 6 to 10")
+        "Tandem: saved data upgraded from schema 6 to 11")
 end
 
 -- Shared helpers for the frame tests below (stage 12).
@@ -5997,7 +6005,7 @@ do
     check("xp bar: no GameTooltip is harmless", ctx.bar().shown, true)
 
     ctx = loadXP({ layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 10, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 11, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     check("xp bar: relogin with the layout on shows it", tostring(ctx.bar().shown) .. " " .. ctx.text(),
         "true 30%")
@@ -6571,7 +6579,7 @@ do
     check("zhTW reload tooltip", ctx.tip.title .. " / " .. texts(ctx.tip), "重新載入介面 / 點擊重新載入介面")
 
     ctx = loadBags({ layouts = { editLayout(), editLayout("Tandem") }, active = 4,
-        db = { schemaVersion = 10, layout = { on = true, previous = { name = "view", type = 1 } } } })
+        db = { schemaVersion = 11, layout = { on = true, previous = { name = "view", type = 1 } } } })
     ctx.fire("PLAYER_LOGIN")
     check("bag row: relogin with the layout on shows it", tostring(ctx.row().shown) .. " " .. ctx.text(),
         "true " .. GENERAL_ICON .. " 19/38")
@@ -6807,6 +6815,7 @@ do
         .. " " .. table.concat(find(ctx, "StatusBar").barColor, ",") .. " " .. Mode(), "true 0.00  0.75,0.75,0.75 idle")
     hit(ctx, 51)
     check("swing: a hit with auto attack off leaves it empty", state(ctx, 51), "0.00 ")
+    ctx.t = 51.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 52)
     check("swing: a caster's auto attack counts down in swing mode", state(ctx, 52) .. " " .. Mode(), "1.00 3.0 swing")
@@ -6848,9 +6857,9 @@ do
     check("swing: its own event frame", tostring(named(ctx, "TandemSwingEvents") ~= nil), "true")
     hit(ctx, 100)
     check("swing: nothing before auto attack", tostring(timer.shown), "false")
-    ctx.t = 100
+    ctx.t = 100.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
-    check("swing: auto attack shows it empty and blank", tostring(timer.shown) .. " " .. state(ctx, 100),
+    check("swing: auto attack shows it empty and blank", tostring(timer.shown) .. " " .. state(ctx, 100.8),
         "true 0.00 ")
     sw.speed = SECRET
     hit(ctx, 101)
@@ -6894,25 +6903,25 @@ do
     check("swing: due: empty, silver and blank", look(115.9), "0.00  silver")
     check("swing: no spark on an empty bar", tostring(spark.shown), "false")
     check("swing: long overdue it stays empty and silver", look(117), "0.00  silver")
-    hit(ctx, 116.4)
-    check("swing: the next swing brings back the silver countdown", look(116.4), "1.00 3.4 silver")
+    hit(ctx, 116.1)
+    check("swing: the next swing brings back the silver countdown", look(116.1), "1.00 3.1 silver")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
     check("swing: auto attack off hides it", tostring(timer.shown), "false")
     ctx.t = 117
     fire(ctx, "PLAYER_ENTER_COMBAT")
     check("swing: a new fight starts blank", state(ctx, 117), "0.00 ")
-    check("swing: no first swing stays empty and silver", look(118.9), "0.00  silver")
+    check("swing: no first swing stays empty and silver", look(117.3), "0.00  silver")
     sw.speed = 2.0
     fire(ctx, "PLAYER_REGEN_ENABLED")
-    hit(ctx, 118)
-    hit(ctx, 119.5)
+    hit(ctx, 117.35)
+    hit(ctx, 118.85)
     check("swing: a plain speed read out of combat is kept; a 1.5 s gap is a swing on a 2.0 speed",
-        state(ctx, 119.5), "1.00 1.5")
-    hit(ctx, 120.3)
-    check("swing: an off-hand swing sooner than 0.7 of the speed leaves it", state(ctx, 120.3), "0.47 0.7")
+        state(ctx, 118.85), "1.00 1.5")
+    hit(ctx, 119.65)
+    check("swing: an off-hand swing sooner than 0.7 of the speed leaves it", state(ctx, 119.65), "0.47 0.7")
     fire(ctx, "UNIT_COMBAT", "player", "WOUND", 0, 0, 1)
     fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "party1", "guid", 78)
-    check("swing: other units' events leave it", state(ctx, 120.3), "0.47 0.7")
+    check("swing: other units' events leave it", state(ctx, 119.65), "0.47 0.7")
 
     -- The global cooldown: Cast works it out from the player's cast events, and a white marker on the bar shows it.
     local SENT, START, DONE = "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED"
@@ -7264,7 +7273,7 @@ do
     -- With a live swing the fill stays the swing's and a blue marker stands at the cast's end.
     sw.speed = 3.0
     castLoad("WARRIOR")
-    ctx.t = 500
+    ctx.t = 500.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 501)
     hit(ctx, 503.4)
@@ -7280,13 +7289,16 @@ do
     check("cast: the marker goes with the cast; no swing straddled one yet", blueAt(505.5) .. " "
         .. logged("swing: straddle"), "hidden 0")
     hit(ctx, 505.8)
+    ctx.addon.Swing.Flush()
     check("cast: a swing whose gap held a cast is logged with the gap, the period and the cast's length",
         logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
     hit(ctx, 508.2)
+    ctx.addon.Swing.Flush()
     check("cast: a gap with no cast in it is not", logged("swing: straddle"), 1)
     casts.cast = { 509000, 515000, "infoIcon" }
     press(509, 133, START)
     hit(ctx, 510.6)
+    ctx.addon.Swing.Flush()
     check("cast: a swing during a cast is logged too", logged("swing: straddle gap=2.40 period=2.40 cast=6.00"), 1)
     check("cast: a cast longer than the period puts the marker at the right end", blueAt(511), "LEFT 194.0")
     check("cast: the mode holds while the cast runs, the swing long overdue", show(514.5) .. " " .. blueAt(514.5),
@@ -7295,7 +7307,7 @@ do
     check("cast: auto attack off hands the fill to the cast", show(514.5) .. " " .. iconAt(514.5) .. " "
         .. blueAt(514.5), "0.08 0.5 1,0.7,0 cast fireball hidden")
     event(515, DONE, 133)
-    ctx.t = 520
+    ctx.t = 520.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 521)
     casts.cast = { 526000, 528500, "infoIcon" }
@@ -7311,10 +7323,10 @@ do
     press(600, 133, START)
     check("cast: auto attack on with no swing seen is cast mode", show(600.5) .. " " .. iconAt(600.5),
         "0.80 2.0 1,0.7,0 cast fireball")
-    hit(ctx, 601)
+    hit(ctx, 600.3)
     check("cast: a swing during the cast does not flip the mode", show(601.5), "0.40 1.0 1,0.7,0 cast")
     event(602.5, STOP, 133)
-    check("cast: the swing has the fill once the cast ends", show(602.5), "0.50 1.5 0.75,0.75,0.75 swing")
+    check("cast: the swing has the fill once the cast ends", show(602.5), "0.27 0.8 0.75,0.75,0.75 swing")
     casts.cast = { 603000, 605500, "infoIcon" }
     press(603, 133, START)
     check("cast: the next cast, the swing live, is in swing mode", mode() .. " " .. blueAt(603), "swing LEFT 161.7")
@@ -7336,7 +7348,7 @@ do
         "0.00  1,0.7,0 cast true")
     check("cast: then it is dropped and the bar hides out of combat", Casting(807.6) .. " " .. iconAt(807.6) .. " "
         .. tostring(gbar.shown) .. " " .. mode(), "none hidden false idle")
-    ctx.t = 810
+    ctx.t = 810.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 811)
     hit(ctx, 813.4)
@@ -7372,7 +7384,7 @@ do
 
     -- A cast whose times cannot be read still counts for the straddle line, by its START and end events.
     castLoad("WARRIOR")
-    ctx.t = 900
+    ctx.t = 900.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 901)
     hit(ctx, 903.4)
@@ -7381,19 +7393,24 @@ do
         .. logged("cast: source=none"), "none hidden 1")
     event(905.5, DONE, 133)
     hit(ctx, 905.8)
+    ctx.addon.Swing.Flush()
     check("cast: but a swing whose gap held it is logged, with the length measured from START to its end",
         logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
     hit(ctx, 908.2)
     press(909, 133, START)
     hit(ctx, 910.6)
+    ctx.addon.Swing.Flush()
     check("cast: one still running is logged with the time since its START", logged("swing: straddle gap=2.40 "
         .. "period=2.40 cast=1.60"), 1)
-    hit(ctx, 913)
+    for t = 913, 923, 2.4 do
+        hit(ctx, t)
+    end
     state(ctx, 924.5)
     hit(ctx, 925)
-    hit(ctx, 928)
+    hit(ctx, 927.4)
+    ctx.addon.Swing.Flush()
     check("cast: with no end event it straddles until it is dropped, 15 s after its START",
-        logged("swing: straddle"), 4)
+        logged("swing: straddle"), 8)
     fire(ctx, "PLAYER_LEAVE_COMBAT")
 
     -- The off-hand: with two weapon speeds read out of combat, a thin line in a dark groove along the bar's bottom
@@ -7503,7 +7520,8 @@ do
     check("off-hand: none is counted for it", logged("swing: fight swings=3 skipped=0 off=0 period=2.70"), 1)
 
     -- Windfury once the off-hand has swung: inside its window after a main swing, only a swing near the off-hand's
-    -- due time is the off-hand's.
+    -- due time is the off-hand's. In the main hand's window a swing 0.3 s after another is that one's Windfury
+    -- attack and a swing nearer the off-hand's due time is the off-hand's: neither is a rival.
     dualLoad(2.6, 1.8)
     ctx.t = 1600
     fire(ctx, "PLAYER_ENTER_COMBAT")
@@ -7511,8 +7529,9 @@ do
     hit(ctx, 1600.9)
     hit(ctx, 1602.04)
     hit(ctx, 1602.34)
-    check("off-hand: Windfury 0.3 s after a main swing, the off-hand 80% through its period, leaves the line",
-        lineAt(1602.34) .. " " .. state(ctx, 1602.34), "38.8 0.85 1.7")
+    check("off-hand: Windfury 0.3 s after a main swing leaves the bar; in the off-hand's window, the live guess "
+        .. "gives it the line until the off-hand's own swing comes", lineAt(1602.34) .. " " .. state(ctx, 1602.34),
+        "194.0 0.85 1.7")
     hit(ctx, 1602.7)
     check("off-hand: the off-hand's own swing after it is counted", lineAt(1602.7), "194.0")
     hit(ctx, 1604.2)
@@ -7520,7 +7539,8 @@ do
     check("off-hand: one due 0.3 s after a main swing is the off-hand's", state(ctx, 1604.5) .. " "
         .. lineAt(1604.5), "0.86 1.9 194.0")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
-    check("off-hand: the Windfury fight's count", logged("swing: fight swings=3 skipped=1 off=3 period=2.16"), 1)
+    check("off-hand: the Windfury fight's count",
+        logged("swing: fight swings=3 skipped=1 off=3 period=2.16 speed=2.6 foreign=0"), 1)
 
     -- An on-next-swing ability is the main hand's swing, and its own hit is neither hand's.
     dualLoad(2.6, 1.8)
@@ -7590,6 +7610,155 @@ do
         "1.00 2.6 194.0")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
     check("off-hand: the synced fight's count", logged("swing: fight swings=3 skipped=1 off=3 period=2.60"), 1)
+
+    -- The decided stream (Swing.Listen): each target event once its hold has passed (or at Swing.Flush), in arrival
+    -- order, as main (with its anchor), off, extra, foreign, cast or spell, with the nearest main-hand due time.
+    local heard
+    local function listenLoad(main, off)
+        sw.speed, sw.off = main, off
+        gbar = gcdLoad("WARRIOR")
+        heard = {}
+        ctx.addon.Swing.Listen(function(t, kind, _, _, info)
+            heard[#heard + 1] = ("%.2f %s"):format(t, kind) .. (info.anchor and (":" .. info.anchor) or "")
+                .. (info.k and (" k=%d due=%.2f"):format(info.k, math.floor(info.due * 100 + 0.5) / 100) or "")
+        end)
+    end
+    local function stream(from)
+        ctx.addon.Swing.Flush()
+        return table.concat(heard, " | ", from or 1)
+    end
+
+    listenLoad(2.6)
+    ctx.t = 4000
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4000)
+    check("stream: nothing is decided before its hold", #heard, 0)
+    hit(ctx, 4001.2)
+    check("stream: a foreign swing off the due window leaves the bar", state(ctx, 4001.2), "0.54 1.4")
+    check("stream: the fight's first swing anchors; the foreign one is foreign", stream(),
+        "4000.00 main:start | 4001.20 foreign k=1 due=-1.40")
+    hit(ctx, 4002.6)
+    hit(ctx, 4003, "WOUND", 4)
+    check("stream: and moved no due time: the next swing is due 2.6 s after the first", stream(3),
+        "4002.60 main k=1 due=0.00 | 4003.00 spell k=1 due=-2.20")
+    hit(ctx, 4004.8)
+    check("stream: a foreign swing early in the window shows at once", state(ctx, 4004.8), "1.00 2.2")
+    hit(ctx, 4005.3)
+    check("stream: the player's swing nearer the due time takes the window back", state(ctx, 4005.3), "1.00 2.7")
+    check("stream: it is the main swing, the farther one foreign", stream(5),
+        "4004.80 foreign k=1 due=-0.40 | 4005.30 main k=1 due=0.10")
+    ctx.t = 4005.4
+    fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 17364)
+    hit(ctx, 4005.45)
+    check("stream: a hit at a cast is the cast's", stream(7), "4005.45 cast k=1 due=-2.55")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    check("stream: the fight's line counts the foreign swings",
+        logged("swing: fight swings=3 skipped=2 off=0 period=2.70 speed=2.6 foreign=2"), 1)
+
+    heard = {}
+    ctx.t = 4100
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4100)
+    hit(ctx, 4102)
+    check("stream: a Flurry onset, 0.77 of the period, is the main hand's at once", state(ctx, 4102) .. " | "
+        .. stream(2), "1.00 2.0 | 4102.00 main k=1 due=-0.60")
+    hit(ctx, 4104)
+    hit(ctx, 4104.1)
+    hit(ctx, 4104.35)
+    check("stream: a swing 0.1 s after the player's is foreign, one 0.35 s after it Windfury's", stream(3),
+        "4104.00 main k=1 due=0.00 | 4104.10 foreign k=1 due=-1.90 | 4104.35 extra k=1 due=-1.65")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    heard = {}
+    ctx.t = 4150
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4150)
+    hit(ctx, 4152)
+    hit(ctx, 4152.3)
+    check("stream: a Flurry onset and its Windfury attack 0.3 s later, both in the window: main, then extra", stream(2),
+        "4152.00 main k=1 due=-0.60 | 4152.30 extra k=1 due=-1.70")
+    ctx.t = 4154
+    fire(ctx, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 285)
+    hit(ctx, 4154.05)
+    check("stream: with one weapon an on-next-swing cast's own hit is the cast's", stream(4),
+        "4154.05 cast:next k=1 due=-1.95")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- Timing alone: a foreign swing 0.3 s before the player's in one window takes it, though farther from the due
+    -- time; the player's, in the Windfury band after it, is the extra.
+    heard = {}
+    ctx.t = 4160
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4160)
+    hit(ctx, 4162.3)
+    hit(ctx, 4162.6)
+    check("stream: a foreign swing 0.3 s before the player's on-time one is main, the player's extra", stream(2),
+        "4162.30 main k=1 due=-0.30 | 4162.60 extra k=1 due=-2.00")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- A fight already under way: the first swing comes late, the player's swings mixed with another attacker's.
+    heard = {}
+    ctx.t = 4200
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    for _, t in ipairs({ 4201, 4202.1, 4203.6, 4204.9, 4206.2, 4207, 4207.9, 4208.8 }) do
+        hit(ctx, t)
+    end
+    check("stream: with no anchor, foreign swings mixed in never anchor", state(ctx, 4209) .. "| "
+        .. stream():gsub("%d+%.%d+ foreign", "f"), "0.00 | f | f | f | f | f | f | f | f")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    heard = {}
+    ctx.t = 4300
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4300)
+    for _, t in ipairs({ 4310, 4311, 4312.4, 4313.4, 4314.8, 4315.8, 4317.2, 4318.2 }) do
+        hit(ctx, t)
+    end
+    check("stream: two foreign attackers interleaved, each 2.4 s apart, never form a comb", state(ctx, 4319) .. "| "
+        .. stream(2):gsub("%d+%.%d+ foreign k=%d due=%-?%d+%.%d+", "f"), "0.00 | f | f | f | f | f | f | f | f")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    heard = {}
+    ctx.t = 4400
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4401)
+    hit(ctx, 4403.4)
+    hit(ctx, 4405.8)
+    check("stream: alone, three swings 2.4 s apart comb the main hand back, the gap its period",
+        state(ctx, 4405.8) .. " | " .. stream(), "1.00 2.4 | 4401.00 foreign | 4403.40 foreign | 4405.80 main:comb")
+    hit(ctx, 4408.2)
+    check("stream: and the gate runs on from it", stream(4), "4408.20 main k=1 due=0.00")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- A slow weapon holds longer: a foreign swing 1.1 s early is still held when a 2.5 s weapon's hold would end.
+    listenLoad(3.8)
+    ctx.t = 4500
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4500)
+    hit(ctx, 4502.7)
+    hit(ctx, 4504.25)
+    state(ctx, 4504.6)
+    check("stream: a 3.8 s weapon holds 2.18 s: 1.9 s on, past a 2.5 s weapon's 1.63 s, both swings are held",
+        table.concat(heard, " | "), "4500.00 main:start")
+    state(ctx, 4507)
+    check("stream: then the player's swing at the window's late edge, nearer the due time, is the main hand's",
+        table.concat(heard, " | "), "4500.00 main:start | 4502.70 foreign k=1 due=-1.10 | 4504.25 main k=1 due=0.45")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    listenLoad(2.6, 1.8)
+    line = nil
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Texture" and w.parent == find(ctx, "StatusBar") and w.height == 3 then
+            line = w
+        end
+    end
+    ctx.t = 4600
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 4600)
+    hit(ctx, 4600.45)
+    check("stream: with two weapons a first off-hand swing 0.45 s after the main hand's is the off-hand's, not extra",
+        lineAt(4600.45) .. " | " .. stream(), "194.0 | 4600.00 main:start | 4600.45 off k=1 due=-2.15")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
     sw.off = nil
     swingEnv.UnitCastingInfo, swingEnv.UnitChannelInfo = nil, nil
     swingEnv.C_Spell.GetSpellInfo, swingEnv.C_Spell.GetSpellTexture = nil, nil
@@ -9111,7 +9280,7 @@ do
         using(back, 2673) .. " " .. cr.schematics .. " " .. #back.printed, "2538:Cooking 1 1")
 
     reset()
-    local livectx = cload({ schemaVersion = 10, crafts = { Jaina = { recipes = {
+    local livectx = cload({ schemaVersion = 11, crafts = { Jaina = { recipes = {
         [2538] = { name = "Charred Wolf Meat", profession = "Cooking" },
         [2540] = { name = "Smelt Copper", profession = "Mining" },
         [2541] = { name = "Roasted Boar Meat", profession = "Cooking" },
@@ -9127,7 +9296,7 @@ do
         "2538:Cooking 2541:Cooking 2540:Mining 4 nil")
     reset()
     cr.schematicError = "boom"
-    livectx = cload({ schemaVersion = 10, crafts = { Jaina = { recipes = {
+    livectx = cload({ schemaVersion = 11, crafts = { Jaina = { recipes = {
         [2538] = { name = "Charred Wolf Meat", profession = "Cooking" } } } } })
     local ok2, got = pcall(livectx.addon.Crafts.RecipesUsing, 2678)
     check("crafts reagents: a raising schematic read leaves the recipe out and never raises",
@@ -9156,7 +9325,7 @@ end
 -- Store: the crafts data is validated on load.
 do
     local addon, printed, env = loadWithDB({
-        schemaVersion = 10,
+        schemaVersion = 11,
         crafts = {
             Jaina = {
                 pairs = { [7620] = 19807, [0] = 1, [5] = "x" },
@@ -9212,7 +9381,7 @@ do
         .. " true true " .. dump({ name = "W" }) .. dump({ name = "V" }))
     check("crafts store: SetCraftRecipe(nil) clears", Store.SetCraftRecipe("Jaina", 2538, nil)
         and env.TandemDB.crafts.Jaina.recipes[2538], nil)
-    local newer = loadWithDB({ schemaVersion = 11, crafts = { Jaina = { pairs = { [1] = 2 } } } }).Store
+    local newer = loadWithDB({ schemaVersion = 12, crafts = { Jaina = { pairs = { [1] = 2 } } } }).Store
     check("crafts store: a newer db reads empty and blocks writes", tostring(newer.Crafts("Jaina").pairs[1]) .. " "
         .. tostring(newer.SetCraftPair("Jaina", 1, 2)), "nil false")
 end
@@ -10686,9 +10855,12 @@ do
 end
 
 -- Weapon enchant procs: an icon in the centre column with the main-hand enchant's procs per hit, counted from
--- UNIT_COMBAT on the target while auto attack is on, saved per character, reset by a right-click.
+-- Swing's decided target events while auto attack is on, saved per character, reset by a right-click.
 -- ctx.totem is GetTotemInfo(4)'s returns { haveTotem, name } (nil: it returns nothing; "raise": it raises);
--- opts.env adds to the client, opts.db is the saved TandemDB.
+-- opts.env adds to the client, opts.db is the saved TandemDB. The weapon speed is 3.0 s. ctx.fire hands each event to
+-- Tandem's frame and then to Swing.OnEvent (Swing's own frame); ctx.tandem fires Tandem's frame alone. ctx.flush()
+-- has Swing decide its queued events (ctx.saved() does it first); ctx.anchor() restarts Swing's fight alone, so the
+-- next swing anchors the main hand again.
 local function loadProcs(opts)
     opts = opts or {}
     local ctx
@@ -10700,6 +10872,11 @@ local function loadProcs(opts)
             return ({ [8024] = "Flametongue Weapon", [8232] = "Windfury Weapon", [8050] = "Flame Shock",
                 [17364] = "Stormstrike", [8512] = "Windfury Totem" })[id]
         end },
+        UnitAttackSpeed = function(unit)
+            if unit == "player" then
+                return 3.0
+            end
+        end,
         GetTotemInfo = function(slot)
             local t = ctx.totem
             if t == "raise" then
@@ -10715,6 +10892,18 @@ local function loadProcs(opts)
     end
     ctx = loadShaman({ class = opts.class, locale = opts.locale, db = opts.db, env = env })
     ctx.weapon = { true, 1800000, 0, 3, false, 0, 0, 0, n = 8 }
+    ctx.tandem = ctx.fire
+    function ctx.fire(event, ...)
+        ctx.tandem(event, ...)
+        ctx.addon.Swing.OnEvent(event, ...)
+    end
+    function ctx.flush()
+        ctx.addon.Swing.Flush()
+    end
+    function ctx.anchor()
+        ctx.addon.Swing.OnEvent("PLAYER_LEAVE_COMBAT")
+        ctx.addon.Swing.OnEvent("PLAYER_ENTER_COMBAT")
+    end
     function ctx.icon()
         for _, w in ipairs(ctx.ui.widgets) do
             if w.kind == "Button" and w.rate then
@@ -10726,6 +10915,7 @@ local function loadProcs(opts)
         ctx.fire("UNIT_COMBAT", unit or "target", action or "WOUND", "", 25, school or 1)
     end
     function ctx.saved()
+        ctx.flush()
         local procs = ctx.env.TandemDB.procs
         local c = procs and procs["Thrall"]
         local out = {}
@@ -10760,7 +10950,7 @@ do
     check("procs: nothing counted before auto attack starts", ctx.saved(), "")
     ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.hit()
-    ctx.t = 101
+    ctx.t = 100.1
     ctx.hit(nil, "WOUND", 4)
     ctx.hit("party1")
     ctx.hit("player")
@@ -10778,43 +10968,50 @@ do
     ctx.hit()
     ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 8050)
     ctx.t = 109
+    ctx.hit()
+    ctx.t = 109.1
     ctx.hit(nil, "WOUND", 4)
     check("procs: Flame Shock's damage over time is not counted", ctx.saved() .. " " .. icon.rate.text,
-        "flametongue=1/2 50%")
+        "flametongue=1/3 33%")
+    ctx.fire("PLAYER_LEAVE_COMBAT")
     ctx.t = 119
+    ctx.fire("PLAYER_ENTER_COMBAT")
+    ctx.hit()
+    ctx.t = 119.1
     ctx.hit(nil, "WOUND", 4)
-    check("procs: fire after Flame Shock ends counts again", ctx.saved(), "flametongue=2/2")
+    check("procs: fire after Flame Shock ends counts again", ctx.saved(), "flametongue=2/4")
     icon.scripts.OnEnter(icon)
     check("procs: tooltip names the enchant and its counts", ctx.tip.title .. " / " .. texts(ctx.tip),
-        "Flametongue Weapon / Procs 2 / hits 2 (100%) / Miss 1 / dodge 0 / parry 0 / block 0"
-        .. " / Counted from your melee hits on your target; exact when solo / Right-click to start counting again")
+        "Flametongue Weapon / Procs 2 / hits 4 (50%) / Miss 1 / dodge 0 / parry 0 / block 0"
+        .. " / Counted from your own melee swings on your target, told by their timing; another attacker swinging"
+        .. " in step with you can still slip in / Right-click to start counting again")
     check("procs: the outcome line is white", colour(ctx.tip.lines[2]), "1,1,1")
     icon.scripts.OnLeave(icon)
     ctx.fire("PLAYER_LEAVE_COMBAT")
     ctx.hit()
-    check("procs: nothing counted after auto attack stops", ctx.saved(), "flametongue=2/2")
+    check("procs: nothing counted after auto attack stops", ctx.saved(), "flametongue=2/4")
 
     -- Saved across a reload: a fresh load reads the counts back.
     local db = ctx.env.TandemDB
     local again = loadShaman({ db = db, env = { PlayerFrame = {}, UnitName = function() return "Thrall" end,
         GetRealmName = function() return "Realm" end } })
     check("procs: saved per character and enchant", again.addon.Procs.Count("flametongue").procs .. "/"
-        .. again.addon.Procs.Count("flametongue").hits, "2/2")
+        .. again.addon.Procs.Count("flametongue").hits, "2/4")
 
     icon.scripts.OnClick(icon, "LeftButton")
-    check("procs: a left-click keeps the counts", ctx.saved(), "flametongue=2/2")
+    check("procs: a left-click keeps the counts", ctx.saved(), "flametongue=2/4")
     icon.scripts.OnClick(icon, "RightButton")
     check("procs: a right-click starts counting again", ctx.saved() .. "|" .. icon.rate.text, "|-")
 
-    -- Windfury: a physical swing right after another is its extra attack, a proc and not a hit.
+    -- Windfury: a physical swing 0.25 to 0.48 s after the player's own is its extra attack, a proc and not a hit.
     ctx.weapon = { true, 1800000, 0, 283, false, 0, 0, 0, n = 8 }
     ctx.fire("UNIT_INVENTORY_CHANGED", "player")
     check("procs: the icon follows the main hand's enchant", icon.icon.texture,
         "Interface\\Icons\\Spell_Nature_Cyclone")
-    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.t = 200
+    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.hit()
-    ctx.t = 200.1
+    ctx.t = 200.35
     ctx.hit()
     ctx.t = 203
     ctx.hit(nil, "DODGE")
@@ -10835,7 +11032,8 @@ do
     ctx.run("layout on")
     ctx.icon().scripts.OnEnter(ctx.icon())
     check("zhTW procs tooltip", texts(ctx.tip),
-        "觸發 0 / 命中 0（-） / 未命中 0 / 閃躲 0 / 招架 0 / 格擋 0 / 依你對目標的近戰命中計算；單人時才準確 / 右鍵重新計算")
+        "觸發 0 / 命中 0（-） / 未命中 0 / 閃躲 0 / 招架 0 / 格擋 0 / 依揮擊時機辨認你自己對目標的近戰揮擊來計算；與你同步揮擊的"
+        .. "其他攻擊者仍可能混入 / 右鍵重新計算")
 end
 
 -- Trinket procs: a second icon with the worn trinkets' unexplained spell damage per landed melee hit, by school, saved
@@ -10860,6 +11058,7 @@ do
         end
     end
     local function saved()
+        ctx.flush()
         local all = ctx.env.TandemDB.trinketProcs
         local c = all and all["Thrall"] and all["Thrall"]["1111+2222"]
         if not c then
@@ -10876,46 +11075,58 @@ do
         "false false")
     ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.hit()
-    ctx.t = 101
-    ctx.hit()
-    ctx.t = 102
-    ctx.hit(nil, "MISS")
     ctx.t = 103
     ctx.hit()
-    ctx.t = 103.6
+    ctx.t = 106
+    ctx.hit(nil, "MISS")
+    ctx.t = 109
+    ctx.hit()
+    ctx.t = 109.2
     ctx.hit(nil, "WOUND", 4)
     check("trinket procs: counted without a weapon enchant, misses are no hits", saved(), "3 4=1")
     check("trinket procs: shown at place 4.5 with the first trinket's icon and its rate",
         tostring(trinket.shown) .. " " .. trinket.rate.text .. " " .. trinket.icon.texture,
         "true 33% Interface\\Icons\\INV_Misc_QuestionMark")
-    ctx.t = 105
+    ctx.t = 112
     ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 17364)
+    ctx.hit()
     ctx.hit(nil, "WOUND", 8)
     check("trinket procs: a cast's own damage is not counted", saved(), "3 4=1")
     ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 8050)
-    ctx.t = 108
+    ctx.t = 115
+    ctx.hit()
+    ctx.t = 115.1
     ctx.hit(nil, "WOUND", 4)
-    check("trinket procs: Flame Shock's fire is not counted", saved(), "3 4=1")
+    check("trinket procs: Flame Shock's fire is not counted", saved(), "4 4=1")
     ctx.addon.Maelstrom.LightningShieldUp = function() return true end
-    ctx.t = 109
+    ctx.t = 118
+    ctx.hit()
+    ctx.t = 118.1
     ctx.hit(nil, "WOUND", 8)
-    check("trinket procs: nature while Lightning Shield is on is not counted", saved(), "3 4=1")
+    check("trinket procs: nature while Lightning Shield is on is not counted", saved(), "5 4=1")
     ctx.addon.Maelstrom.LightningShieldUp = function() return false end
-    ctx.t = 110
+    ctx.t = 121
+    ctx.hit()
+    ctx.t = 121.1
     ctx.hit(nil, "WOUND", 8)
     ctx.hit(nil, "WOUND", 1)
     ctx.hit("party1", "WOUND", 8)
-    check("trinket procs: other nature counts by school; physical and other units do not", saved(), "4 4=1,8=1")
+    check("trinket procs: other nature counts by school; physical and other units do not", saved(), "6 4=1,8=1")
     ctx.weapon = { true, 1800000, 0, 3, false, 0, 0, 0, n = 8 }
     ctx.fire("UNIT_INVENTORY_CHANGED", "player")
-    ctx.t = 125
+    ctx.t = 124
+    ctx.hit()
+    ctx.t = 127
+    ctx.hit()
+    ctx.t = 127.1
     ctx.hit(nil, "WOUND", 4)
     check("trinket procs: Flametongue's fire is the enchant's, not a trinket's", saved() .. " " .. ctx.saved(),
-        "4 4=1,8=1 flametongue=1/0")
+        "8 4=1,8=1 flametongue=1/2")
     trinket.scripts.OnEnter(trinket)
     check("trinket procs: tooltip names the trinkets and each school's rate", ctx.tip.title .. " / " .. texts(ctx.tip),
-        "Ember Charm / Storm Idol / Fire: procs 1 / hits 4 (25%) / Nature: procs 1 / hits 4 (25%)"
-        .. " / Spell damage on your target that no cast, enchant, totem or shield of yours explains; exact when solo"
+        "Ember Charm / Storm Idol / Fire: procs 1 / hits 8 (13%) / Nature: procs 1 / hits 8 (13%)"
+        .. " / Spell damage on your target next to your own hit that no cast, enchant, totem or shield of yours"
+        .. " explains; another attacker swinging in step with you can still slip in"
         .. " / Right-click to start counting again")
     trinket.scripts.OnLeave(trinket)
 
@@ -10933,7 +11144,7 @@ end
 
 -- The db keeps valid trinket counts and drops broken ones.
 do
-    local _, _, env = loadWithDB({ schemaVersion = 10, weights = {}, trainers = {}, layout = {}, trinketProcs = {
+    local _, _, env = loadWithDB({ schemaVersion = 11, weights = {}, trainers = {}, layout = {}, trinketProcs = {
         Thrall = { ["1111"] = { hits = 9, schools = { [4] = 2 } }, ["2222"] = { hits = -1, schools = {} },
             ["3333"] = { hits = 1, schools = { fire = 1 } } },
     } })
@@ -11075,39 +11286,44 @@ do
     check("centre column: no two boxes overlap", table.concat(overlaps, " "), "")
 end
 
--- Swing outcomes: a miss, dodge, parry or block on the target is counted apart, whatever its school, and logged; a
--- Windfury extra attack stays a proc whatever its outcome.
+-- Swing outcomes: a main or off-hand miss, dodge, parry or block on the target is counted apart and logged; a
+-- non-physical one is no swing and not counted; a Windfury extra attack stays a proc whatever its outcome.
 do
     local ctx = loadProcs()
     ctx.fire("PLAYER_LOGIN")
     ctx.run("layout on")
     ctx.addon.Debug.Set(true)
     local icon = ctx.icon()
-    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.t = 300
+    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.hit(nil, "MISS")
     ctx.t = 303
     ctx.hit(nil, "DODGE")
     ctx.t = 306
+    ctx.hit(nil, "PARRY")
     ctx.fire("UNIT_COMBAT", "target", "PARRY", "", 25, nil)
     ctx.t = 309
+    ctx.hit(nil, "BLOCK")
     ctx.hit(nil, "BLOCK", 0)
     ctx.t = 312
     ctx.hit()
     ctx.t = 315
     ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 17364)
     ctx.hit(nil, "MISS")
+    ctx.flush()
     icon.scripts.OnEnter(icon)
     check("procs outcomes: each outcome counted once, hits and rate unchanged", texts(ctx.tip),
         "Procs 0 / hits 1 (0%) / Miss 1 / dodge 1 / parry 1 / block 1"
-        .. " / Counted from your melee hits on your target; exact when solo / Right-click to start counting again")
+        .. " / Counted from your own melee swings on your target, told by their timing; another attacker swinging"
+        .. " in step with you can still slip in / Right-click to start counting again")
     check("procs outcomes: the rate text is unchanged", icon.rate.text, "0%")
     ctx.fire("PLAYER_LEAVE_COMBAT")
     local log = table.concat(ctx.env.TandemDebug.log, "\n")
-    check("procs outcomes: each avoid logged with its raw action and school",
+    check("procs outcomes: each avoid logged with its raw action and school; non-physical ones not",
         tostring(log:find("procs: avoid MISS school 1", 1, true) ~= nil) .. " "
+        .. tostring(log:find("procs: avoid PARRY school 1", 1, true) ~= nil) .. " "
         .. tostring(log:find("procs: avoid PARRY school nil", 1, true) ~= nil) .. " "
-        .. tostring(log:find("procs: avoid BLOCK school 0", 1, true) ~= nil), "true true true")
+        .. tostring(log:find("procs: avoid BLOCK school 0", 1, true) ~= nil), "true true false false")
     check("procs outcomes: the fight line prints the four",
         log:match("procs: fight flametongue [^\n]*"),
         "procs: fight flametongue hits 1 procs 0 misses 1 dodges 1 parries 1 blocks 1")
@@ -11120,23 +11336,23 @@ do
     c = ctx.addon.Procs.Count("flametongue")
     check("procs outcomes: a right-click resets them", c.misses .. c.dodges .. c.parries .. c.blocks, "0000")
 
-    -- Windfury: a miss right after a swing is its extra attack, a proc and not a miss; a school-less miss still
-    -- times the next extra attack, whose burst leaving combat closes.
+    -- Windfury: a miss 0.35 s after a swing is its extra attack, a proc and not a miss; so is a hit after a main
+    -- hand miss, whose burst leaving combat closes.
     ctx.weapon = { true, 1800000, 0, 283, false, 0, 0, 0, n = 8 }
     ctx.fire("UNIT_INVENTORY_CHANGED", "player")
-    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.t = 400
+    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.hit()
-    ctx.t = 400.1
-    ctx.fire("UNIT_COMBAT", "target", "MISS", "", 0, nil)
+    ctx.t = 400.35
+    ctx.hit(nil, "MISS")
     ctx.t = 403
-    ctx.fire("UNIT_COMBAT", "target", "MISS", "", 0, nil)
-    ctx.t = 403.1
+    ctx.hit(nil, "MISS")
+    ctx.t = 403.35
     ctx.hit()
     ctx.fire("PLAYER_LEAVE_COMBAT")
     c = ctx.addon.Procs.Count("windfury")
-    check("procs outcomes: windfury extra attacks are procs, not misses; a school-less miss times them",
-        c.hits .. "/" .. c.procs .. "/" .. c.misses, "1/2/1")
+    check("procs outcomes: windfury extra attacks are procs, not misses", c.hits .. "/" .. c.procs .. "/" .. c.misses,
+        "1/2/1")
 end
 
 -- Windfury by source: the Windfury Totem's enchant id on the main hand, or no known enchant there and the player's
@@ -11146,11 +11362,12 @@ do
     local function weapon(id)
         return { id ~= nil, id and 1800000 or 0, 0, id or 0, false, 0, 0, 0, n = 8 }
     end
-    -- One swing and its extra attack 0.1 s later, then a lone swing: 1 proc / 2 hits.
+    -- Swing anchored anew, one swing and its extra attack 0.35 s later, then a lone swing: 1 proc / 2 hits.
     local function swings(ctx, t)
         ctx.t = t
+        ctx.anchor()
         ctx.hit()
-        ctx.t = t + 0.1
+        ctx.t = t + 0.35
         ctx.hit()
         ctx.t = t + 3
         ctx.hit()
@@ -11158,7 +11375,7 @@ do
     local WINDFURY, TOTEM = "Interface\\Icons\\Spell_Nature_Cyclone", "Interface\\Icons\\Spell_Nature_Windfury"
 
     -- Saved windfury counts from before the split load unchanged.
-    local ctx = loadProcs({ db = { schemaVersion = 10, weights = {}, trainers = {}, layout = {}, procs = {
+    local ctx = loadProcs({ db = { schemaVersion = 11, weights = {}, trainers = {}, layout = {}, procs = {
         Thrall = { windfury = { hits = 10, procs = 3, misses = 1, dodges = 2, parries = 0, blocks = 0 } },
     } } })
     ctx.weapon = weapon(563)
@@ -11172,7 +11389,7 @@ do
         tostring(icon.shown) .. " " .. icon.icon.texture .. " " .. icon.rate.text, "true " .. TOTEM .. " 30%")
     ctx.fire("PLAYER_ENTER_COMBAT")
     swings(ctx, 200)
-    ctx.t = 210
+    ctx.t = 206
     ctx.hit(nil, "MISS")
     check("windfury source: a totem enchant id counts into windfury_totem, never into windfury",
         ctx.saved() .. " " .. icon.rate.text, "windfury=3/10 windfury_totem=1/2 33%")
@@ -11181,7 +11398,8 @@ do
         .. " summed", ctx.tip.title .. " / " .. texts(ctx.tip),
         "Windfury Totem / Weapon enchant: procs 3 / hits 12 (25%) / Totem: procs 1 / hits 12 (8%)"
         .. " / Miss 2 / dodge 2 / parry 0 / block 0"
-        .. " / Counted from your melee hits on your target; exact when solo / Right-click to start counting again")
+        .. " / Counted from your own melee swings on your target, told by their timing; another attacker swinging"
+        .. " in step with you can still slip in / Right-click to start counting again")
     check("windfury source: the active totem line is white, the weapon line grey",
         colour(ctx.tip.lines[1]) .. " " .. colour(ctx.tip.lines[2]), "0.5,0.5,0.5 1,1,1")
 
@@ -11322,7 +11540,7 @@ do
     check("windfury source: no GetTotemInfo, the totem enchant id still shows", icon.icon.texture, TOTEM)
 
     -- The icon's only text is the two sources' merged rate, whichever is active; other families keep their own.
-    ctx = loadProcs({ db = { schemaVersion = 10, weights = {}, trainers = {}, layout = {}, procs = { Thrall = {
+    ctx = loadProcs({ db = { schemaVersion = 11, weights = {}, trainers = {}, layout = {}, procs = { Thrall = {
         windfury = { hits = 4, procs = 1, misses = 0, dodges = 0, parries = 0, blocks = 0 },
         windfury_totem = { hits = 4, procs = 3, misses = 0, dodges = 0, parries = 0, blocks = 0 },
         flametongue = { hits = 10, procs = 1, misses = 0, dodges = 0, parries = 0, blocks = 0 },
@@ -11341,8 +11559,8 @@ do
     ctx.fire("UNIT_INVENTORY_CHANGED", "player")
     check("windfury merged: under the totem the icon shows the same merged rate",
         icon.icon.texture .. " " .. icon.rate.text, TOTEM .. " 50%")
-    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.t = 500
+    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.hit()
     ctx.t = 503
     ctx.hit()
@@ -11370,8 +11588,9 @@ do
         "武器附魔：觸發 0 / 命中 0（-） / 圖騰：觸發 0 / 命中 0（-）")
 end
 
--- Windfury by burst size (U1, D1-D4): extra attacks each within 0.3 s of the previous swing make one burst, counted as
--- one proc when it closes (the next swing that is no extra attack, auto attack stopping, a family change). With the
+-- Windfury by burst size (U1, D1-D4): extra attacks (Swing's extra: 0.25 to 0.48 s after the player's own swing) make
+-- one burst, counted as one proc when it closes (the next main or off-hand swing, auto attack stopping, a family
+-- change). With the
 -- Windfury Weapon enchant and the player's Windfury Totem both up, two or more extra attacks are the weapon's proc and
 -- one is the totem's; with one source, or an off-hand weapon, the burst goes to the main hand's family.
 do
@@ -11394,12 +11613,14 @@ do
         ctx.fire("PLAYER_ENTER_COMBAT")
         return ctx
     end
-    -- A swing at t, then n extra attacks 0.1 s apart, then a lone swing at t + 3 closing the burst.
+    -- Swing anchored anew, a swing at t, then n extra attacks 0.3 s apart, then a lone swing at t + 3 closing the
+    -- burst.
     local function burst(ctx, t, n)
         ctx.t = t
+        ctx.anchor()
         ctx.hit()
         for i = 1, n do
-            ctx.t = t + 0.1 * i
+            ctx.t = t + 0.3 * i
             ctx.hit()
         end
         ctx.t = t + 3
@@ -11425,22 +11646,26 @@ do
     check("windfury burst: weapon and totem up, one extra attack is one totem proc", ctx.saved(),
         "windfury=1/4 windfury_totem=1/0")
     check("windfury burst: each burst logged with its size, source, totem and seconds since the last cast", bursts(ctx),
-        "procs: windfury burst extra=2 -> windfury (totem up true, since cast 0.60)"
-        .. " | procs: windfury burst extra=1 -> windfury_totem (totem up true, since cast 10.60)")
+        "procs: windfury burst extra=2 -> windfury (totem up true, since cast 0.80)"
+        .. " | procs: windfury burst extra=1 -> windfury_totem (totem up true, since cast 10.80)")
     local trace = ctx.env.TandemDebug.procs
-    check("windfury trace: each target event in TandemDebug.procs with action, school, indicator, gaps and verdict",
-        trace[1]:match("combat=%a+ (.*)") .. " | " .. trace[2]:match("combat=%a+ (.*)"),
-        "swing WOUND school=1 ind= gap=inf cast=0.50 -> hit | swing WOUND school=1 ind= gap=0.10 cast=0.60 -> extra")
+    check("windfury trace: each target event in TandemDebug.procs with kind, action, school, due, k, anchor, gaps and"
+        .. " verdict", trace[1]:match("combat=%a+ (.*)") .. " | " .. trace[2]:match("combat=%a+ (.*)"),
+        "main WOUND school=1 due=nil k=nil anchor=start own=nil cast=0.50 -> hit"
+        .. " | extra WOUND school=1 due=-2.70 k=1 anchor=nil own=-0.30 cast=0.80 -> extra")
     check("windfury trace: the burst is traced beside its swings",
-        trace[4]:match("combat=%a+ (.*)"), "windfury burst extra=2 -> windfury (totem up true, since cast 0.60)")
+        trace[4]:match("combat=%a+ (.*)"), "windfury burst extra=2 -> windfury (totem up true, since cast 0.80)")
     -- Seen in game: the extra attacks land 0.28 to 0.43 s after the swing before.
     local late = load(283, true)
     for _, t in ipairs({ 100, 100.43, 101.0 }) do
         late.t = t
         late.hit()
     end
-    check("windfury burst: an extra attack 0.43 s after the swing counts, 0.57 s is a swing", late.saved(),
-        "windfury=0/2 windfury_totem=1/0")
+    check("windfury burst: an extra attack 0.43 s after the swing counts, 0.57 s after it is foreign", late.saved(),
+        "windfury=0/1")
+    late.t = 103
+    late.hit()
+    check("windfury burst: the next main-hand swing closes it", late.saved(), "windfury=0/2 windfury_totem=1/0")
     burst(ctx, 120, 3)
     check("windfury burst: a burst of three extra attacks is still one proc", ctx.saved(),
         "windfury=2/6 windfury_totem=1/0")
@@ -11451,8 +11676,9 @@ do
     check("windfury burst: a hidden totem read keeps the totem up", ctx.saved(), "windfury=2/8 windfury_totem=2/0")
     -- Leaving combat closes the open burst, counted in that fight.
     ctx.t = 140
+    ctx.anchor()
     ctx.hit()
-    ctx.t = 140.1
+    ctx.t = 140.3
     ctx.hit()
     check("windfury burst: an open burst is not counted yet", ctx.saved(), "windfury=2/9 windfury_totem=2/0")
     ctx.fire("PLAYER_LEAVE_COMBAT")
@@ -11460,13 +11686,14 @@ do
         .. log(ctx):match("procs: fight [^\n]*"), "windfury=2/9 windfury_totem=3/0 / procs: fight windfury hits 9"
         .. " procs 5 misses 0 dodges 0 parries 0 blocks 0")
     -- A family change closes the open burst under the family it began in.
-    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.t = 150
+    ctx.fire("PLAYER_ENTER_COMBAT")
     ctx.hit()
-    ctx.t = 150.1
+    ctx.t = 150.3
     ctx.hit()
-    ctx.t = 150.2
+    ctx.t = 150.6
     ctx.hit()
+    ctx.flush()
     ctx.weapon = weapon(3)
     ctx.fire("UNIT_INVENTORY_CHANGED", "player")
     check("windfury burst: a family change closes the open burst", ctx.saved(), "windfury=3/10 windfury_totem=3/0")
@@ -11495,9 +11722,159 @@ do
     check("windfury burst: a raising off-hand read is no off-hand", ctx.saved(), "windfury=1/4 windfury_totem=1/0")
 end
 
+-- Own swings only (U2, D4): Procs counts from Swing's decided stream. A foreign swing off the main hand's timing is no
+-- hit; a spell WOUND is a proc only with an own hit within 0.3 s before or after it; an extra attack under a family
+-- other than Windfury is foreign; events still queued when auto attack stops count before the fight line, whichever
+-- frame gets PLAYER_LEAVE_COMBAT first.
+do
+    local trinkets = { [13] = 1111 }
+    local function load()
+        local ctx = loadProcs({ env = {
+            GetInventoryItemID = function(unit, slot) return unit == "player" and trinkets[slot] or nil end,
+        } })
+        ctx.fire("PLAYER_LOGIN")
+        ctx.run("layout on")
+        ctx.addon.Debug.Set(true)
+        ctx.fire("PLAYER_ENTER_COMBAT")
+        return ctx
+    end
+    local function trinket(ctx)
+        ctx.flush()
+        local c = ctx.env.TandemDB.trinketProcs
+        c = c and c.Thrall and c.Thrall["1111"]
+        if not c then
+            return ""
+        end
+        local schools = {}
+        for school, n in pairs(c.schools) do
+            schools[#schools + 1] = school .. "=" .. n
+        end
+        table.sort(schools)
+        return c.hits .. " " .. table.concat(schools, ",")
+    end
+    local function traced(ctx, n)
+        local trace = ctx.env.TandemDebug.procs
+        return trace[#trace - (n or 0)]:match("combat=%a+ (.*)")
+    end
+
+    local ctx = load()
+    ctx.hit()
+    ctx.t = 101.2
+    ctx.hit()
+    check("own procs: a foreign swing off the main hand's timing adds no hit", ctx.saved(), "flametongue=0/1")
+    ctx.t = 102
+    ctx.hit(nil, "WOUND", 4)
+    ctx.t = 103
+    ctx.hit()
+    check("own procs: a foreign fire WOUND with no own hit within 0.3 s either side adds no Flametongue proc",
+        ctx.saved() .. " / " .. traced(ctx, 1), "flametongue=0/2 / spell WOUND school=4 due=-1.00 k=1 anchor=nil"
+        .. " own=-2.00 cast=inf -> foreign")
+    ctx.t = 105.8
+    ctx.hit(nil, "WOUND", 4)
+    ctx.t = 106
+    ctx.hit()
+    check("own procs: a proc WOUND just before its own hit still counts, traced with the gap to it", ctx.saved()
+        .. " / " .. traced(ctx, 1), "flametongue=1/3 / spell WOUND school=4 due=-0.20 k=1 anchor=nil own=+0.20 cast=inf"
+        .. " -> proc")
+    ctx.t = 109
+    ctx.hit()
+    ctx.t = 109.35
+    ctx.hit()
+    ctx.t = 109.4
+    ctx.hit(nil, "WOUND", 4)
+    ctx.t = 112
+    ctx.hit()
+    check("own procs: an extra attack under Flametongue adds no hit and gives a fire WOUND no own hit",
+        ctx.saved() .. " / " .. traced(ctx, 2) .. " / " .. traced(ctx, 1), "flametongue=1/5"
+        .. " / extra WOUND school=1 due=-2.65 k=1 anchor=nil own=-0.35 cast=inf -> foreign"
+        .. " / spell WOUND school=4 due=-2.60 k=1 anchor=nil own=-0.40 cast=inf -> foreign")
+
+    ctx = load()
+    ctx.weapon = { false, 0, 0, 0, false, 0, 0, 0, n = 8 }
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    ctx.hit()
+    ctx.t = 101.5
+    ctx.hit(nil, "WOUND", 4)
+    ctx.t = 103
+    ctx.hit()
+    ctx.t = 103.1
+    ctx.hit(nil, "WOUND", 8)
+    ctx.t = 104.5
+    ctx.hit(nil, "WOUND", 16)
+    ctx.fire("PLAYER_LEAVE_COMBAT")
+    check("own procs: a foreign fire WOUND adds no trinket proc, one next to an own hit does, a late one is settled"
+        .. " foreign when combat ends", trinket(ctx) .. " / " .. traced(ctx, 2), "2 8=1 / spell WOUND school=16"
+        .. " due=-1.50 k=1 anchor=nil own=-1.50 cast=inf -> foreign")
+
+    -- Leaving combat with events still queued: Tandem's frame first (Procs flushes Swing), or Swing's frame first; the
+    -- fire WOUND 0.1 s after the own hit, or 0.1 s before it (pending until the hit, settled through the flush).
+    for _, swingFirst in ipairs({ false, true }) do
+        for _, fire in ipairs({ 103.1, 102.9 }) do
+            ctx = load()
+            ctx.hit()
+            ctx.t = math.min(103, fire)
+            ctx.hit(nil, fire < 103 and "WOUND" or nil, fire < 103 and 4 or nil)
+            ctx.t = math.max(103, fire)
+            ctx.hit(nil, fire > 103 and "WOUND" or nil, fire > 103 and 4 or nil)
+            ctx.t = 103.3
+            if swingFirst then
+                ctx.addon.Swing.OnEvent("PLAYER_LEAVE_COMBAT")
+                ctx.tandem("PLAYER_LEAVE_COMBAT")
+            else
+                ctx.fire("PLAYER_LEAVE_COMBAT")
+            end
+            check(("own procs: events queued at leave combat are counted before the fight line, %s, fire %s the"
+                .. " hit"):format(swingFirst and "Swing's frame first" or "Tandem's frame first",
+                fire < 103 and "before" or "after"),
+                table.concat(ctx.env.TandemDebug.log, "\n"):match("procs: fight [^\n]*"),
+                "procs: fight flametongue hits 2 procs 1 misses 0 dodges 0 parries 0 blocks 0")
+        end
+    end
+
+    -- Flame Shock cast again while an old tick of its damage over time is still queued: the tick is still its.
+    ctx = load()
+    ctx.t = 99.5
+    ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 8050)
+    ctx.t = 100
+    ctx.hit()
+    ctx.t = 103
+    ctx.hit()
+    ctx.t = 103.1
+    ctx.hit(nil, "WOUND", 4)
+    ctx.t = 103.5
+    ctx.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 8050)
+    check("own procs: a Flame Shock recast inside the hold leaves the old tick Flame Shock's", ctx.saved() .. " / "
+        .. traced(ctx), "flametongue=0/2 / spell WOUND school=4 due=-2.90 k=1 anchor=nil own=-0.10 cast=3.60 -> fire")
+
+    -- State is read as the event arrived, not as Swing hands it over about a second later.
+    ctx = load()
+    ctx.weapon = { false, 0, 0, 0, false, 0, 0, 0, n = 8 }
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    ctx.addon.Maelstrom.LightningShieldUp = function() return true end
+    ctx.hit()
+    ctx.t = 100.1
+    ctx.hit(nil, "WOUND", 8)
+    ctx.addon.Maelstrom.LightningShieldUp = function() return false end
+    check("own procs: Lightning Shield's last-charge discharge inside the hold is still the shield's",
+        trinket(ctx) .. " / " .. traced(ctx), "1  / spell WOUND school=8 due=-2.90 k=1 anchor=nil own=-0.10 cast=inf"
+        .. " -> shield")
+    ctx = load()
+    ctx.hit()
+    ctx.t = 103
+    ctx.hit()
+    ctx.t = 103.1
+    ctx.hit(nil, "WOUND", 4)
+    ctx.weapon = { true, 1800000, 0, 2, false, 0, 0, 0, n = 8 }
+    ctx.fire("UNIT_INVENTORY_CHANGED", "player")
+    ctx.t = 106
+    ctx.hit()
+    check("own procs: a family change inside the hold credits the queued events to the family they arrived under",
+        ctx.saved(), "flametongue=1/2 frostbrand=0/1")
+end
+
 -- Store.Procs / SetProcs and the procs table on load: whole counts for the four families only.
 do
-    local addon = loadWithDB({ schemaVersion = 10, weights = {}, trainers = {}, layout = {}, procs = {
+    local addon = loadWithDB({ schemaVersion = 11, weights = {}, trainers = {}, layout = {}, procs = {
         ["A-R"] = { windfury = { hits = 10, procs = 2 }, rockbiter = { hits = 1, procs = 0 },
             flametongue = { hits = -1, procs = 0 }, windfury_totem = { hits = 4, procs = 1 } },
         ["C-R"] = { windfury = { hits = 1, procs = 0, misses = 1, dodges = 2, parries = 3, blocks = 4 },
@@ -11897,7 +12274,7 @@ do
     ctx.button().scripts.OnClick(ctx.button(), "RightButton")
     check("killers window: no character", ctx.window().status.text .. " " .. tostring(ctx.window().clear.shown),
         "Killer list unavailable. false")
-    ctx = loadKillersView({ db = { schemaVersion = 11 } })
+    ctx = loadKillersView({ db = { schemaVersion = 12 } })
     ctx.button().scripts.OnClick(ctx.button(), "RightButton")
     check("killers window: read-only saved data", ctx.window().status.text, "Killer list unavailable.")
     ctx = loadKillersView({ locale = "zhTW" })
@@ -11923,7 +12300,7 @@ end
 
 -- Store: the optional minimap state in TandemDB.layout (U6), schema 7 unchanged.
 do
-    local addon, printed, env = loadWithDB({ schemaVersion = 10, layout = { on = true,
+    local addon, printed, env = loadWithDB({ schemaVersion = 11, layout = { on = true,
         minimap = { angle = 90.5, hidden = true } } })
     check("minimap store: a valid state is kept", dump(env.TandemDB.layout.minimap), dump({ angle = 90.5,
         hidden = true }))
@@ -11934,13 +12311,13 @@ do
     for name, v in pairs({ ["360"] = { angle = 360 }, ["a string angle"] = { angle = "90" },
         ["NaN"] = { angle = 0 / 0 }, ["a non-boolean hidden"] = { hidden = 1 }, ["a number"] = 5 }) do
         check("minimap store: SetLayout rejects " .. name, Store.SetLayout("minimap", v), false)
-        local _, out, e = loadWithDB({ schemaVersion = 10, layout = { on = true, minimap = v } })
+        local _, out, e = loadWithDB({ schemaVersion = 11, layout = { on = true, minimap = v } })
         check("minimap store: load drops " .. name, tostring(e.TandemDB.layout.minimap) .. " "
             .. tostring(e.TandemDB.layout.on) .. " " .. tostring(out[2]),
             "nil true Tandem: dropped 1 invalid or unused saved entries")
     end
     check("minimap store: a newer db is not written",
-        loadWithDB({ schemaVersion = 11 }).Store.SetLayout("minimap", { angle = 1 }), false)
+        loadWithDB({ schemaVersion = 12 }).Store.SetLayout("minimap", { angle = 1 }), false)
 end
 
 
@@ -14566,27 +14943,27 @@ do
 end
 
 do
-    local ctx = loadClassMacros({ db = { schemaVersion = 10, picks = { ["Me"] = "cure" } } })
+    local ctx = loadClassMacros({ db = { schemaVersion = 11, picks = { ["Me"] = "cure" } } })
     ctx.known[526], ctx.known[2870] = true, true
     check("pick: a saved pick survives the load", ctx.CM.Pick().id, "cure")
     check("pick: a valid picks key prints only the load line", #ctx.printed, 1)
 end
 
 do
-    local ctx = loadClassMacros({ db = { schemaVersion = 10, picks = { ["Me"] = "poison" } } })
+    local ctx = loadClassMacros({ db = { schemaVersion = 11, picks = { ["Me"] = "poison" } } })
     ctx.known[526], ctx.known[2870], ctx.known[17364] = true, true, true
     check("pick: a saved pick of the removed poison entry falls back to the first shown", ctx.CM.Pick().id, "cure")
 end
 
 do
-    local _, printed, env = loadWithDB({ schemaVersion = 10, picks = { ["Me"] = "cure", ["Alt"] = 3,
+    local _, printed, env = loadWithDB({ schemaVersion = 11, picks = { ["Me"] = "cure", ["Alt"] = 3,
         ["Bad"] = "", [""] = "poison", [5] = "poison", ["Tab"] = { "poison" } } })
     check("picks: string ids are kept, the rest dropped", dump(env.TandemDB.picks), dump({ ["Me"] = "cure" }))
     check("picks: each invalid pick is counted", printed[2], "Tandem: dropped 5 invalid or unused saved entries")
-    _, printed, env = loadWithDB({ schemaVersion = 10, picks = "bad" })
+    _, printed, env = loadWithDB({ schemaVersion = 11, picks = "bad" })
     check("picks: a non-table picks is dropped", tostring(env.TandemDB.picks) .. " " .. printed[2],
         "nil Tandem: dropped 1 invalid or unused saved entries")
-    local newer = loadWithDB({ schemaVersion = 11, picks = { ["Me"] = "cure" } }).Store
+    local newer = loadWithDB({ schemaVersion = 12, picks = { ["Me"] = "cure" } }).Store
     check("picks: a newer db reads no pick", newer.Pick("Me"), nil)
     check("picks: a newer db blocks SetPick", newer.SetPick("Me", "cure"), false)
 end
@@ -16050,15 +16427,15 @@ end
 
 do
     local layout = { books = false }
-    local addon, printed, env = loadWithDB({ schemaVersion = 10, layout = copyTable(layout) })
+    local addon, printed, env = loadWithDB({ schemaVersion = 11, layout = copyTable(layout) })
     check("books layout: a saved off is kept", dump(env.TandemDB.layout), dump(layout))
     check("books layout: prints only the load line", #printed, 1)
     check("books layout: rejects a non-boolean", addon.Store.SetLayout("books", "off"), false)
-    env = select(3, loadWithDB({ schemaVersion = 10, layout = { books = "no" } }))
+    env = select(3, loadWithDB({ schemaVersion = 11, layout = { books = "no" } }))
     check("books layout: a bad value is dropped", dump(env.TandemDB.layout), "{}")
     check("books layout: an absent switch reads on", loadWithDB(nil).BookPins.On(), true)
     local newer
-    newer, printed = loadWithDB({ schemaVersion = 11, layout = {} })
+    newer, printed = loadWithDB({ schemaVersion = 12, layout = {} })
     check("books layout: a newer db cannot save", newer.BookPins.Set(false), false)
     check("books layout: and stays on", newer.BookPins.On(), true)
     local out = run(newer, printed, "books off")
@@ -17164,7 +17541,7 @@ do
     check("auction prices: Price never raises", tostring(ok) .. " " .. ctx.price("x"), "true nil")
 
     -- Crafts.PriceItems: every cached recipe's output, reagents and alts, distinct, lowest first.
-    ctx = aload(legacyEnv(), { schemaVersion = 10, crafts = { Jaina = { recipes = {
+    ctx = aload(legacyEnv(), { schemaVersion = 11, crafts = { Jaina = { recipes = {
         [10] = { name = "Bronze", item = 100, reagents = { { item = 2, count = 1, alts = { 3 } },
             { item = 100, count = 1 } } },
         [11] = { name = "Other", reagents = { { item = 2, count = 2 } } },
@@ -17175,7 +17552,7 @@ end
 
 -- Store: auction prices are validated on load and through SetPrice.
 do
-    local _, _, env = loadWithDB({ schemaVersion = 10, prices = {
+    local _, _, env = loadWithDB({ schemaVersion = 11, prices = {
         Realm = { [2] = { price = 10, second = 12, count = 2, at = 5 }, [3] = { count = 0, at = 5 },
             [4] = { price = 10, count = 0, at = 5 }, [5] = { count = 1, at = 5 }, [0] = { count = 0, at = 1 },
             [6] = { price = 1.5, count = 1, at = 1 } },
