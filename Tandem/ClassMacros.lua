@@ -9,6 +9,9 @@ local Cure = ns.Cure
 local call = ns.Store.Call
 
 local STORMSTRIKE = "#showtooltip %s\n/targetenemy [noharm][dead]\n/startattack [harm]\n/cast %s"
+-- The same with a second strike on a right click or with Shift, the tooltip following the clause that would cast.
+local STORMSTRIKE_PAIR = "#showtooltip\n/targetenemy [noharm][dead]\n/startattack [harm]\n"
+    .. "/cast [btn:2][mod:shift] %s; %s"
 -- Nature's Swiftness, then Healing Wave on the friendly living target, else the player; Lightning Bolt instead on a
 -- right click or with Shift.
 local SWIFT = "#showtooltip\n/cast %s\n/cast [btn:2][mod:shift] %s; [@target,help,nodead][@player] %s"
@@ -206,7 +209,7 @@ ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 -- note(names) returns an enUS locale key the tooltip adds, or nil; combat returns whether its body has a combat
 -- clause, and combatIcon the icon the row then shows, or nil; lead = n, once names[n] resolves, gives the row
 -- spells[n]'s icon and lists names[n] first in its title, the others after in index order; description may also be a
--- function(names) returning the enUS locale key.
+-- function(names) returning the enUS locale key and, for a key with %s, the text put in it.
 ClassMacros.ENTRIES = {
     SHAMAN = {
         {
@@ -276,10 +279,21 @@ ClassMacros.ENTRIES = {
             end,
         },
         {
-            id = "stormstrike", spells = { 17364 }, macro = "Tandem Stormstrike", kinds = {}, logKnown = true,
-            description = "Switches to the nearest enemy when your target is missing, dead or friendly (it may be one "
-                .. "not yet fighting), starts attacking and casts Stormstrike",
+            id = "stormstrike", spells = { 17364, 425336 }, optional = 2, macro = "Tandem Stormstrike", kinds = {},
+            logKnown = true,
+            description = function(names)
+                if names[2] then
+                    return "Switches to the nearest enemy when your target is missing, dead or friendly (it may be "
+                        .. "one not yet fighting), starts attacking and casts Stormstrike, or %s on a right click or "
+                        .. "Shift with your key", names[2]
+                end
+                return "Switches to the nearest enemy when your target is missing, dead or friendly (it may be one "
+                    .. "not yet fighting), starts attacking and casts Stormstrike"
+            end,
             body = function(names)
+                if names[2] then
+                    return STORMSTRIKE_PAIR:format(names[2], names[1])
+                end
                 return STORMSTRIKE:format(names[1], names[1])
             end,
         },
@@ -500,9 +514,9 @@ function ClassMacros.List(classFile, state)
             local body = e.body(names, state)
             local combat = e.combat and e.combat() or nil
             local title, rowIcon = lead(e, names, icon)
-            local description = e.description
+            local description, descriptionArg = e.description, nil
             if type(description) == "function" then
-                description = description(names)
+                description, descriptionArg = description(names)
             end
             shown[#shown + 1] = {
                 id = e.id,
@@ -511,7 +525,8 @@ function ClassMacros.List(classFile, state)
                 body = body,
                 cast = (body:gsub("^#showtooltip[^\n]*\n", "")),
                 macro = e.macro,
-                description = ns.L[description],
+                description = descriptionArg and ns.L[description]:format(descriptionArg)
+                    or ns.L[description],
                 kinds = copy(e.kinds),
                 noPick = e.noPick,
                 note = note and ns.L[note] or nil,
