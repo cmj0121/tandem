@@ -110,6 +110,16 @@ L["Chain Lightning not learned yet"] = "尚未學會閃電鏈"
 L["Left-click or your key casts Earth Shock on your target, right-click or Shift with your key casts Flame Shock"] =
     "左鍵或按鍵對目標施放地震術，右鍵或 Shift 加按鍵施放烈焰震擊"
 L["Flame Shock not learned yet"] = "尚未學會烈焰震擊"
+L["Left-click or your key casts Purge on your target, right-click or Shift with your key casts rank 1 Earth Shock"] =
+    "左鍵或按鍵對目標施放淨化術，右鍵或 Shift 加按鍵施放等級 1 地震術"
+L["Left-click or your key casts rank 1 Earth Shock on your target, right-click or Shift with your key casts Purge"] =
+    "左鍵或按鍵對目標施放等級 1 地震術，右鍵或 Shift 加按鍵施放淨化術"
+L["Purge not learned yet"] = "尚未學會淨化術"
+L["Left-click or your key casts Grounding Totem, right-click or Shift with your key casts Tremor Totem"] =
+    "左鍵或按鍵施放根基圖騰，右鍵或 Shift 加按鍵施放戰慄圖騰"
+L["Left-click or your key casts Tremor Totem, right-click or Shift with your key casts Grounding Totem"] =
+    "左鍵或按鍵施放戰慄圖騰，右鍵或 Shift 加按鍵施放根基圖騰"
+L["Grounding Totem not learned yet"] = "尚未學會根基圖騰"
 L["Switches to the nearest enemy when your target is missing, dead or friendly (it may be one not yet fighting), "
     .. "starts attacking and casts Stormstrike"] =
     "目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是還沒開打的怪），開始攻擊並施放風暴打擊"

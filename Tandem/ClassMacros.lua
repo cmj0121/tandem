@@ -44,6 +44,28 @@ local function pair(names)
     return PAIR:format(names[2], names[1])
 end
 
+-- The spell's localized name at the rank its ID is, "Earth Shock(Rank 1)" with the client's own rank text, so the
+-- macro casts that rank, not the highest known; the plain name when the client gives no rank text.
+local function ranked(id, name)
+    local text = call(C_Spell and C_Spell.GetSpellSubtext, id)
+    if type(text) ~= "string" then
+        text = call(_G.GetSpellSubtext, id)
+    end
+    if type(text) == "string" and text ~= "" then
+        return ("%s(%s)"):format(name, text)
+    end
+    return name
+end
+
+-- A lead entry's body: names[2] plain and names[1] (first) on a right click or with Shift; names[1] alone while
+-- names[2] is unknown.
+local function leadPair(first, second)
+    if second == nil then
+        return SINGLE:format(first)
+    end
+    return PAIR:format(first, second)
+end
+
 -- The totems body for the known calls: Call of the Elements plain, Call of the Ancestors on a right click or with
 -- Shift, Call of the Spirits with Alt and Totemic Recall with Ctrl, each clause only while its spell is known.
 local function totems(names)
@@ -236,6 +258,24 @@ ClassMacros.ENTRIES = {
             end,
         },
         {
+            id = "purge", spells = { 8042, 370 }, optional = 2, lead = 2, macro = "Tandem Purge", kinds = {},
+            logKnown = true,
+            description = function(names)
+                if names[2] then
+                    return "Left-click or your key casts Purge on your target, right-click or Shift with your key "
+                        .. "casts rank 1 Earth Shock"
+                end
+                return "Left-click or your key casts rank 1 Earth Shock on your target, right-click or Shift with "
+                    .. "your key casts Purge"
+            end,
+            body = function(names)
+                return leadPair(ranked(8042, names[1]), names[2])
+            end,
+            note = function(names)
+                return names[2] == nil and "Purge not learned yet" or nil
+            end,
+        },
+        {
             id = "stormstrike", spells = { 17364 }, macro = "Tandem Stormstrike", kinds = {}, logKnown = true,
             description = "Switches to the nearest enemy when your target is missing, dead or friendly (it may be one "
                 .. "not yet fighting), starts attacking and casts Stormstrike",
@@ -255,13 +295,28 @@ ClassMacros.ENTRIES = {
                     .. "Water Shield"
             end,
             body = function(names)
-                if names[2] == nil then
-                    return SINGLE:format(names[1])
-                end
-                return PAIR:format(names[1], names[2])
+                return leadPair(names[1], names[2])
             end,
             note = function(names)
                 return names[2] == nil and "Water Shield not learned yet" or nil
+            end,
+        },
+        {
+            id = "ground", spells = { 8143, 8177 }, optional = 2, lead = 2, macro = "Tandem Ground", kinds = {},
+            logKnown = true,
+            description = function(names)
+                if names[2] then
+                    return "Left-click or your key casts Grounding Totem, right-click or Shift with your key casts "
+                        .. "Tremor Totem"
+                end
+                return "Left-click or your key casts Tremor Totem, right-click or Shift with your key casts "
+                    .. "Grounding Totem"
+            end,
+            body = function(names)
+                return leadPair(names[1], names[2])
+            end,
+            note = function(names)
+                return names[2] == nil and "Grounding Totem not learned yet" or nil
             end,
         },
         {
