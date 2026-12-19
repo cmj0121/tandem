@@ -662,6 +662,9 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
 - `根基圖騰 / 戰慄圖騰`（學會戰慄圖騰後就有）：左鍵或按鍵施放根基圖騰，右鍵或 Shift 加按鍵施放戰慄圖騰，這一列也顯示
   根基圖騰的圖示。學會根基圖騰（30 級）之前，這一列只顯示 `戰慄圖騰`，左右鍵都施放戰慄圖騰，提示框會顯示
   `尚未學會根基圖騰`。
+- `飾品`（`Tandem Trinket`，身上有穿戴飾品時才有）：左鍵或按鍵使用上方飾品，右鍵或 Shift 加按鍵使用下方飾品，這一列顯示
+  上方飾品的圖示（上方飾品欄是空的時顯示下方飾品的）。它不會分辨兩個飾品各是什麼，也不顯示冷卻；沒有「使用」效果的
+  飾品按了不會有反應。
 - `水下呼吸 / 水上行走`（學會水下呼吸後就有）：左鍵或按鍵施放水下呼吸，右鍵或 Shift 加按鍵施放水上行走，對你的友方
   目標施放，沒有時對你自己。學會水上行走之前，這一列只顯示 `水下呼吸`，左右鍵都施放水下呼吸，提示框會顯示
   `尚未學會水上行走`。
@@ -674,7 +677,7 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
   時，戰鬥中不會改變，仍施放星界傳送，提示框會顯示 `背包裡沒有爐石`。
 
 按住 Shift、Alt 或 Ctrl 加按鍵會改做別的事的項目（`Tandem Cure`、`Tandem Totems`、`Tandem Heal`、`Tandem Swift`、`Tandem Bolt`、
-`Tandem Shocks`、`Tandem Stormstrike`、`Tandem Rank1`、`Tandem Shield`、`Tandem Ground`、`Tandem Water`、`Tandem Wolf`），只有在該組合鍵沒有綁定其他功能時才收得到修飾鍵；
+`Tandem Shocks`、`Tandem Stormstrike`、`Tandem Rank1`、`Tandem Shield`、`Tandem Ground`、`Tandem Trinket`、`Tandem Water`、`Tandem Wolf`），只有在該組合鍵沒有綁定其他功能時才收得到修飾鍵；
 遊戲預設把 Shift+1 到 Shift+6 綁定為切換快捷列頁面；只要對應的數字鍵綁定在主快捷列的格子，Tandem 會在登入時讓它們改為按下該格子，因此會施放巨集的 Shift
 法術（格子裡是一般法術時也會施放）。你儲存的按鍵設定不會被更改，你綁定到其他功能的 Shift 組合鍵也會保留，Shift 加滑鼠滾輪仍可切換頁面。
 更改按鍵設定後，請用 `/reload` 套用；在戰鬥中 `/reload` 則等戰鬥結束才生效。
@@ -690,7 +693,7 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
 `拖曳即可把這個巨集放到快捷列`（戰鬥中為 `離開戰鬥後才能拖曳放置這個巨集`）。
 
 把按鈕或某一列拖到快捷列上，即可放上該項目的角色巨集：`Tandem Cure`、`Tandem Totems`、`Tandem Heal`、
-`Tandem Bolt`、`Tandem Shocks`、`Tandem Stormstrike`、`Tandem Wolf` 或 `Tandem Recall`。Tandem 在第一次拖曳時建立巨集，
+`Tandem Bolt`、`Tandem Shocks`、`Tandem Stormstrike`、`Tandem Trinket`、`Tandem Wolf` 或 `Tandem Recall`。Tandem 在第一次拖曳時建立巨集，
 並在戰鬥外保持更新；角色巨集格已滿時，提示框會顯示 `角色巨集已滿：沒有空間放這個巨集`。Tandem 只在你點擊時施放。
 戰鬥中按鈕無法移動、出現或隱藏，因此戰鬥中學會的法術或換上的魚竿要等戰鬥結束才會反映。它只在介面配置開啟時顯示，
 需要 [`/tandem check`](#tandem-check) 的 `Class macro button` 這行（拖曳還需要 `Cure macro`）。

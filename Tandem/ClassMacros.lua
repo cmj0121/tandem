@@ -198,6 +198,21 @@ local function mount()
     return kind, value
 end
 
+-- The upper trinket on a left click or the key, the lower one on a right click or with Shift.
+local TRINKET = "#showtooltip\n/use [btn:2][mod:shift] 14; 13"
+local UPPER_TRINKET, LOWER_TRINKET = 13, 14
+local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+local function trinketWorn()
+    return call(_G.GetInventoryItemID, "player", UPPER_TRINKET) ~= nil
+        or call(_G.GetInventoryItemID, "player", LOWER_TRINKET) ~= nil
+end
+
+local function trinketIcon()
+    return call(_G.GetInventoryItemTexture, "player", UPPER_TRINKET)
+        or call(_G.GetInventoryItemTexture, "player", LOWER_TRINKET) or NO_ICON
+end
+
 -- The hyperlink of the item the recall macro shows in combat, for the flyout row's combat tooltip.
 ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 
@@ -210,7 +225,9 @@ ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 -- note(names) returns an enUS locale key the tooltip adds, or nil; combat returns whether its body has a combat
 -- clause, and combatIcon the icon the row then shows, or nil; lead = n, once names[n] resolves, gives the row
 -- spells[n]'s icon and lists names[n] first in its title, the others after in index order; description may also be a
--- function(names) returning the enUS locale key and, for a key with %s, the text put in it.
+-- function(names) returning the enUS locale key and, for a key with %s, the text put in it. An entry may need no
+-- spell (spells = {}): shown() then tells whether it is listed (left out on false or nil), title is the enUS locale
+-- key of its row title, used instead of the spell names, and icon() returns its row icon, or nil for the spells'.
 ClassMacros.ENTRIES = {
     SHAMAN = {
         {
@@ -326,6 +343,15 @@ ClassMacros.ENTRIES = {
             end,
             note = function(names)
                 return names[2] == nil and "Grounding Totem not learned yet" or nil
+            end,
+        },
+        {
+            id = "trinket", spells = {}, macro = "Tandem Trinket", kinds = {}, title = "Trinket",
+            shown = trinketWorn, icon = trinketIcon,
+            description = "Left-click or your key uses your upper trinket, right-click or Shift with your key uses "
+                .. "your lower trinket",
+            body = function()
+                return TRINKET
             end,
         },
         {
@@ -495,20 +521,24 @@ function ClassMacros.RecallState()
 end
 
 -- ClassMacros.List(classFile, state) -> { entry... }: the class's shown entries in display order, each { id, title
--- (the localized spell names), icon, body (the macro's), cast (the body without its #showtooltip line), macro,
--- description (localized), kinds, noPick, note (localized or nil), combat (true or nil), combatIcon (or nil) }, the
--- bodies for the recall state (read now when nil); empty for a class without entries.
+-- (the localized spell names, or the entry's own title), icon, body (the macro's), cast (the body without its
+-- #showtooltip line), macro, description (localized), kinds, noPick, note (localized or nil), combat (true or nil),
+-- combatIcon (or nil) }, the bodies for the recall state (read now when nil); empty for a class without entries.
 function ClassMacros.List(classFile, state)
     local shown = {}
     passMount = nil
     for _, e in ipairs(ClassMacros.ENTRIES[classFile] or {}) do
         local names, icon = resolve(e)
-        if names then
+        if names and (e.shown == nil or e.shown()) then
             state = state or ClassMacros.RecallState()
             local note = e.note and e.note(names)
             local body = e.body(names, state)
             local combat = e.combat and e.combat() or nil
             local title, rowIcon = lead(e, names, icon)
+            if e.title then
+                title = ns.L[e.title]
+            end
+            rowIcon = e.icon and e.icon() or rowIcon
             local description, descriptionArg = e.description, nil
             if type(description) == "function" then
                 description, descriptionArg = description(names)
