@@ -760,6 +760,10 @@ entry you have learned:
   Tremor Totem on a right click or Shift with its key, and shows Grounding Totem's icon. Until you learn Grounding
   Totem (level 30) the row shows only `Tremor Totem`, every click casts Tremor Totem, and the tooltip says
   `Grounding Totem not learned yet`.
+- `Trinket` (`Tandem Trinket`), while you wear a trinket, uses your upper trinket on a left click or its key and your
+  lower trinket on a right click or Shift with its key, and shows the upper trinket's icon (the lower one's when the
+  upper slot is empty). It does not tell the two trinkets apart and shows no cooldown; a trinket without a Use effect
+  does nothing.
 - `Water Breathing / Water Walking`, once you know Water Breathing, casts Water Breathing on a left click or its key and
   Water Walking on a right click or Shift with its key, on your friendly target, else on yourself. Until you learn
   Water Walking the row shows only `Water Breathing`, every click casts Water Breathing, and the tooltip says
@@ -777,11 +781,11 @@ entry you have learned:
   `No Hearthstone in your bags`.
 
 An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Cure`, `Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Rank1`, `Tandem Shield`, `Tandem Ground`, `Tandem Water`,
-`Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else. By default the client
-binds Shift+1 to Shift+6 to the action bar pages; at login Tandem makes each of them press the button of its number key
-instead, when that number key presses a main action bar button, so the macro's Shift spell casts (a plain spell on that
-button casts too). Your saved key bindings are not
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Rank1`, `Tandem Shield`, `Tandem Ground`, `Tandem Trinket`,
+`Tandem Water`, `Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else.
+By default the client binds Shift+1 to Shift+6 to the action bar pages; at login Tandem makes each of them press the button
+of its number key instead, when that number key presses a main action bar button, so the macro's Shift spell casts
+(a plain spell on that button casts too). Your saved key bindings are not
 changed, a Shift combination you bound to something else keeps it, and Shift with the mouse wheel still switches pages.
 After changing key bindings, `/reload` to apply them here; a `/reload` in combat takes effect once the fight ends.
 
@@ -799,8 +803,8 @@ which debuff (or `No one in your party has a Poison effect`; in combat `Party de
 `Drag to place this macro on your action bar` (`Drag out of combat to place this macro` in combat).
 
 Drag the button or a row to put that entry's character macro, `Tandem Cure`, `Tandem Totems`, `Tandem Heal`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Wolf` or `Tandem Recall`, on an action bar. Tandem makes it on that
-first drag and keeps it current out of combat; when your character macro slots are full the tooltip says
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Trinket`, `Tandem Wolf` or `Tandem Recall`, on an action bar.
+Tandem makes it on that first drag and keeps it current out of combat; when your character macro slots are full the tooltip says
 `Character macros full: no room for this macro`. Tandem only casts on your click. In combat the button cannot move,
 appear or hide, so a spell learned or a rod swapped in a fight shows once it ends. It shows only while the layout is
 on, and needs the `Class macro button` line of [`/tandem check`](#tandem-check) (dragging also needs `Cure macro`).
