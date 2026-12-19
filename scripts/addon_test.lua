@@ -13389,8 +13389,8 @@ do
     check("flyout: the arrow and the list are secure handlers", arrow.template .. " " .. list.template .. " "
         .. tostring(arrow.parent == main) .. " " .. tostring(list.parent == main),
         "SecureHandlerClickTemplate SecureHandlerBaseTemplate true true")
-    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(13) ~= nil) .. " "
-        .. tostring(ctx.row(14) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
+    check("flyout: one secure row per Shaman entry in the list", tostring(ctx.row(14) ~= nil) .. " "
+        .. tostring(ctx.row(15) == nil) .. " " .. ctx.row(1).template .. " " .. tostring(ctx.row(1).parent == list),
         "true true SecureActionButtonTemplate true")
     check("flyout: aura events registered once it exists",
         tostring(ctx.frame.registered.UNIT_AURA) .. " " .. tostring(ctx.frame.registered.GROUP_ROSTER_UPDATE),
@@ -13437,7 +13437,7 @@ do
     check("flyout: the secure snippets are wired",
         tostring(arrow.attrs._onclick == ctx.addon.Flyout.SNIPPETS.arrow) .. " "
             .. tostring(arrow.refs.list == list) .. " " .. tostring(list.refs.main == main) .. " " .. #ctx.wraps,
-        "true true true 14")
+        "true true true 15")
     local wrapped = {}
     for _, w in ipairs(ctx.wraps) do
         wrapped[#wrapped + 1] = (w.frame == main and "main" or tostring(w.frame.name):match("%d+$")) .. ":"
@@ -13448,6 +13448,7 @@ do
         "1:OnClick:true:true 2:OnClick:true:true 3:OnClick:true:true 4:OnClick:true:true 5:OnClick:true:true "
             .. "6:OnClick:true:true 7:OnClick:true:true 8:OnClick:true:true 9:OnClick:true:true "
             .. "10:OnClick:true:true 11:OnClick:true:true 12:OnClick:true:true 13:OnClick:true:true "
+            .. "14:OnClick:true:true "
             .. "main:OnClick:true:true")
 
     check("flyout: the list starts closed", list.shown, false)
@@ -13604,7 +13605,7 @@ do
         .. " " .. tostring(list.template) .. " " .. main.template .. " " .. ctx.row(1).template .. " " .. #ctx.wraps,
         "nil nil SecureActionButtonTemplate SecureActionButtonTemplate 0")
     check("flyout insecure: logged at login", debugText(ctx.env):match("flyout login: class=SHAMAN ready=true "
-        .. "secure=false rows=13") ~= nil, true)
+        .. "secure=false rows=14") ~= nil, true)
     ctx.click(arrow)
     check("flyout insecure: the arrow opens the list out of combat", list.shown, true)
     ctx.click(ctx.row(2))
@@ -13925,7 +13926,7 @@ do
     ctx.state.combat = false
     ctx.fire("PLAYER_REGEN_ENABLED")
     check("flyout: set up at combat's end", tostring(main.shown) .. " " .. main.attrs.entry .. " " .. #ctx.wraps,
-        "true cure 14")
+        "true cure 15")
 end
 
 -- Mute button: left of the class macro button (or the rod button, or the bag row) while the layout is on, flipping
@@ -15058,6 +15059,49 @@ do
     local spell, unknown = ctx.CM.List("SHAMAN", "spell")[1].body, ctx.CM.List("SHAMAN", "unknown")[1].body
     check("zhTW recall: the combat bodies name the spell and fit a macro", tostring(spell:find("/cast [combat] 星界傳送\n"
         .. "/cast [nocombat,nobtn:2] 星界傳送", 1, true) ~= nil and #spell <= 255 and #unknown <= 255), "true")
+end
+
+-- The trinket entry (D1, D2, D3): no spell, shown while a trinket is worn, the upper one on a left click or the key
+-- and the lower one on a right click or with Shift; its title is the locale's and its icon the worn trinket's.
+do
+    local ctx = loadClassMacros()
+    local worn, textures = {}, {}
+    ctx.known[131], ctx.known[2645] = true, true
+    check("trinket: absent without the inventory API", ctx.ids(), "water,wolf")
+    ctx.env.GetInventoryItemID = function(unit, slot) return unit == "player" and worn[slot] or nil end
+    ctx.env.GetInventoryItemTexture = function(unit, slot) return unit == "player" and textures[slot] or nil end
+    check("trinket: absent with both slots empty", ctx.ids(), "water,wolf")
+    worn[14] = 18854
+    check("trinket: shown before water with the lower slot worn", ctx.ids(), "trinket,water,wolf")
+    local e = ctx.list()[1]
+    check("trinket: the question mark while no slot has a texture", e.icon, "Interface\\Icons\\INV_Misc_QuestionMark")
+    textures[14] = "lower"
+    check("trinket: the lower trinket's icon while the upper slot is empty", ctx.list()[1].icon, "lower")
+    worn[13], textures[13], worn[14] = 18834, "upper", nil
+    e = ctx.list()[1]
+    check("trinket: shown with the upper slot worn", ctx.ids(), "trinket,water,wolf")
+    check("trinket: title, icon and macro", e.title .. " | " .. e.icon .. " | " .. e.macro,
+        "Trinket | upper | Tandem Trinket")
+    check("trinket: body", e.body, "#showtooltip\n/use [btn:2][mod:shift] 14; 13")
+    check("trinket: cast drops the tooltip line", e.cast, "/use [btn:2][mod:shift] 14; 13")
+    check("trinket: description", e.description, "Left-click or your key uses your upper trinket, right-click or "
+        .. "Shift with your key uses your lower trinket")
+    check("trinket: no kinds, note or combat clause, and it may be the pick",
+        #e.kinds .. " " .. tostring(e.note) .. " " .. tostring(e.combat) .. " " .. tostring(e.noPick), "0 nil nil nil")
+    local water = ctx.list()[2]
+    check("trinket: the other rows keep their title and icon", water.title .. " | " .. water.icon,
+        "Water Breathing | icon131")
+    ctx.known[131], ctx.known[2645] = nil, nil
+    check("trinket: the pick when it alone is shown", ctx.CM.Pick().id, "trinket")
+end
+
+do
+    local ctx = loadClassMacros({ locale = "zhTW" })
+    ctx.env.GetInventoryItemID = function(_, slot) return slot == 13 and 18834 or nil end
+    ctx.env.GetInventoryItemTexture = function() return nil end
+    local e = ctx.list()[1]
+    check("zhTW trinket: title, body and description", e.title .. " | " .. e.body .. " | " .. e.description,
+        "飾品 | #showtooltip\n/use [btn:2][mod:shift] 14; 13 | 左鍵或按鍵使用上方飾品，右鍵或 Shift 加按鍵使用下方飾品")
 end
 
 do
