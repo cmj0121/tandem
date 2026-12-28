@@ -731,7 +731,7 @@ made, and the tooltip says `Character macros full: no room for the fishing macro
 never deletes it. It needs the `Fishing macro` line of `/tandem check`; without it the rod icon still swaps, it just
 cannot be dragged.
 
-A Shaman gets one more icon left of the rod icon (or of the bag row, with no rod): the class macro button. Like the
+A Shaman or a Druid gets one more icon left of the rod icon (or of the bag row, with no rod): the class macro button. Like the
 totem bar's flyouts, a click casts the macro you picked, and the small arrow above it opens an upward list of every
 entry you have learned:
 
@@ -793,6 +793,14 @@ entry you have learned:
   ends. With no Hearthstone in your bags combat changes nothing, Astral Recall still casts, and the tooltip says
   `No Hearthstone in your bags`.
 
+A Druid gets the same button with one entry so far:
+
+- `Maul / Bear Form` (`Tandem Bear`), once you know Maul and Bear Form or Dire Bear Form: outside bear form it leaves any
+  other form, casts Dire Bear Form (Bear Form until you know it) and starts attacking; in bear form it keeps you
+  attacking and casts Maul, so press it again after the change. Every click does the same, and a repeated press never
+  leaves bear form. It switches to the nearest enemy when your target is missing, dead or friendly, which may be one not
+  yet fighting. Without the mana for bear form it still leaves the other form.
+
 An entry that does something else with Shift, Alt or Ctrl and its key (`Tandem Cure`, `Tandem Totems`, `Tandem Heal`, `Tandem Swift`,
 `Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Rank1`, `Tandem Shield`, `Tandem Ground`, `Tandem Trinket`,
 `Tandem Water`, `Tandem Wolf`) gets the modifier only while that modifier+key combination is not bound to anything else.
@@ -816,7 +824,8 @@ which debuff (or `No one in your party has a Poison effect`; in combat `Party de
 `Drag to place this macro on your action bar` (`Drag out of combat to place this macro` in combat).
 
 Drag the button or a row to put that entry's character macro, `Tandem Cure`, `Tandem Totems`, `Tandem Heal`,
-`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Trinket`, `Tandem Wolf` or `Tandem Recall`, on an action bar.
+`Tandem Bolt`, `Tandem Shocks`, `Tandem Stormstrike`, `Tandem Trinket`, `Tandem Wolf`, `Tandem Recall` or `Tandem Bear`, on an
+action bar.
 Tandem makes it on that first drag and keeps it current out of combat; when your character macro slots are full the tooltip says
 `Character macros full: no room for this macro`. Tandem only casts on your click. In combat the button cannot move,
 appear or hide, so a spell learned or a rod swapped in a fight shows once it ends. It shows only while the layout is
