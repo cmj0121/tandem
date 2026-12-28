@@ -11,10 +11,16 @@ local _, ns = ...
 -- A swing is live when auto attack is on and a main-hand swing was seen this fight within LATEST of the period; the
 -- choice is made as the cast starts and holds until it ends, save that auto attack going off hands the fill to the
 -- cast. With a live swing the fill stays the swing's, and a thin blue marker stands where the cast ends: left of the
--- fill's edge, the cast ends before the next swing. Whether a cast delays the swing on Forever is not known, so the
--- fill drains on regardless, and every swing whose gap from the last one held part of a cast-time cast is logged
--- (`swing: straddle`) with the gap, the period it was expected on and the cast's length; a cast is known there by
--- its start and end events, so one whose times could not be read counts too, with the length measured between them.
+-- fill's edge, the cast ends before the next swing. With CAST_RESETS on, a cast-time cast (one that had a START, not
+-- a channel) that finishes while auto attack is on restarts the main-hand swing at the cast's end: the bar fills
+-- again there and the next gap is measured from it, the period and counts unchanged; instant casts and the off-hand
+-- are left alone. With it off the fill drains on through the cast. Either way every swing whose gap from the last one
+-- (or from the reset) held part of a cast-time cast is logged (`swing: straddle`) with the gap, the period it was
+-- expected on and the cast's length; a cast is known there by its start and end events, so one whose times could not
+-- be read counts too, with the length measured between them.
+-- Parry haste: an incoming attack the player parries (UNIT_COMBAT on the player, action PARRY, seen on a second frame
+-- of its own) while auto attack is on moves the main hand's last swing back by PARRY_CUT of the period, but never so
+-- far that less than PARRY_FLOOR of the period is left, and not at all when that little is left already.
 -- The bar is a time axis, and a thin white marker on it is the global cooldown (Cast works it and the cast out from
 -- the player's cast events, which this module's frame receives and forwards): it travels right to left and reaches
 -- the left end when the cooldown is ready, on the fill's own scale, so a marker left of the fill's edge means the
@@ -61,6 +67,15 @@ local _, ns = ...
 -- left as its next swing nears, never gold. Timing alone tells the hands, Windfury and other attackers apart, so a
 -- foreign swing nearer a due time than the player's own still takes it. The fight's line (`swing: fight`) counts the
 -- main and off-hand swings, the ones neither hand took (skipped) and of those the foreign ones.
+-- The trace: while debug is on, TandemDebug.swing keeps the last 400 lines, each the event's GetTime then:
+-- - `ev <kind> act=<action> due=<seconds from the due time|-> k=<k|-> anchor=<anchor|->` for every decided target
+--   event;
+-- - `reset cast=<cast length>` when a finished cast restarts the swing;
+-- - `parry cut=<seconds>` for every parry while auto attack is on, 0.00 when it moved nothing;
+-- - `jump from=<GetTime> to=<GetTime>` when a target event moves the drawn last swing by more than 0.05 s other than
+--   by a plain step forward onto it (a later swing nearer the due time took the window, or the drawn one went to
+--   another hand or attacker);
+-- - the `swing: straddle` and `swing: fight` lines, as also logged to TandemDebug.log.
 -- Display only, no advice.
 local Swing = {}
 ns.Swing = Swing
@@ -89,6 +104,12 @@ local ANCHOR = 0.4
 -- A comb: COMB successive physical swings whose gaps agree within AGREE of the latest one and lie within
 -- COMB_MIN..COMB_MAX of the kept speed; tried with no main swing for LOST periods.
 local COMB, AGREE, COMB_MIN, COMB_MAX, LOST = 3, 0.05, 0.65, 1.1, 3
+-- A finished cast-time cast restarts the main-hand swing at its end.
+local CAST_RESETS = true
+-- Fractions of the period: a parry moves the last swing back by PARRY_CUT, leaving at least PARRY_FLOOR of it.
+local PARRY_CUT, PARRY_FLOOR = 0.4, 0.2
+-- The trace channel's lines kept, and how far a target event may move the drawn last swing unlogged.
+local TRACE_MAX, JUMP = 400, 0.05
 -- The speed used before any plain read.
 local DEFAULT_SPEED = 2.5
 -- The theme, Blizzard's own art: the tooltip's silver rounded border round a casting-bar black track, the default
@@ -151,6 +172,11 @@ local lastNext = -math.huge
 local function now()
     local t = call(_G.GetTime)
     return type(t) == "number" and t or 0
+end
+
+-- Writes a line for t to the trace channel.
+local function trace(t, what)
+    ns.Debug.LogTo("swing", ("%.2f "):format(t) .. what, TRACE_MAX)
 end
 
 -- Keeps each hand's speed when it reads plainly (out of combat); a secret or missing read keeps the last one, save
@@ -466,8 +492,10 @@ end
 local function straddle(t, last, expected)
     settle(now())
     if castFrom and castFrom < t and (not castTo or castTo >= last) then
-        ns.Debug.Log(("swing: straddle gap=%.2f period=%.2f cast=%.2f"):format(t - last, expected,
-            castLength or t - castFrom))
+        local line = ("swing: straddle gap=%.2f period=%.2f cast=%.2f"):format(t - last, expected,
+            castLength or t - castFrom)
+        ns.Debug.Log(line)
+        trace(t, line)
     end
 end
 
@@ -496,11 +524,36 @@ local function takeOff(s, t)
     s.off, s.own, s.offs = t, t, s.offs + 1
 end
 
+-- A parry at t moves the main hand's last swing back (see the header); returns the seconds moved.
+local function parry(s, t)
+    local left = s.last + s.period - t
+    if left <= PARRY_FLOOR * s.period then
+        return 0
+    end
+    local cut = math.min(PARRY_CUT * s.period, left - PARRY_FLOOR * s.period)
+    s.last = s.last - cut
+    return cut
+end
+
 -- Decides the queued list[i] on the state s and moves s on; returns its kind and info, no kind for an on-next-swing
--- cast. quiet: the bar's live guess, nothing logged.
+-- cast, a cast's reset or a parry. quiet: the bar's live guess, nothing logged.
 local function classify(s, list, i, quiet)
     local e = list[i]
-    if e.next then
+    if e.reset then
+        if s.last then
+            s.last = e.t
+        end
+        if not quiet then
+            trace(e.t, ("reset cast=%.2f"):format(e.length))
+        end
+        return nil
+    elseif e.parry then
+        local cut = s.last and parry(s, e.t) or 0
+        if not quiet then
+            trace(e.t, ("parry cut=%.2f"):format(cut))
+        end
+        return nil
+    elseif e.next then
         takeMain(s, e.t, quiet)
         s.seen = s.seen + 1
         return nil
@@ -558,8 +611,8 @@ local function guess()
     lastSwing, period, lastOff, offPeriod = s.last, s.period, s.off, s.offPeriod
 end
 
--- Decides every queued event held HOLD by t (all of them with no t) and hands each to the listeners; true when any
--- was decided.
+-- Decides every queued event held HOLD by t (all of them with no t), traces each target event and hands it to the
+-- listeners; true when any was decided.
 local function decide(t)
     local any
     while decided and queue[1] and (not t or queue[1].t + hold(decided) <= t) do
@@ -567,6 +620,8 @@ local function decide(t)
         local e = table.remove(queue, 1)
         any = true
         if kind then
+            trace(e.t, ("ev %s act=%s due=%s k=%s anchor=%s"):format(kind, tostring(e.action or "-"),
+                info.due and ("%+.2f"):format(info.due) or "-", tostring(info.k or "-"), info.anchor or "-"))
             for _, fn in ipairs(listeners) do
                 fn(e.t, kind, e.action, e.school, info)
             end
@@ -590,11 +645,17 @@ function Swing.Flush()
     end
 end
 
--- Queues an event at t, decides what is due and redraws the guess.
+-- Queues an event at t, decides what is due and redraws the guess. A target event that moves the drawn last swing by
+-- more than JUMP is traced as a jump, save a step forward onto it from a swing SOONEST of the period or more before.
 local function arrive(entry)
+    local shown, length = lastSwing, period or kept()
     queue[#queue + 1] = entry
     if not decide(entry.t) then
         guess()
+    end
+    if shown and lastSwing and not (entry.reset or entry.parry) and math.abs(lastSwing - shown) > JUMP
+        and not (lastSwing == entry.t and entry.t - shown >= SOONEST * length) then
+        trace(entry.t, ("jump from=%.2f to=%.2f"):format(shown, lastSwing))
     end
     if bar then
         paint()
@@ -633,8 +694,10 @@ local function stop()
     decide()
     if attacking then
         local s = decided
-        ns.Debug.Log(("swing: fight swings=%d skipped=%d off=%d period=%s speed=%s foreign=%d"):format(s.swings,
-            s.skipped, s.offs, s.period and ("%.2f"):format(s.period) or "nil", tostring(speed), s.foreign))
+        local line = ("swing: fight swings=%d skipped=%d off=%d period=%s speed=%s foreign=%d"):format(s.swings,
+            s.skipped, s.offs, s.period and ("%.2f"):format(s.period) or "nil", tostring(speed), s.foreign)
+        ns.Debug.Log(line)
+        trace(now(), line)
     end
     attacking, decided = nil, nil
     guess()
@@ -665,8 +728,8 @@ local function forward(event, unit, castGUID, spellID)
 end
 
 -- Swing.OnEvent(event, ...): auto attack on and off, combat entered and left, the target's UNIT_COMBAT, the player's
--- casts and the speed reads. Cast gets every cast event as (unit, castGUID, spellID): UNIT_SPELLCAST_SENT alone
--- arrives as (unit, target, castGUID, spellID), so its target is dropped here.
+-- (its parries only), the player's casts and the speed reads. Cast gets every cast event as (unit, castGUID,
+-- spellID): UNIT_SPELLCAST_SENT alone arrives as (unit, target, castGUID, spellID), so its target is dropped here.
 function Swing.OnEvent(event, a1, a2, a3, a4, a5)
     if CAST_EVENTS[event] then
         if event == "UNIT_SPELLCAST_SENT" then
@@ -699,9 +762,16 @@ function Swing.OnEvent(event, a1, a2, a3, a4, a5)
             arrive({ t = lastNext, next = true })
         else
             lastCast = now()
+            if CAST_RESETS and attacking and castFrom and castTo == lastCast then
+                arrive({ t = lastCast, reset = true, length = castLength })
+            end
         end
     elseif event == "UNIT_COMBAT" then
-        if not attacking or Safe(a1) ~= "target" then
+        local unit = Safe(a1)
+        if attacking and unit == "player" and Safe(a2) == "PARRY" then
+            arrive({ t = now(), parry = true })
+        end
+        if not attacking or unit ~= "target" then
             return
         end
         local action, school = Safe(a2), Safe(a5)
@@ -716,8 +786,8 @@ local function onEvent(_, event, ...)
     Swing.OnEvent(event, ...)
 end
 
--- PLAYER_LOGIN: makes the bar and its own event frame and reads the speed, once; the bar is hidden unless the player
--- is already in combat.
+-- PLAYER_LOGIN: makes the bar, its own event frame and the parry frame (UNIT_COMBAT takes one unit per frame) and
+-- reads the speed, once; the bar is hidden unless the player is already in combat.
 function Swing.OnLogin()
     if events or type(CreateFrame) ~= "function" then
         return false
@@ -733,6 +803,9 @@ function Swing.OnLogin()
         ns.Store.RegisterUnitEvent(events, event, "player")
     end
     events:SetScript("OnEvent", onEvent)
+    local parryEvents = CreateFrame("Frame", "TandemSwingParry")
+    ns.Store.RegisterUnitEvent(parryEvents, "UNIT_COMBAT", "player")
+    parryEvents:SetScript("OnEvent", onEvent)
     readSpeed()
     inCombat = Safe(call(_G.InCombatLockdown)) == true or Safe(call(_G.UnitAffectingCombat, "player")) == true
     refresh()
