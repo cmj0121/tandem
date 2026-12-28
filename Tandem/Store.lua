@@ -3,9 +3,9 @@ local _, ns = ...
 -- Owns TandemDB: validates and migrates it on load and is its only writer. It keeps each character's stat weights,
 -- layout mode, class macro pick, weapon enchant proc counts, the enemy players who killed them and the craft flyout's
 -- learned spell items, recipes, made times and pick, when each of their items' cooldowns is ready, the class trainer
--- spells seen, the UI layout state and each realm's auction prices and price history per item; every other key an
--- older schema saved is dropped on load. A db older than schema 11 loses every weapon and trinket proc count, as
--- they mixed in other players' damage.
+-- spells seen, the UI layout state, each realm's auction prices and price history per item and what vendors charge for
+-- an item; every other key an older schema saved is dropped on load. A db older than schema 11 loses every weapon and
+-- trinket proc count, as they mixed in other players' damage.
 local Store = { readOnly = false }
 ns.Store = Store
 
@@ -27,7 +27,7 @@ local MAX_SPEC = 3
 -- The top-level keys a current db holds; migrate drops and counts any other.
 local KEPT = { schemaVersion = true, weights = true, trainers = true, layout = true, modes = true,
     picks = true, procs = true, trinketProcs = true, killers = true, crafts = true, itemCooldowns = true,
-    prices = true, history = true }
+    prices = true, history = true, vendorPrices = true }
 -- Price history: at most HISTORY_MAX samples per item, none older than HISTORY_DAYS days, one per clock hour.
 Store.HISTORY_MAX, Store.HISTORY_DAYS = 48, 14
 -- The weapon enchant families whose procs are counted; windfury is the Windfury Weapon enchant, windfury_totem the
@@ -560,6 +560,15 @@ local function migrate(raw, report)
         end
     end
 
+    for itemID, copper in pairs(entries(raw.vendorPrices)) do
+        if isInt(itemID, 1) and isInt(copper, 1) then
+            db.vendorPrices = db.vendorPrices or {}
+            db.vendorPrices[itemID] = copper
+        else
+            drop()
+        end
+    end
+
     for field, v in pairs(entries(raw.layout)) do
         if LAYOUT_FIELDS[field] and LAYOUT_FIELDS[field](v) then
             db.layout[field] = copyLayoutField(field, v)
@@ -972,6 +981,24 @@ function Store.AddSample(realm, itemID, sample)
         table.remove(list, 1)
     end
     Store.db.history[realm][itemID] = list
+    return true
+end
+
+-- Returns what a vendor charges for one of itemID, in copper, as last seen at a merchant; nil when never seen or the
+-- db is newer.
+function Store.VendorPrice(itemID)
+    local prices = not Store.readOnly and Store.db.vendorPrices
+    return type(prices) == "table" and prices[itemID] or nil
+end
+
+-- Saves what a vendor charges for one of itemID (nil clears it); false when unchanged, invalid or read-only.
+function Store.SetVendorPrice(itemID, copper)
+    if Store.readOnly or not isInt(itemID, 1) or not isOptional(copper, isInt, 1)
+        or Store.VendorPrice(itemID) == copper then
+        return false
+    end
+    Store.db.vendorPrices = Store.db.vendorPrices or {}
+    Store.db.vendorPrices[itemID] = copper
     return true
 end
 
