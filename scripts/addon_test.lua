@@ -17703,7 +17703,7 @@ end
 
 -- Auction prices (auction U1, D1, D2, D4): opening the AH queues the craft items with no or a stale price, unpriced
 -- first, then oldest; a ticker sends one query at a time as the throttle allows and a result saves the lowest and
--- second-lowest buyout per unit, the listings and the time per realm. A timer query with no result in TIMEOUT kills
+-- second-lowest buyout per unit, the units listed and the time per realm. A timer query with no result in TIMEOUT kills
 -- the timer path and shows "Scan next (N)", whose click sends the next one. Closing stops the scan; the next open
 -- resumes from the saved ages. Every step is recorded to TandemDebug.auction with the recorder off.
 do
@@ -17816,8 +17816,8 @@ do
     check("auction prices: one query at a time", #a.queries, 1)
     a.rows = { { 2, 5, 600 }, { 9, 1, 10 }, { 2, 1, 130 }, { 2, 2, 0 }, { 2, 0, 50 } }
     ctx.fire("AUCTION_ITEM_LIST_UPDATE")
-    check("auction prices: a result saves the lowest and second unit buyout, listings and time; other items ignored",
-        ctx.price(2), "120/130/2/" .. EPOCH)
+    check("auction prices: a result saves the lowest and second unit buyout, units and time; other items ignored",
+        ctx.price(2), "120/130/6/" .. EPOCH)
     check("auction prices: the result is logged", ctx.logged("result 2 rows 5 price 120"), true)
     check("auction prices: the price is saved under the realm", Store.Price("Realm", 2).price, 120)
     check("history: a scan result adds a sample", Store.History("Realm", 2)[1].price .. " "
@@ -17983,7 +17983,8 @@ do
     ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 9)
     check("auction prices: a commodity result for another item is ignored", ctx.price(2), "nil")
     ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2)
-    check("auction prices: a commodity result saves its unit prices", ctx.price(2), "250/300/2/" .. EPOCH)
+    check("auction prices: a commodity result saves its unit prices and quantities summed", ctx.price(2),
+        "250/300/5/" .. EPOCH)
     ctx.tick()
     check("auction prices: a nameless item waits for its name on the modern API (Forever never answers it)",
         #a.searches .. " " .. tostring(ctx.logged("send 7")), "1 false")
@@ -17994,9 +17995,11 @@ do
     ctx.tick()
     check("auction prices: once named it is sent", tostring(ctx.logged("send 7 Silk Cloth timer")) .. " "
         .. #a.searches, "true 2")
-    a.rows = { { buyoutAmount = 1000, quantity = 4 }, { buyoutAmount = 900, quantity = 2 } }
+    a.rows = { { buyoutAmount = 1000, quantity = 4 }, { buyoutAmount = 900, quantity = 2 },
+        { buyoutAmount = 700 }, { quantity = 5 } }
     ctx.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 7 })
-    check("auction prices: an item search result saves buyout per unit", ctx.price(7), "250/450/2/" .. EPOCH)
+    check("auction prices: an item search result saves buyout per unit and units, one for a row without a quantity",
+        ctx.price(7), "250/450/7/" .. EPOCH)
 
     -- Neither API: logged once, no scan, no button.
     ctx = aload({ QueryAuctionItems = false })
@@ -18390,16 +18393,67 @@ do
     sample(2, 300, 5)
     sample(2, 300, 3)
     check("trusted price: a median below the current price is used", trusted(2), "300 false")
-    ctx.price(2, 200)
-    check("trusted price: a current price below the median is used", trusted(2), "200 false")
-    ctx.price(2, 200, 2)
-    check("trusted price: fewer than 3 listings are thin", trusted(2), "200 true")
-    ctx.price(2, 200, 3, 86400)
-    check("trusted price: 3 listings read 24 h ago are not", trusted(2), "200 false")
-    ctx.price(2, 200, 3, 86401)
-    check("trusted price: a price over 24 h old is thin", trusted(2), "200 true")
+    ctx.price(2, 225)
+    check("trusted price: a current price at 75% of the median is not thin", trusted(2), "225 false")
+    ctx.price(2, 224)
+    check("trusted price: a current price under 75% of the median is used, thin", trusted(2), "224 true")
+    ctx.price(2, 250, 2)
+    check("trusted price: fewer than 3 units are thin", trusted(2), "250 true")
+    ctx.price(2, 250, 3, 86400)
+    check("trusted price: 3 units read 24 h ago are not", trusted(2), "250 false")
+    ctx.price(2, 250, 3, 86401)
+    check("trusted price: a price over 24 h old is thin", trusted(2), "250 true")
     S.SetPrice("Realm", 2, { count = 0, at = ctx.now })
     check("trusted price: none listed now leaves the median, thin", trusted(2), "300 true")
+
+    local function current(item, price, second, count)
+        S.SetPrice("Realm", item, { price = price, second = second, count = count or 5, at = ctx.now })
+    end
+    for _, hoursAgo in ipairs({ 48, 24, 0 }) do sample(3, 200, hoursAgo) end
+    current(3, 100, 105)
+    check("trusted price: a steady history follows a fall two offers share, thin", trusted(3), "105 true")
+    current(3, 100, 210)
+    check("trusted price: a steady history passes over one cheap offer, thin", trusted(3), "200 true")
+    current(3, 180, 190)
+    check("trusted price: the second price below the median is used", trusted(3), "190 false")
+    current(3, 180)
+    check("trusted price: a price alone stands for the second", trusted(3), "180 false")
+    for _, hoursAgo in ipairs({ 24, 12, 0 }) do sample(4, 200, hoursAgo) end
+    current(4, 180, 190)
+    check("trusted price: samples 24 h apart are steady", trusted(4), "190 false")
+    for _, hoursAgo in ipairs({ 23, 12, 0 }) do sample(5, 200, hoursAgo) end
+    current(5, 180, 190)
+    check("trusted price: samples under 24 h apart leave the lowest price", trusted(5), "180 false")
+    for _, hoursAgo in ipairs({ 48, 0 }) do sample(6, 200, hoursAgo) end
+    current(6, 180, 190)
+    check("trusted price: two samples leave the lowest price", trusted(6), "180 false")
+    for _, hoursAgo in ipairs({ 169, 24, 0 }) do sample(7, 200, hoursAgo) end
+    current(7, 180, 190)
+    check("trusted price: a sample over 7 days old does not count", trusted(7), "180 false")
+
+    sample(8, 150, 1)
+    check("trusted price: one sample and no record gives its price, thin", trusted(8), "150 true")
+    S.SetPrice("Realm", 8, { count = 0, at = ctx.now })
+    check("trusted price: one sample and none listed gives its price, thin", trusted(8), "150 true")
+    current(8, 180)
+    check("trusted price: one sample below the current price is used", trusted(8), "150 false")
+    sample(9, 100, 240)
+    sample(9, 130, 200)
+    check("trusted price: with no sample in 7 days the newest stored one is used, thin", trusted(9), "130 true")
+
+    local stack = 20
+    ctx.env.C_Item.GetItemInfo = function() return "Dust", nil, 1, 1, 1, "t", "s", stack end
+    current(10, 100, nil, 19)
+    check("trusted price: fewer than 20 units of an item that stacks are thin", trusted(10), "100 true")
+    current(10, 100, nil, 20)
+    check("trusted price: 20 units are not", trusted(10), "100 false")
+    stack = 1
+    current(10, 100, nil, 3)
+    check("trusted price: 3 units of an item that does not stack are not thin", trusted(10), "100 false")
+    ctx.env.C_Item.GetItemInfo = function() error("boom") end
+    check("trusted price: an unreadable stack size counts as one that does not stack", trusted(10), "100 false")
+    ctx.env.time = function() error("boom") end
+    check("trusted price: an unreadable time is thin", trusted(10), "100 true")
     check("trusted price: never raises", dump({ pcall(AP.Trusted, {}) }), dump({ true, nil, true }))
 end
 
@@ -18427,6 +18481,13 @@ do
     ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 10938)
     check("disenchant scan: a saved price reaches the listeners, past one that raises", table.concat(heard, " "),
         "10938:70")
+    ctx.env.C_Item.GetItemInfo = function() return "Dust", nil, 1, 1, 1, "t", "s", 20 end
+    ctx.tickers[base + 1].fn()
+    rows = { { unitPrice = 80, quantity = 1481 } }
+    ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", sent[2])
+    check("disenchant scan: one row of many units counts them all and is not thin",
+        AP.Price(sent[2]).count .. " " .. ctx.addon.Store.History("Realm", sent[2])[1].count .. " "
+        .. dump({ AP.Trusted(sent[2]) }), "1481 1481 " .. dump({ 80, false }))
     ctx.addon.Crafts.PriceItems = function() return { 5, 10940, 30000 } end
     local items = AP.Items()
     check("disenchant scan: recipe items and materials are listed once, lowest first",

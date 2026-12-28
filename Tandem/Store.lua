@@ -265,8 +265,8 @@ local function copyRecipe(v)
     end
 end
 
--- Returns a clean copy of an auction price record { price|nil, second|nil, count, at } (copper per unit, listings
--- seen, a time()), or nil; price is present exactly when count > 0.
+-- Returns a clean copy of an auction price record { price|nil, second|nil, count, at } (copper per unit, units
+-- listed, a time()), or nil; price is present exactly when count > 0.
 local function copyPrice(v)
     if type(v) == "table" and isInt(v.count, 0) and isInt(v.at, 0) and isOptional(v.price, isInt, 1)
         and isOptional(v.second, isInt, 1) and (v.price ~= nil) == (v.count > 0) then
@@ -274,7 +274,7 @@ local function copyPrice(v)
     end
 end
 
--- Returns a clean copy of a price history sample { at, price, count } (a time(), copper per unit, listings seen),
+-- Returns a clean copy of a price history sample { at, price, count } (a time(), copper per unit, units listed),
 -- or nil.
 local function copySample(v)
     if type(v) == "table" and isInt(v.at, 0) and isInt(v.price, 1) and isInt(v.count, 0) then

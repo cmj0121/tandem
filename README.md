@@ -460,8 +460,8 @@ Craft cost: 45s 0c each
 Net after the 5% cut: 69s 0c each
 ```
 
-- `Sale` is the lowest buyout per item on the AH, the second lowest after `next`, the number of listings seen and how
-  long ago they were read (`min`, `h` or `d`). An item with no listing reads `none listed (<age> ago)`.
+- `Sale` is the lowest buyout per item on the AH, the second lowest after `next`, how many of the item are listed
+  and how long ago they were read (`min`, `h` or `d`). An item with no listing reads `none listed (<age> ago)`.
 - `Craft cost` is what the reagents of your cheapest recipe for the item cost, divided by the number of items one
   craft makes. Each reagent is priced at its lowest buyout, at another quality's or at the [vendor's
   price](#vendor-prices), whichever is lowest. When a reagent has no price yet the amount is a lower bound,
@@ -504,12 +504,15 @@ Disenchant: ~12s 50c
 ```
 
 It is what the materials are expected to sell for: each material's chance times its average count times its price,
-added up, less the AH's 5% cut. A material's price is its lowest buyout or its median of the last 7 days, whichever is
-lower, so one dear listing does not raise the value.
+added up, less the AH's 5% cut. A material's price is the lower of its median of the last 7 days and the second-lowest
+buyout now, so one dear or one very cheap listing does not move the value. Until there are 3 past prices at least a day
+apart from first to last, the lowest buyout counts instead of the second. With none listed the price is the median, or
+the last price seen.
 
 - `Disenchant: ≥ <amount> (?)` is a lower bound: a material with a chance of 15% or more has no price yet.
-- The line is grey when it is a lower bound, or when at least 15% of the value rests on prices from fewer than 3
-  listings or read more than a day ago. It does not show while no material has a price.
+- The line is grey when it is a lower bound, or when at least 15% of the value rests on uncertain prices: fewer
+  than 20 of the material listed (3 for one that does not stack), read more than a day ago, or a lowest buyout under
+  75% of the median. It does not show while no material has a price.
 - The chances and counts are the classic (1.12) ones, by quality, weapon or armor, and item level. The client does not
   tell them, so they are a fixed table, and WoW Forever's own may differ.
 - It is an average: a single item can yield less.
@@ -530,12 +533,12 @@ list; the name of the one shown stands below them, with a summary such as `3 pay
 Each row shows the item's icon in a border of its quality's color, its name and the profit, the best first, 12 rows at
 most. Hover a row for the prices behind the profit and, for gear, the expected materials.
 
-- The profit of `Disenchant` and `Craft` is after the AH's 5% cut. `Craft` takes the lower of the lowest buyout and
-  the 7-day median as the sale price, and what the reagents cost now as the cost. A recipe that makes a varying number
+- The profit of `Disenchant` and `Craft` is after the AH's 5% cut. `Craft` works out the sale price as for a
+  [material](#disenchant-value), and takes what the reagents cost now as the cost. A recipe that makes a varying number
   of items is left out.
-- A grey row rests on few listings or an old price. A grey row whose profit ends in `?` misses a price, so its profit
-  is not certain; these stand below the others. A `~` before a craft's profit means the number it makes is unknown and
-  counts as one.
+- A grey row rests on an [uncertain price](#disenchant-value). A grey row whose profit ends in `?` misses a price,
+  so its profit is not certain; these stand below the others. A `~` before a craft's profit means the number it makes
+  is unknown and counts as one.
 - `Disenchant` and `Vendor flip` judge the lists the AH window shows, your own searches included; `Disenchant`
   remembers the gear seen until you close the AH.
 - `Find gear`, the spyglass at the top right of `Disenchant`, asks the AH for one page of green or better weapons and
@@ -1089,7 +1092,7 @@ Tandem saves one account-wide table, `TandemDB`, as
 | `picks`         | Per character (`Name`): the [class macro](#bag-row) entry picked, such as `cure` or `stormstrike`          |
 | `crafts`        | Per character (`Name`): [craft button](#bag-row) spell-to-item `pairs`, `recipes`, `made` times and `pick` |
 | `itemCooldowns` | Per character (`Name`): per item ID, the time its [long cooldown](#item-ready) ends, as a Unix time        |
-| `prices`        | Per realm: per item ID, its [auction price](#auction-prices) `price`, `second`, listing `count` and `at`   |
+| `prices`        | Per realm: per item ID, its [auction price](#auction-prices) `price`, `second`, `count` listed and `at`    |
 | `history`       | Per realm: per item ID, up to 48 past prices of the last 14 days, each `at`, `price` and `count`           |
 | `vendorPrices`  | Per item ID: what a [vendor](#vendor-prices) charges for one, in copper, as last seen at a merchant        |
 
@@ -1114,7 +1117,7 @@ Tandem saves one account-wide table, `TandemDB`, as
 - An `itemCooldowns` entry that is not a table is dropped on load, as is each item ID or time inside it that is not a
   whole number. An item's time is cleared once it is announced or the item has left your bags.
 - `prices` is keyed by the realm's name, `?` when the client gives none. `price` and `second` are the lowest and
-  second-lowest buyout per item in copper, absent when no listing has them; `count` is the listings seen and `at` the
+  second-lowest buyout per item in copper, absent when no listing has them; `count` is how many are listed and `at` the
   Unix time they were read. An invalid realm or record is dropped on load.
 - `history` gets a sample from each scanned price and each item in the lists you browse on the newer AH, one per item
   and hour, the newest kept. For a browsed item, `price` is the lowest over all its variants in the current list, such
