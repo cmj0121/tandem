@@ -213,6 +213,13 @@ local function trinketIcon()
         or call(_G.GetInventoryItemTexture, "player", LOWER_TRINKET) or NO_ICON
 end
 
+-- Bear Form from any other form or none; in it (always form 1, the first on the shapeshift bar), attacking and Maul.
+-- The ! keeps a repeated press from taking a queued Maul back, and attacking is started again after it as for
+-- Stormstrike: with too little rage the cast fails and the first start may not hold.
+local BEAR = "#showtooltip [form:1] %s; %s\n/targetenemy [noharm][dead]\n/startattack [harm]\n"
+    .. "/cancelform [form,noform:1]\n/cast [noform:1] %s\n/cast [form:1] !%s\n/startattack [harm]"
+local BEAR_FORM, DIRE_BEAR_FORM = 5487, 9634
+
 -- The hyperlink of the item the recall macro shows in combat, for the flyout row's combat tooltip.
 ClassMacros.COMBAT_LINK = "item:" .. HEARTHSTONE
 
@@ -399,6 +406,22 @@ ClassMacros.ENTRIES = {
                 return hearthCount() ~= 0
             end,
             combatIcon = hearthIcon,
+        },
+    },
+    DRUID = {
+        {
+            id = "bear", spells = { 6807, BEAR_FORM, DIRE_BEAR_FORM }, sparse = 2, macro = "Tandem Bear", kinds = {},
+            logKnown = true,
+            shown = function()
+                return Cure.Known(BEAR_FORM) or Cure.Known(DIRE_BEAR_FORM)
+            end,
+            description = "Casts Bear Form (Dire Bear Form once known), leaving another form first, and starts "
+                .. "attacking; in bear form attacks and casts Maul, switching to the nearest enemy when your target "
+                .. "is missing, dead or friendly (it may be one not yet fighting)",
+            body = function(names)
+                local form = names[3] or names[2]
+                return BEAR:format(names[1], form, form, names[1])
+            end,
         },
     },
 }

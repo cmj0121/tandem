@@ -99,6 +99,10 @@ L["Left-click or your key casts Lightning Shield, right-click or Shift with your
     "左鍵或按鍵施放閃電之盾，右鍵或 Shift 加按鍵施放水之盾"
 L["Left-click or your key casts Water Shield, right-click or Shift with your key casts Lightning Shield"] =
     "左鍵或按鍵施放水之盾，右鍵或 Shift 加按鍵施放閃電之盾"
+L["Casts Bear Form (Dire Bear Form once known), leaving another form first, and starts attacking; in bear form "
+    .. "attacks and casts Maul, switching to the nearest enemy when your target is missing, dead or friendly (it may "
+    .. "be one not yet fighting)"] = "先解除其他形態並變成熊形態（學會巨熊形態後改用巨熊形態），同時開始攻擊；熊形態中則攻擊並"
+    .. "施放槌擊，目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是還沒開打的怪）"
 L["Water Shield not learned yet"] = "尚未學會水之盾"
 L["Left-click or your key uses your upper trinket, right-click or Shift with your key uses your lower trinket"] =
     "左鍵或按鍵使用上方飾品，右鍵或 Shift 加按鍵使用下方飾品"
