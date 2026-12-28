@@ -1306,7 +1306,7 @@ function WIDGET.SetMinMaxValues(w, lo, hi) w.min, w.max = lo, hi end
 function WIDGET.SetValue(w, v) w.value = v end
 function WIDGET.EnableMouse(w, v) w.mouse = v end
 function WIDGET.SetTextColor(w, r, g, b) w.textColor = { r, g, b } end
-function WIDGET.SetStatusBarColor(w, r, g, b) w.barColor = { r, g, b } end
+function WIDGET.SetStatusBarColor(w, r, g, b, a) w.barColor, w.barAlpha = { r, g, b }, a end
 function WIDGET.SetHeight(w, h) w.height = h end
 function WIDGET.SetWidth(w, v) w.width = v end
 function WIDGET.SetJustifyH(w, v) w.justifyH = v end
@@ -1329,7 +1329,12 @@ end
 
 function WIDGET.CreateFontString(w) return newWidget(w.ui, "FontString", nil, w) end
 function WIDGET.GetEffectiveScale(w) return w.effectiveScale or 1 end
-function WIDGET.CreateTexture(w) return newWidget(w.ui, "Texture", nil, w) end
+function WIDGET.CreateTexture(w, _, layer, _, sublevel)
+    local t = newWidget(w.ui, "Texture", nil, w)
+    t.layer, t.sublevel = layer, sublevel
+    return t
+end
+function WIDGET.SetColorTexture(w, ...) w.colorTexture = { ... } end
 function WIDGET.SetDataProvider(w, provider)
     w.provider = provider
     for i, row in ipairs(provider.rows) do
@@ -3160,7 +3165,7 @@ do
     local ok = pcall(ctx.fire, "PLAYER_LOGIN")
     check("borders: missing API raises nothing", ok, true)
     check("borders: missing API leaves buttons untouched", ctx.border("ActionButton1"), "none")
-    check("borders: missing API makes no frames", #ctx.ui.widgets, 51)
+    check("borders: missing API makes no frames", #ctx.ui.widgets, 53)
 end
 
 do
@@ -6792,6 +6797,11 @@ do
                 return sw.speed, sw.off
             end
         end,
+        UnitRangedDamage = function(unit)
+            if unit == "player" then
+                return sw.wand, 1, 2
+            end
+        end,
         C_Spell = { GetSpellName = function(id) return names[id] end },
     }
     local function named(ctx, name)
@@ -6821,9 +6831,9 @@ do
         ctx.t = t
         local timer = named(ctx, "TandemSwingTimer")
         timer.scripts.OnUpdate(timer)
-        local label
+        local bar, label = find(ctx, "StatusBar"), nil
         for _, w in ipairs(ctx.ui.widgets) do
-            if w.kind == "FontString" and w.parent == timer then
+            if w.kind == "FontString" and w.parent == bar then
                 label = w
             end
         end
@@ -6895,12 +6905,40 @@ do
     check("swing: nothing before auto attack", tostring(timer.shown), "false")
     ctx.t = 100.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
-    check("swing: auto attack shows it empty and blank", tostring(timer.shown) .. " " .. state(ctx, 100.8),
-        "true 0.00 ")
+    check("swing: auto attack shows the provisional countdown from its start on the kept speed",
+        tostring(timer.shown) .. " " .. state(ctx, 100.8), "true 1.00 3.0")
+    local zone
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Texture" and w.parent == timer and w.layer == "BACKGROUND" and w.sublevel == 1 then
+            zone = w
+        end
+    end
+    local function provisional(t)
+        local bar = find(ctx, "StatusBar")
+        local label
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "FontString" and w.parent == bar then
+                label = w
+            end
+        end
+        return ("%s %s %s %s"):format(state(ctx, t), tostring(bar.barAlpha), table.concat(label.textColor, ","),
+            tostring(zone.shown))
+    end
+    check("swing: provisional: faded fill, grey seconds, no warning band", provisional(100.9),
+        "0.97 2.9 0.45 0.7,0.7,0.7 false")
+    check("swing: provisional: never gold near its end", provisional(103.5) .. " "
+        .. table.concat(find(ctx, "StatusBar").barColor, ","), "0.10 0.3 0.45 0.7,0.7,0.7 false 0.75,0.75,0.75")
+    check("swing: provisional: at 0 it stays empty and blank", provisional(103.8) .. " | " .. provisional(104.5),
+        "0.00  0.45 0.7,0.7,0.7 false | 0.00  0.45 0.7,0.7,0.7 false")
+    ctx.t = 100.8
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    fire(ctx, "PLAYER_ENTER_COMBAT")
     sw.speed = SECRET
     hit(ctx, 101)
     check("swing: a swing starts the countdown on the kept speed", state(ctx, 101) .. " | " .. state(ctx, 102.5),
         "1.00 3.0 | 0.50 1.5")
+    check("swing: the first swing replaces the provisional countdown: full fill, white seconds, the band shown",
+        provisional(101), "1.00 3.0 1 1,1,1 true")
     hit(ctx, 101.3)
     hit(ctx, 102, "WOUND", 4)
     check("swing: a Windfury attack 0.3 s later and a fire hit leave it", state(ctx, 102), "0.67 2.0")
@@ -6927,6 +6965,19 @@ do
     check("swing: the warning is 0.2 of the period within 0.45..0.9 s", ("%.2f %.2f %.2f %.2f"):format(Warning(1.5),
         Warning(2.8), Warning(3.6), Warning(5)), "0.45 0.56 0.72 0.90")
     check("swing: gold with 0.5 s left of a 2.8 s period", look(115.3), "0.18 0.5 1,0.82,0")
+    check("swing: the seconds turn gold with the fill", provisional(115.3), "0.18 0.5 1 1,0.82,0 true")
+    check("swing: the warning band: faint gold on the track at the bar's left end, Warning(2.8) / 2.8 of it wide",
+        ("%s %s %s %s %s %s %.1f"):format(table.concat(zone.colorTexture, ","), zone.layer, tostring(zone.sublevel),
+            zone.points[1][1], zone.points[1][4], zone.points[2][1], zone.width),
+        "1,0.82,0,0.18 BACKGROUND 1 TOPLEFT 3 BOTTOMLEFT 38.8")
+    local label
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "FontString" and w.parent == fill then
+            label = w
+        end
+    end
+    check("swing: the seconds sit centred inside the bar, 14 OUTLINE", ("%s %s %s %s"):format(label.points[1][1],
+        label.points[1][3], label.font[2], label.font[3]), "CENTER CENTER 14 OUTLINE")
     local spark
     for _, w in ipairs(ctx.ui.widgets) do
         if w.kind == "Texture" and w.texture == "Interface\\CastingBar\\UI-CastingBar-Spark" then
@@ -6945,8 +6996,8 @@ do
     check("swing: auto attack off hides it", tostring(timer.shown), "false")
     ctx.t = 117
     fire(ctx, "PLAYER_ENTER_COMBAT")
-    check("swing: a new fight starts blank", state(ctx, 117), "0.00 ")
-    check("swing: no first swing stays empty and silver", look(117.3), "0.00  silver")
+    check("swing: a new fight starts a provisional countdown", state(ctx, 117), "1.00 3.0")
+    check("swing: before the first swing it counts down in silver", look(117.3), "0.90 2.7 silver")
     sw.speed = 2.0
     fire(ctx, "PLAYER_REGEN_ENABLED")
     hit(ctx, 117.35)
@@ -7207,6 +7258,17 @@ do
         Casting(400.5) .. " / " .. iconAt(400.5), "2.00/2.50 infoIcon false / infoIcon")
     check("cast: the GCD marker runs on the cast's length", at(400.75), "LEFT 58.2")
     check("cast: it drains with the seconds left", show(401.5), "0.40 1.0 1,0.7,0 cast")
+    local castLabel, band
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "FontString" and w.parent == find(ctx, "StatusBar") then
+            castLabel = w
+        elseif w.kind == "Texture" and w.parent == gbar and w.layer == "BACKGROUND" and w.sublevel == 1 then
+            band = w
+        end
+    end
+    check("cast: its seconds in the same centred white label, full fill, no warning band",
+        ("%s %s %s %s"):format(castLabel.points[1][1], table.concat(castLabel.textColor, ","),
+        tostring(find(ctx, "StatusBar").barAlpha), tostring(band.shown)), "CENTER 1,1,1 1 false")
     local edge
     for _, w in ipairs(ctx.ui.widgets) do
         if w.kind == "Texture" and w.texture == "Interface\\CastingBar\\UI-CastingBar-Spark" then
@@ -7324,25 +7386,26 @@ do
     event(505.5, DONE, 133)
     check("cast: the marker goes with the cast; no swing straddled one yet", blueAt(505.5) .. " "
         .. logged("swing: straddle"), "hidden 0")
-    hit(ctx, 505.8)
+    check("cast: the finished cast restarts the swing at its end", state(ctx, 505.5), "1.00 2.4")
+    hit(ctx, 507.9)
     ctx.addon.Swing.Flush()
-    check("cast: a swing whose gap held a cast is logged with the gap, the period and the cast's length",
+    check("cast: a swing whose gap from the reset held a cast is logged with the gap, the period and the cast's length",
         logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
-    hit(ctx, 508.2)
+    hit(ctx, 510.3)
     ctx.addon.Swing.Flush()
     check("cast: a gap with no cast in it is not", logged("swing: straddle"), 1)
-    casts.cast = { 509000, 515000, "infoIcon" }
-    press(509, 133, START)
-    hit(ctx, 510.6)
+    casts.cast = { 511000, 517000, "infoIcon" }
+    press(511, 133, START)
+    hit(ctx, 512.7)
     ctx.addon.Swing.Flush()
     check("cast: a swing during a cast is logged too", logged("swing: straddle gap=2.40 period=2.40 cast=6.00"), 1)
-    check("cast: a cast longer than the period puts the marker at the right end", blueAt(511), "LEFT 194.0")
-    check("cast: the mode holds while the cast runs, the swing long overdue", show(514.5) .. " " .. blueAt(514.5),
+    check("cast: a cast longer than the period puts the marker at the right end", blueAt(513), "LEFT 194.0")
+    check("cast: the mode holds while the cast runs, the swing long overdue", show(516.5) .. " " .. blueAt(516.5),
         "0.00  0.75,0.75,0.75 swing LEFT 40.4")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
-    check("cast: auto attack off hands the fill to the cast", show(514.5) .. " " .. iconAt(514.5) .. " "
-        .. blueAt(514.5), "0.08 0.5 1,0.7,0 cast fireball hidden")
-    event(515, DONE, 133)
+    check("cast: auto attack off hands the fill to the cast", show(516.5) .. " " .. iconAt(516.5) .. " "
+        .. blueAt(516.5), "0.08 0.5 1,0.7,0 cast fireball hidden")
+    event(517, DONE, 133)
     ctx.t = 520.8
     fire(ctx, "PLAYER_ENTER_COMBAT")
     hit(ctx, 521)
@@ -7428,25 +7491,95 @@ do
     check("cast: an unreadable cast shows nothing on the bar", Casting(904) .. " " .. blueAt(904) .. " "
         .. logged("cast: source=none"), "none hidden 1")
     event(905.5, DONE, 133)
-    hit(ctx, 905.8)
+    hit(ctx, 907.9)
     ctx.addon.Swing.Flush()
     check("cast: but a swing whose gap held it is logged, with the length measured from START to its end",
         logged("swing: straddle gap=2.40 period=2.40 cast=1.50"), 1)
-    hit(ctx, 908.2)
     press(909, 133, START)
-    hit(ctx, 910.6)
+    hit(ctx, 910.3)
     ctx.addon.Swing.Flush()
     check("cast: one still running is logged with the time since its START", logged("swing: straddle gap=2.40 "
-        .. "period=2.40 cast=1.60"), 1)
-    for t = 913, 923, 2.4 do
+        .. "period=2.40 cast=1.30"), 1)
+    for t = 912.7, 923, 2.4 do
         hit(ctx, t)
     end
     state(ctx, 924.5)
-    hit(ctx, 925)
-    hit(ctx, 927.4)
+    hit(ctx, 924.7)
+    hit(ctx, 927.1)
     ctx.addon.Swing.Flush()
     check("cast: with no end event it straddles until it is dropped, 15 s after its START",
         logged("swing: straddle"), 8)
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- Melee timing (U2): a finished cast-time cast restarts the swing (D3), a parry hastes it (D4), and the trace
+    -- channel TandemDebug.swing records the decided events (D6).
+    local function traced(what)
+        local n = 0
+        for _, l in ipairs(ctx.env.TandemDebug.swing or {}) do
+            n = n + (l:find(what, 1, true) and 1 or 0)
+        end
+        return n
+    end
+    local function parried(t, action)
+        ctx.t = t
+        local f = named(ctx, "TandemSwingParry")
+        f.scripts.OnEvent(f, "UNIT_COMBAT", "player", action or "PARRY", 0, 0, 1)
+    end
+    sw.speed, sw.off = 3.0, nil
+    castLoad("WARRIOR")
+    check("timing: a parry frame of its own", tostring(named(ctx, "TandemSwingParry") ~= nil), "true")
+    ctx.t = 1000.8
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 1001)
+    hit(ctx, 1003.4)
+    casts.cast = { 1004000, 1005500, "infoIcon" }
+    press(1004, 133, START)
+    event(1005.5, STOP, 133)
+    event(1005.5, DONE, 133)
+    check("timing: a finished cast restarts the swing at its end", state(ctx, 1005.5) .. " | " .. state(ctx, 1006.5),
+        "1.00 2.4 | 0.58 1.4")
+    press(1006, 17364)
+    check("timing: an instant cast does not", state(ctx, 1006.5), "0.58 1.4")
+    hit(ctx, 1008.0)
+    check("timing: the next swing is due a period after the cast's end; its gap is the period", state(ctx, 1008.0),
+        "1.00 2.5")
+    parried(1008.5)
+    check("timing: a parry moves the swing 0.4 of the period sooner", state(ctx, 1008.5), "0.40 1.0")
+    parried(1009.1)
+    check("timing: none with 0.2 of the period or less left", state(ctx, 1009.1), "0.16 0.4")
+    hit(ctx, 1009.5)
+    parried(1011.2)
+    check("timing: never leaving less than 0.2 of the period", state(ctx, 1011.2), "0.20 0.5")
+    hit(ctx, 1011.7)
+    check("timing: the hasted swing lands on its due time; its gap still reads as the period", state(ctx, 1011.7),
+        "1.00 2.5")
+    parried(1012, "WOUND")
+    check("timing: a hit on the player is no parry", state(ctx, 1012), "0.88 2.2")
+    fire(ctx, "PLAYER_LEAVE_COMBAT")
+    parried(1013)
+    check("timing: trace: reset, parries and decided events with due, k and anchor", table.concat({
+        traced("1005.50 reset cast=1.50"), traced("1008.50 parry cut=1.00"), traced("1009.10 parry cut=0.00"),
+        traced("1011.20 parry cut=0.30"), traced("parry"), traced("reset"),
+        traced("1001.00 ev main act=WOUND due=- k=- anchor=start"),
+        traced("1008.00 ev main act=WOUND due=+0.10 k=1 anchor=-") }, " "), "1 1 1 1 3 1 1 1")
+    check("timing: trace: the straddle and fight lines go there too", traced("1008.00 swing: straddle gap=2.50 "
+        .. "period=2.40 cast=1.50") .. " " .. traced("swing: fight swings=5 "), "1 1")
+    event(1014, START, 133)
+    event(1015.5, DONE, 133)
+    check("timing: a cast finished with auto attack off resets nothing", traced("reset"), 1)
+
+    -- A jump: a later swing nearer the due time takes the window from the one the bar is drawing.
+    ctx.t = 1100.8
+    fire(ctx, "PLAYER_ENTER_COMBAT")
+    hit(ctx, 1101)
+    hit(ctx, 1103.4)
+    hit(ctx, 1105.6)
+    check("timing: trace: a normal next swing is no jump", traced("jump"), 0)
+    check("timing: the bar draws the early swing", state(ctx, 1105.6), "1.00 2.2")
+    hit(ctx, 1105.8)
+    check("timing: a later swing nearer the due time takes the window", state(ctx, 1105.8), "1.00 2.4")
+    check("timing: trace: and is a jump", traced("1105.80 jump from=1105.60 to=1105.80") .. " " .. traced("jump"),
+        "1 1")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
 
     -- The off-hand: with two weapon speeds read out of combat, a thin line in a dark groove along the bar's bottom
@@ -7795,6 +7928,111 @@ do
     check("stream: with two weapons a first off-hand swing 0.45 s after the main hand's is the off-hand's, not extra",
         lineAt(4600.45) .. " | " .. stream(), "194.0 | 4600.00 main:start | 4600.45 off k=1 due=-2.15")
     fire(ctx, "PLAYER_LEAVE_COMBAT")
+
+    -- Wand Shoot (U4, D2): while Shoot auto-repeats the bar counts down to the next wand shot, in violet.
+    sw.off, sw.wand = nil, 1.8
+    names[5019], names[99501] = "Shoot", "Shoot"
+    local AUTO_ON, AUTO_OFF = "START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL"
+    register = WIDGET.RegisterEvent
+    registered = {}
+    WIDGET.RegisterEvent = function(w, ev)
+        if w.name == "TandemSwingEvents" then
+            registered[ev] = true
+        end
+    end
+    castLoad("PRIEST")
+    WIDGET.RegisterEvent = register
+    check("wand: the event frame registers Shoot's auto-repeat on and off", tostring(registered[AUTO_ON]) .. " "
+        .. tostring(registered[AUTO_OFF]), "true true")
+    local wzone
+    for _, w in ipairs(ctx.ui.widgets) do
+        if w.kind == "Texture" and w.parent == gbar and w.layer == "BACKGROUND" and w.sublevel == 1 then
+            wzone = w
+        end
+    end
+    -- The fill, seconds, colour and mode at t, then the fill's alpha, the seconds' colour and the band.
+    local function wand(t)
+        local bar, wlabel = find(ctx, "StatusBar"), nil
+        local shown = show(t)
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.kind == "FontString" and w.parent == bar then
+                wlabel = w
+            end
+        end
+        return ("%s %s %s %s"):format(shown, tostring(bar.barAlpha), table.concat(wlabel.textColor, ","),
+            wzone.shown and ("%.1f"):format(wzone.width) or "off")
+    end
+    ctx.t = 5000
+    fire(ctx, AUTO_ON)
+    check("wand: Shoot on shows the bar in shoot mode", tostring(gbar.shown) .. " " .. mode(), "true shoot")
+    check("wand: before the first shot a provisional countdown from the start on the kept wand speed",
+        wand(5000.5), "0.72 1.3 0.64,0.42,1 shoot 0.45 0.7,0.7,0.7 off")
+    press(5001, 5019)
+    check("wand: a shot fills it in violet on the wand speed, white seconds, the band Warning(1.8) / 1.8 wide",
+        wand(5001), "1.00 1.8 0.64,0.42,1 shoot 1 1,1,1 48.5")
+    check("wand: the shot is traced with its gap from the start", traced("shot gap=1.00 period=1.80"), 1)
+    sw.wand = SECRET
+    fire(ctx, "PLAYER_EQUIPMENT_CHANGED")
+    ctx.t = 5002.6
+    fire(ctx, DONE, "player", "repeat", 5019)
+    check("wand: a secret wand read keeps the kept speed; a 1.6 s gap is the shot period", wand(5002.6),
+        "1.00 1.6 0.64,0.42,1 shoot 1 1,1,1 54.6")
+    check("wand: traced with the gap", traced("shot gap=1.60 period=1.60"), 1)
+    check("wand: gold within the warning of the shot period", wand(5003.8),
+        "0.25 0.4 1,0.82,0 shoot 1 1,0.82,0 54.6")
+    check("wand: a target hit leaves it", (function() hit(ctx, 5003.9) return show(5003.9) end)(),
+        "0.19 0.3 1,0.82,0 shoot")
+    press(5004, 300)
+    check("wand: the GCD marker is on the shot period's scale", at(5004.2), "LEFT 97.0")
+    check("wand: no off-hand lane and no cast-end marker", tostring(blue.shown), "false")
+    spellInfo[5019] = { castTime = 1000 }
+    event(5004.5, START, 5019)
+    check("wand: a Shoot Cast reports under way is no cast: no cast mode, no icon", Casting(5004.6) .. " | "
+        .. mode() .. " " .. iconAt(5004.6), "0.90/1.00 nil false | shoot hidden")
+    event(5005, DONE, 5019)
+    check("wand: its SUCCEEDED is a shot; a 2.4 s gap within LATEST of the wand speed is the period", show(5005),
+        "1.00 2.4 0.64,0.42,1 shoot")
+    ctx.t = 5005.2
+    fire(ctx, AUTO_OFF)
+    state(ctx, 5005.3)
+    check("wand: Shoot off out of combat with no GCD: idle and hidden", mode() .. " " .. tostring(gbar.shown),
+        "idle false")
+    ctx.t = 5005.4
+    fire(ctx, DONE, "player", "repeat", 5019)
+    check("wand: a shot in flight after Shoot off leaves it off, untraced", mode() .. " " .. tostring(gbar.shown) .. " "
+        .. traced("shot gap=0.40"), "idle false 0")
+    ctx.t = 5010
+    fire(ctx, AUTO_ON)
+    spellInfo[133] = { castTime = 2500 }
+    event(5010.5, START, 133)
+    check("wand: a cast takes the fill over shooting", mode(), "cast")
+    event(5013, DONE, 133)
+    check("wand: after the cast shooting shows again", mode(), "shoot")
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    check("wand: with the auto-repeat events seen, combat's end leaves shooting on", mode(), "shoot")
+    fire(ctx, AUTO_OFF)
+
+    -- No auto-repeat events (the client rejected them): shots alone turn shooting on and off.
+    sw.wand = nil
+    castLoad("PRIEST")
+    hit(ctx, 6000)
+    check("wand: no shot: idle", mode(), "idle")
+    press(6000.5, 5019)
+    check("wand: a shot turns shooting on, on the default 1.5 s wand speed, no provisional", show(6000.5) .. " "
+        .. tostring(find(ctx, "StatusBar").barAlpha), "1.00 1.5 0.64,0.42,1 shoot 1")
+    ctx.t = 6002
+    fire(ctx, DONE, "player", "repeat", 5019)
+    check("wand: no shot for 1.5 x the period: still shooting at 2.2 s, idle past 2.25 s",
+        (function() state(ctx, 6004.2) return mode() end)() .. " " .. (function() state(ctx, 6004.3) return mode()
+        end)(), "shoot idle")
+    ctx.t = 6010
+    fire(ctx, DONE, "player", "repeat", 99501)
+    check("wand: a Forever-only spell named Shoot is a shot", mode(), "shoot")
+    fire(ctx, "PLAYER_REGEN_ENABLED")
+    check("wand: combat's end stops it", mode(), "idle")
+    sw.wand = nil
+    names[5019], names[99501] = nil, nil
+    spellInfo[5019] = nil
     sw.off = nil
     swingEnv.UnitCastingInfo, swingEnv.UnitChannelInfo = nil, nil
     swingEnv.C_Spell.GetSpellInfo, swingEnv.C_Spell.GetSpellTexture = nil, nil
