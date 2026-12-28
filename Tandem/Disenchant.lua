@@ -56,7 +56,7 @@ function Disenchant.Yield(quality, classID, itemLevel)
     return out
 end
 
-local function value(item)
+local function value(item, trusted)
     local c = type(_G.C_Item) == "table" and _G.C_Item or {}
     local info = { call(c.GetItemInfo or _G.GetItemInfo, item) }
     if info[1] == nil then
@@ -70,7 +70,7 @@ local function value(item)
     local sum, thinSum, complete, parts = 0, 0, true, {}
     for _, m in ipairs(yield) do
         local count = m.chance * (m.min + m.max) / 2
-        local price, thin = ns.AuctionPrices.Trusted(m.item)
+        local price, thin = trusted(m.item)
         if price then
             sum = sum + count * price
             thinSum = thinSum + (thin and count * price or 0)
@@ -83,15 +83,16 @@ local function value(item)
         parts = parts }
 end
 
--- Disenchant.Value(item) -> { value, complete, thin, parts = { { item, count, price|nil }, ... } } | nil,
+-- Disenchant.Value(item, trusted|nil) -> { value, complete, thin, parts = { { item, count, price|nil }, ... } } | nil,
 -- "loading"|nil: value in copper after the cut, each part's count the average per disenchant (its chance included);
 -- complete false when a main material has no price, value then a lower bound. nil when the item cannot be
--- disenchanted; nil, "loading" when the client has not loaded it yet (it is requested). Never raises.
-function Disenchant.Value(item)
+-- disenchanted; nil, "loading" when the client has not loaded it yet (it is requested). trusted
+-- stands in for AuctionPrices.Trusted, for a caller that keeps the prices. Never raises.
+function Disenchant.Value(item, trusted)
     if type(item) ~= "number" and type(item) ~= "string" then
         return nil
     end
-    local ok, result, why = pcall(value, item)
+    local ok, result, why = pcall(value, item, trusted or ns.AuctionPrices.Trusted)
     if ok then
         return result, why
     end

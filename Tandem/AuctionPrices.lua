@@ -6,9 +6,10 @@ local _, ns = ...
 -- at each open: the legacy QueryAuctionItems list, or C_AuctionHouse's item search; with neither nothing is scanned. A
 -- result saves, per realm (GetRealmName, "?" when unreadable), the lowest and second-lowest buyout per unit among at
 -- most PER_ITEM_ROWS rows, the listings seen and the time. A timer query with no result within TIMEOUT marks the timer
--- path dead for the visit and shows a "Scan next (N)" button on the AH frame, each click sending the next query.
--- Closing the AH stops the scan; the next open resumes from the saved ages. Reads and queries only: nothing is bid on,
--- bought or posted. Every step (api, path, sends, results, timeouts, done, blocked actions naming Tandem) is recorded
+-- path dead for the visit and shows a "Scan next" icon, the items left on it, each click sending the next query. Hold
+-- pauses all sending for the panel's own browse, and a query it overlapped never kills the timer path. Closing the AH
+-- stops the scan; the next open resumes from the saved ages. Reads and queries only: nothing is bid on, bought or
+-- posted. Every step (api, path, sends, results, timeouts, done, blocked actions naming Tandem) is recorded
 -- to TandemDebug.auction (the last LOG_MAX lines) whether the debug recorder is on or off.
 local AuctionPrices = {}
 ns.AuctionPrices = AuctionPrices
@@ -35,6 +36,8 @@ local noneLogged = false
 local backend, queue, waiting, ticker, timerDead, scanned
 -- When each nameless item was first passed over this visit.
 local nameless = {}
+-- While held: since when, and until when at the latest.
+local heldAt, heldUntil
 local button
 local listeners = {}
 
@@ -263,10 +266,43 @@ local function stopTicker()
     end
 end
 
+-- Ends the hold as of at: the waited query's timeout gets the held time back, and the query is marked, as the browse
+-- may have cost it its answer.
+local function unhold(at)
+    if waiting then
+        waiting.sentAt = waiting.sentAt + math.max(0, at - math.max(heldAt, waiting.sentAt))
+        waiting.held = true
+    end
+    heldAt, heldUntil = nil, nil
+end
+
+local function held()
+    if heldUntil and clock() >= heldUntil then
+        unhold(heldUntil)
+    end
+    return heldUntil ~= nil
+end
+
+-- AuctionPrices.Hold(seconds): the scan sends nothing, from its timer or a click, and the waited query's timeout does
+-- not run, until AuctionPrices.Release or for seconds at most. Holding again moves the end.
+function AuctionPrices.Hold(seconds)
+    if not held() then
+        heldAt = clock()
+    end
+    heldUntil = clock() + seconds
+end
+
+-- AuctionPrices.Release(): ends a hold; nothing without one.
+function AuctionPrices.Release()
+    if held() then
+        unhold(clock())
+    end
+end
+
 local sendNext
 
 local function onClick()
-    if not backend then
+    if not backend or held() then
         return
     end
     if waiting and clock() - waiting.sentAt >= TIMEOUT then
@@ -286,17 +322,27 @@ local function updateButton()
         if type(parent) ~= "table" then
             return
         end
-        button = CreateFrame("Button", "TandemAuctionScanButton", parent, "UIPanelButtonTemplate")
-        button:SetSize(140, 22)
-        button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -30, -14)
-        button:SetScript("OnClick", function()
-            guarded(onClick)
-        end)
+        button = ns.VendorFlip.AddButton(2, "TandemAuctionScanButton", {
+            icon = "INV_Misc_PocketWatch_01",
+            label = function()
+                return ns.L["Scan next (%d)"]:format(left())
+            end,
+            note = ns.L["Each click reads the price of the next recipe item or disenchant material"],
+            onClick = function()
+                guarded(onClick)
+            end,
+        })
     end
     if button then
-        button:SetText(ns.L["Scan next (%d)"]:format(left()))
+        button:SetCountText(tostring(left()))
         button:SetShown(show)
     end
+end
+
+-- AuctionPrices.UpdateButton(): shows the Scan next icon when it is due, for an AH frame that appeared late. Never
+-- raises.
+function AuctionPrices.UpdateButton()
+    guarded(updateButton)
 end
 
 local function finish()
@@ -353,12 +399,18 @@ local function killTimer()
 end
 
 local function tick()
+    if held() then
+        return
+    end
     if waiting then
         if clock() - waiting.sentAt >= TIMEOUT then
-            log("timeout " .. waiting.item)
+            local overlapped = waiting.held
+            log("timeout " .. waiting.item .. (overlapped and " held" or ""))
             table.insert(queue, 1, waiting.item)
             waiting = nil
-            killTimer()
+            if not overlapped then
+                killTimer()
+            end
         end
     elseif backend.ready() then
         sendNext("timer")
@@ -367,6 +419,7 @@ end
 
 local function onShow()
     stopTicker()
+    heldAt, heldUntil = nil, nil
     backend, waiting, timerDead, scanned = detect(), nil, false, 0
     queue = {}
     if not backend then
@@ -403,7 +456,7 @@ end
 
 local function onClose()
     stopTicker()
-    backend, queue, waiting = nil, nil, nil
+    backend, queue, waiting, heldAt, heldUntil = nil, nil, nil, nil, nil
     if button then
         button:Hide()
     end

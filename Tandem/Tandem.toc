@@ -48,6 +48,7 @@ RangeProbe.lua
 MaelstromProbe.lua
 ManaProbe.lua
 CraftProbe.lua
+AuctionIcon.lua
 AuctionProbe.lua
 AuctionPrices.lua
 Data\Disenchant.lua
