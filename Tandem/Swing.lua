@@ -2,12 +2,19 @@ local _, ns = ...
 
 -- The swing timer: for every class, a silver bar between the hint row and the distance text, shown while the player
 -- is in combat, auto attack is on, or a cast, channel or global cooldown runs, hidden otherwise. With auto attack on
--- (swing mode) it counts down: full at a main-hand swing, it drains to empty at the next one, with the seconds left,
--- turning gold just before it, in Blizzard's tooltip border and casting bar art. With auto attack off (idle mode) it
--- stays empty and blank.
+-- (swing mode) it counts down: full at a main-hand swing, it drains to empty at the next one, turning gold just before
+-- it, in Blizzard's tooltip border and casting bar art. With auto attack off (idle mode) it stays empty and blank.
+-- Before the fight's first main-hand swing (none anchored yet) the countdown is provisional: it runs from the moment
+-- auto attack started on the kept speed, its fill faded to PROVISIONAL_ALPHA and its seconds grey, never gold; at 0
+-- it stays empty and blank, and the first swing seen (the live guess) replaces it at once.
+-- The seconds left sit inside the bar, centred, in white (grey while provisional, gold while the fill is gold), one
+-- decimal, blank at 0 or with no countdown; a cast's seconds use the same label. A faint gold band on the track at the
+-- bar's left end, Swing.Warning(length) of the period wide, shows where the fill turns gold; it shows in swing mode
+-- only, not while provisional, and lies under the fill, so it shows once the fill drains into it.
 -- A cast or channel with no live swing (cast mode) takes the fill over: the time left of the cast drains to empty in
--- the casting bar's gold, a channel in green, with the seconds left and the spell's icon left of the bar; once the
--- cast's end has passed unseen (a pushback whose new times are secret) it stays empty and blank until the cast ends.
+-- the casting bar's gold, a channel in green, with its seconds in the centred label and the spell's icon left of the
+-- bar; once the cast's end has passed unseen (a pushback whose new times are secret) it stays empty and blank until
+-- the cast ends.
 -- A swing is live when auto attack is on and a main-hand swing was seen this fight within LATEST of the period; the
 -- choice is made as the cast starts and holds until it ends, save that auto attack going off hands the fill to the
 -- cast. With a live swing the fill stays the swing's, and a thin blue marker stands where the cast ends: left of the
@@ -119,6 +126,12 @@ local SILVER, WARNING_GOLD = { 0.75, 0.75, 0.75 }, { 1, 0.82, 0 }
 -- The fill of a cast, the casting bar's own gold, and of a channel.
 local CAST_GOLD, CHANNEL_GREEN = { 1, 0.7, 0 }, { 0, 1, 0 }
 local SOON, SOON_MIN, SOON_MAX = 0.2, 0.45, 0.9
+-- The provisional countdown's fill alpha; the seconds' colours: plain and provisional (gold is WARNING_GOLD).
+local PROVISIONAL_ALPHA = 0.45
+local TEXT_WHITE, TEXT_GREY = { 1, 1, 1 }, { 0.7, 0.7, 0.7 }
+local TEXT_SIZE = 14
+-- The warning band on the track.
+local ZONE = { 1, 0.82, 0, 0.18 }
 local BORDER = { edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
     insets = { left = 3, right = 3, top = 3, bottom = 3 } }
 local INSET = 3
@@ -142,7 +155,7 @@ local EVENTS = { "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_REGEN_DIS
 
 local call, Safe = ns.Store.Call, ns.Store.Safe
 local Cast = ns.Cast
-local frame, bar, label, spark, marker, castMarker, groove, offLine, icon, events
+local frame, bar, label, spark, marker, castMarker, groove, offLine, icon, zone, events
 -- Auto attack is on; the player is in combat.
 local attacking, inCombat
 -- The kept weapon speed; what the bar draws: the main hand's period and last swing's GetTime, the off-hand's (its
@@ -157,12 +170,21 @@ local castFill
 -- The last cast-time cast: GetTime of its start and of its end (nil while it runs), and its length (nil while it
 -- runs with unreadable times).
 local castFrom, castTo, castLength
-local colour, iconTexture
+local colour, alpha, textColour, iconTexture
 
-local function tint(c)
-    if c ~= colour then
-        colour = c
-        call(bar.SetStatusBarColor, bar, c[1], c[2], c[3])
+-- Colours the fill, at alpha (1 with none).
+local function tint(c, a)
+    a = a or 1
+    if c ~= colour or a ~= alpha then
+        colour, alpha = c, a
+        call(bar.SetStatusBarColor, bar, c[1], c[2], c[3], a)
+    end
+end
+
+local function tintText(c)
+    if c ~= textColour then
+        textColour = c
+        call(label.SetTextColor, label, c[1], c[2], c[3])
     end
 end
 local lastCast = -math.huge
@@ -243,10 +265,11 @@ local function showIcon(texture)
     call(icon.Show, icon)
 end
 
--- Fills the bar with left seconds of length in the colour, with the spark on the fill's edge and the seconds; empty
--- and blank when left is nil or none is left.
-local function fill(left, length, c)
-    tint(c)
+-- Fills the bar with left seconds of length in the colour at alpha, with the spark on the fill's edge and the seconds
+-- in the text colour; empty and blank when left is nil or none is left.
+local function fill(left, length, c, a, text)
+    tint(c, a)
+    tintText(text or TEXT_WHITE)
     local value = left and math.max(0, math.min(1, left / length)) or 0
     call(bar.SetValue, bar, value)
     if value > 0 and value < 1 then
@@ -277,9 +300,19 @@ local function showOff(t, mode)
     call(offLine.Show, offLine)
 end
 
+-- Shows the warning band for a countdown of length in the modes that have one, else hides it.
+local function showZone(mode, provisional, length)
+    if mode ~= "swing" or provisional then
+        call(zone.Hide, zone)
+        return
+    end
+    zone:SetWidth((WIDTH - 2 * INSET) * math.min(1, Swing.Warning(length) / length))
+    call(zone.Show, zone)
+end
+
 -- Shows the mode's fill and the markers on its scale: the cast's time left with its icon in cast mode; in swing mode
--- the time left to the next swing against the period (empty before the first swing of a fight and once the swing is
--- due) and the cast's end; nothing but the global cooldown in idle mode.
+-- the time left to the next swing against the period (provisional from auto attack's start before the fight's first
+-- swing, empty once the swing is due) and the cast's end; nothing but the global cooldown in idle mode.
 local function paint()
     if not bar then
         return
@@ -290,6 +323,7 @@ local function paint()
     local gcdLeft, gcdLength = Cast.Gcd(t)
     showOff(t, mode)
     if mode == "cast" then
+        showZone(mode)
         mark(marker, gcdLeft, duration)
         mark(castMarker)
         showIcon(texture)
@@ -300,8 +334,15 @@ local function paint()
     mark(marker, gcdLeft, mode == "swing" and length or gcdLength)
     mark(castMarker, mode == "swing" and castLeft or nil, length)
     showIcon(nil)
+    local provisional = mode == "swing" and not lastSwing and decided ~= nil
+    showZone(mode, provisional, length)
+    if provisional then
+        fill(length - (t - decided.enter), length, SILVER, PROVISIONAL_ALPHA, TEXT_GREY)
+        return
+    end
     local left = mode == "swing" and lastSwing and length - (t - lastSwing) or nil
-    fill(left, length, left and left > 0 and left <= Swing.Warning(length) and WARNING_GOLD or SILVER)
+    local gold = left and left > 0 and left <= Swing.Warning(length)
+    fill(left, length, gold and WARNING_GOLD or SILVER, 1, gold and WARNING_GOLD or TEXT_WHITE)
 end
 
 local function create()
@@ -317,6 +358,11 @@ local function create()
     back:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET, -INSET)
     back:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -INSET, INSET)
     call(back.SetColorTexture, back, 0, 0, 0, 0.6)
+    zone = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+    call(zone.SetColorTexture, zone, ZONE[1], ZONE[2], ZONE[3], ZONE[4])
+    zone:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET, -INSET)
+    zone:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", INSET, INSET)
+    zone:Hide()
     bar = CreateFrame("StatusBar", nil, frame)
     bar:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET, -INSET)
     bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -INSET, INSET)
@@ -347,10 +393,11 @@ local function create()
     call(marker.SetColorTexture, marker, WHITE[1], WHITE[2], WHITE[3], WHITE[4])
     marker:SetSize(MARKER, HEIGHT - 2 * INSET)
     marker:Hide()
-    label = frame:CreateFontString(nil, "OVERLAY")
-    call(label.SetFont, label, _G.STANDARD_TEXT_FONT or FALLBACK_FONT, 13, "OUTLINE")
-    call(label.SetTextColor, label, 1, 1, 1)
-    label:SetPoint("LEFT", frame, "RIGHT", 4, 0)
+    label = bar:CreateFontString(nil, "OVERLAY")
+    call(label.SetDrawLayer, label, "OVERLAY", 7)
+    call(label.SetFont, label, _G.STANDARD_TEXT_FONT or FALLBACK_FONT, TEXT_SIZE, "OUTLINE")
+    tintText(TEXT_WHITE)
+    label:SetPoint("CENTER", bar, "CENTER", 0, 0)
     icon = frame:CreateTexture(nil, "ARTWORK")
     icon:SetSize(HEIGHT, HEIGHT)
     icon:SetPoint("RIGHT", frame, "LEFT", -ICON_GAP, 0)
