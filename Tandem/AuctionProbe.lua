@@ -4,8 +4,8 @@ local _, ns = ...
 -- has (the legacy QueryAuctionItems list or C_AuctionHouse), what a result row reads as, how the browse categories
 -- describe their filters, and whether a query an addon sends works from a click and from a timer. While the debug
 -- recorder is on, opening the AH logs each candidate API and frame, the throttle state and the browse categories, and
--- puts a "Tandem probe" button left of the browse tab's search button: a click sends one query with the player's
--- current selector (name, levels, rarity, usable, category) at once (a hardware event) and another DELAY seconds
+-- puts a "Tandem probe" icon in the header of Tandem's panel: a click sends one query with the player's current
+-- selector (name, levels, rarity, usable, category) at once (a hardware event) and another DELAY seconds
 -- later from a timer. Each result event logs the row count and the first ROWS rows (every return,
 -- the link and its tooltip line count). Lines read "auction probe: <name>=<value> combat=<bool>", once per change,
 -- at most LIMIT a session. A value the client keeps secret logs "secret", a raising read "error", a missing function
@@ -319,7 +319,7 @@ local function onClick()
     end
 end
 
--- Logs the frame's first anchor and size, to place Tandem's own controls later.
+-- Logs the frame's first anchor and size.
 local function where(name, f)
     if type(f) == "table" then
         report("frame:" .. name, ("point=%s size=%s"):format(read(field(f, "GetPoint"), f),
@@ -327,19 +327,7 @@ local function where(name, f)
     end
 end
 
--- Places the probe button on the browse tab's search row, left of the Blizzard search button; without that button,
--- below the frame's title bar.
-local function place(parent)
-    local search = _G.BrowseSearchButton
-    button:ClearAllPoints()
-    if type(search) == "table" then
-        button:SetPoint("RIGHT", search, "LEFT", -4, 0)
-    else
-        button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -60, -40)
-    end
-end
-
--- Puts the probe button on the AH frame (AuctionFrame or AuctionHouseFrame), once.
+-- Puts the probe icon beside the AH frame (AuctionFrame or AuctionHouseFrame), in the panel's header, once.
 local function addButton()
     local parent = _G.AuctionFrame or _G.AuctionHouseFrame
     report("button.parent", parent == _G.AuctionFrame and parent and "AuctionFrame"
@@ -350,12 +338,9 @@ local function addButton()
         return
     end
     if not button then
-        button = CreateFrame("Button", nil, _G.AuctionFrameBrowse or parent, "UIPanelButtonTemplate")
-        button:SetSize(110, 22)
-        button:SetText("Tandem probe")
-        button:SetScript("OnClick", onClick)
+        button = ns.VendorFlip.AddButton(3, nil, { icon = "Trade_Engineering", label = ns.L["Tandem probe"],
+            note = ns.L["Sends a test query now and another from a timer, for the debug log"], onClick = onClick })
     end
-    place(parent)
     button:Show()
 end
 

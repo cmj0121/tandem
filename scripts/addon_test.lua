@@ -8895,6 +8895,66 @@ do
         "true 500")
 end
 
+-- Cached recipes and the profession lookup (auction panel D6): in a client whose spell lookup by name finds no
+-- profession, though it finds the spellbook's first spell, login and SPELLS_CHANGED keep every cached recipe; the open
+-- profession window still removes the unlearned ones of its own profession.
+do
+    local prof, ids = "Tailoring", { 3915, 2387 }
+    local learned = { [3915] = true, [2387] = true, [7418] = true }
+    local food = false
+    local env = {
+        UnitName = function() return "Jaina" end,
+        IsPlayerSpell = function(id) return id == 587 and food end,
+        C_SpellBook = { GetSpellBookItemInfo = function(i) if i == 1 then return { name = "Frostbolt" } end end },
+        C_Spell = { GetSpellInfo = function(v) if v == "Frostbolt" then return { name = v } end end },
+        C_TradeSkillUI = {
+            GetAllRecipeIDs = function() return ids end,
+            GetRecipeInfo = function(id) return { learned = learned[id], name = "Recipe " .. id, icon = 1 } end,
+            GetRecipeSchematic = function(id) return { outputItemID = id + 100000 } end,
+            GetBaseProfessionInfo = function() return { professionName = prof } end,
+            GetTradeSkillLineForRecipe = function() return 1, prof end,
+        },
+    }
+    local function login(db)
+        local ctx = loadShaman({ class = "MAGE", env = env, db = db })
+        ctx.fire("PLAYER_LOGIN")
+        return ctx
+    end
+    local function window(ctx, name, list)
+        prof, ids = name, list
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.name == "TandemCraftsEvents" then
+                w.scripts.OnEvent(w, "TRADE_SKILL_SHOW")
+            end
+        end
+    end
+    local function cached(ctx)
+        local out = {}
+        for id in pairs(ctx.env.TandemDB.crafts.Jaina.recipes) do
+            out[#out + 1] = id
+        end
+        table.sort(out)
+        return table.concat(out, ",")
+    end
+
+    local ctx = login()
+    window(ctx, "Tailoring", { 3915, 2387 })
+    window(ctx, "Enchanting", { 7418 })
+    check("crafts keep: the recipes of two professions are cached", cached(ctx), "2387,3915,7418")
+    local changes = 0
+    ctx.addon.Crafts.OnChange(function() changes = changes + 1 end)
+    food = true
+    ctx.fire("SPELLS_CHANGED")
+    check("crafts keep: SPELLS_CHANGED keeps every recipe when the profession lookup fails", cached(ctx),
+        "2387,3915,7418")
+    check("crafts keep: SPELLS_CHANGED still tells the listeners of a learned spell", changes, 1)
+    ctx = login(ctx.env.TandemDB)
+    check("crafts keep: login keeps every recipe when the profession lookup fails", cached(ctx), "2387,3915,7418")
+    learned[3915] = false
+    window(ctx, "Tailoring", { 3915, 2387 })
+    check("crafts keep: the open window removes its unlearned recipe only", cached(ctx), "2387,7418")
+end
+
 -- The craftable list (craft flyout U1, D1, D3): known item-making spells at their highest known rank, spells whose
 -- item was learned from a single stack rise after a cast, and learned recipes cached from C_TradeSkillUI, usable items
 -- only; pairs, recipes, made times and the pick survive a reload; rejected event names never raise; TryCraft crafts
@@ -8908,11 +8968,7 @@ do
             IsPlayerSpell = function(id) return cr.known[id] == true end,
             time = function() return cr.now end,
             issecretvalue = function(v) return rawequal(v, CRAFT_SECRET) end,
-            C_SpellBook = {
-                GetSpellBookItemInfo = function(i) if i == 1 and cr.first then return { name = cr.first } end end,
-            },
             C_Spell = {
-                GetSpellInfo = function(v) if type(v) == "string" and cr.profs[v] then return { name = v } end end,
                 GetSpellName = function(id) return cr.names[id] end,
                 GetSpellTexture = function(id) return "icon" .. id end,
             },
@@ -8958,7 +9014,6 @@ do
     local function reset()
         cr = {
             name = "Jaina", now = 5000, prof = "Cooking", ready = false, crafted = {}, requested = {},
-            profs = { Cooking = true, Mining = true },
             known = { [5504] = true, [5505] = true, [587] = true },
             names = { [5504] = "Conjure Water", [5505] = "Conjure Water", [587] = "Conjure Food", [7620] = "Fishing" },
             loaded = {}, itemSpell = { [5349] = 433 }, class = { [2288] = 0, [2679] = 0, [19807] = 0 }, subclass = {},
@@ -9244,21 +9299,6 @@ do
     cr.recipeIDs = {}
     craftsEvent(ctx, "TRADE_SKILL_LIST_UPDATE")
     check("crafts: an empty list read drops nothing", recipes(ctx), "2540,9000")
-    cr.profs.Mining = nil
-    ctx.fire("SPELLS_CHANGED")
-    check("crafts: an unreadable spellbook drops no profession's recipes", recipes(ctx), "2540,9000")
-    ctx.run("debug on")
-    cr.first = "Frostbolt"
-    ctx.fire("SPELLS_CHANGED")
-    local skipped = false
-    for _, line in ipairs(ctx.env.TandemDebug.crafts) do
-        skipped = skipped or line:find("crafts: profession prune skipped", 1, true) ~= nil
-    end
-    check("crafts: a failed control lookup by name skips the prune and logs it", recipes(ctx) .. " "
-        .. tostring(skipped), "2540,9000 true")
-    cr.profs.Frostbolt = true
-    ctx.fire("SPELLS_CHANGED")
-    check("crafts: a profession no longer known drops its recipes", recipes(ctx), "2540")
 
     reset()
     ctx = cload()
@@ -17266,7 +17306,7 @@ do
     end
     local function probeButton(ctx)
         for _, w in ipairs(ctx.ui.widgets) do
-            if w.kind == "Button" and w.text == "Tandem probe" then return w end
+            if w.kind == "Button" and w.label == "Tandem probe" then return w end
         end
         return nil
     end
@@ -17291,7 +17331,10 @@ do
         tostring(has(ctx, "category:1=Weapons filters=1 first={classID=2 subClassID=0} subs=0")) .. " "
         .. tostring(has(ctx, "category:2=Armor filters=nil first=nil subs=nil")), "true true")
     local b = probeButton(ctx)
-    check("auction probe: the probe button sits on AuctionFrame", b and b.parent == frameAH, true)
+    check("auction probe: without Tandem's panel the probe icon sits right of AuctionFrame, clear of its close button",
+        tostring(b and b.parent == frameAH) .. " " .. b.points[1][1] .. " " .. b.points[1][3], "true TOPLEFT TOPRIGHT")
+    b.scripts.OnEnter(b)
+    check("auction probe: its tooltip names it", ctx.tip.title .. " " .. #ctx.tip.lines, "Tandem probe 1")
 
     ctx.t = 200
     local before = #a.after
@@ -17364,7 +17407,7 @@ do
         "1 true true true true")
 
     -- The legacy browse tab's selector: the query carries its name, levels, page, usable, rarity, exact match and the
-    -- selected sub-subcategory's filters; the button sits left of the search button.
+    -- selected sub-subcategory's filters.
     local function box(t) return { GetText = function() return t end } end
     local function tick(on) return { GetChecked = function() return on end } end
     local leaf = { { classID = 4, subClassID = 2, inventoryType = 5 } }
@@ -17388,9 +17431,8 @@ do
         tostring(q[9] == leaf)), "Leather 20 nil 2 true 2 false false true")
     check("auction probe: the selector is logged", has(ctx, "selector=name=Leather level=20-nil page=2 usable=true "
         .. "rarity=2 exact=false category=1/1/1 Chest filters=1 first={classID=4 inventoryType=5 subClassID=2}"), true)
-    check("auction probe: the button sits left of the search button, its anchor is logged",
-        tostring(b.points[1][1]) .. " " .. tostring(b.points[1][2] == search) .. " " .. tostring(b.points[1][3]) .. " "
-        .. tostring(has(ctx, "frame:BrowseSearchButton=point=TOPRIGHT size=80|22")), "RIGHT true LEFT true")
+    check("auction probe: the search button's anchor is logged",
+        has(ctx, "frame:BrowseSearchButton=point=TOPRIGHT size=80|22"), true)
 
     -- Rarity "all" (-1) sends nil; no category selected sends no filters.
     a.queries = {}
@@ -17710,6 +17752,7 @@ do
         end
         function ctx.items(list)
             ctx.addon.Crafts.PriceItems = function() return list end
+            ctx.addon.Disenchant.Materials = function() return {} end
         end
         function ctx.lines()
             return ctx.env.TandemDebug and ctx.env.TandemDebug.auction or {}
@@ -17750,7 +17793,7 @@ do
     Store.SetPrice("Other", 2, { price = 10, count = 1, at = EPOCH })
     check("auction prices: the queue skips fresh prices, unpriced first by id, then oldest",
         table.concat(AP.Queue(EPOCH), " "), "2 5 4")
-    check("auction prices: Items reads Crafts.PriceItems", table.concat(AP.Items(), " "), "5 3 4 2")
+    check("auction prices: Items reads Crafts.PriceItems, lowest first", table.concat(AP.Items(), " "), "2 3 4 5")
 
     ctx.fire("AUCTION_HOUSE_SHOW")
     check("auction prices: AH open logs the API and the timer path and starts one ticker, sending nothing yet",
@@ -17787,10 +17830,12 @@ do
     check("auction prices: no timeout before TIMEOUT", tostring(ctx.button()) .. " " .. ctx.live(), "nil 1")
     ctx.tick(1)
     local b = ctx.button()
-    check("auction prices: a timer query with no result kills the timer path and shows Scan next on the AH frame",
+    check("auction prices: a timer query with no result kills the timer path and shows Scan next in the panel's header",
         tostring(ctx.logged("timeout 5")) .. " " .. tostring(ctx.logged("path click")) .. " " .. ctx.live() .. " "
-        .. tostring(b and b.shown) .. " " .. tostring(b and b.text) .. " " .. tostring(b and b.parent.name) .. " "
-        .. tostring(b and b.points[1][1]), "true true 0 true Scan next (2) AuctionFrame TOPRIGHT")
+        .. tostring(b and b.shown) .. " " .. tostring(b and b.count.text) .. " " .. tostring(b and b.parent.name)
+        .. " " .. tostring(b and b.points[1][1]), "true true 0 true 2 TandemVendorFlip TOPRIGHT")
+    b.scripts.OnEnter(b)
+    check("auction prices: its tooltip says what it does and counts what is left", ctx.tip.title, "Scan next (2)")
     a.ready = false
     b.scripts.OnClick(b)
     check("auction prices: a click while throttled sends nothing", #a.queries, 2)
@@ -17802,7 +17847,7 @@ do
     a.rows = {}
     ctx.fire("AUCTION_ITEM_LIST_UPDATE")
     check("auction prices: an item with none listed saves count 0 and no price", ctx.price(5), "nil/nil/0/" .. EPOCH)
-    check("auction prices: the button counts what is left", b.text, "Scan next (1)")
+    check("auction prices: the button counts what is left", b.count.text, "1")
     b.scripts.OnClick(b)
     a.rows = { { 4, 1, 77 } }
     ctx.fire("AUCTION_ITEM_LIST_UPDATE")
@@ -17888,7 +17933,7 @@ do
     ctx.tick(5)
     local sb = ctx.button()
     local logged = #ctx.lines()
-    sb.SetText = function() error("no text") end
+    sb.SetCountText = function() error("no text") end
     local ok2 = pcall(sb.scripts.OnClick, sb)
     local raised = false
     for i = logged + 1, #ctx.lines() do
@@ -18015,10 +18060,10 @@ do
         tostring(ro.Price("R", 2)) .. " " .. tostring(ro.SetPrice("R", 3, { count = 0, at = 1 })), "nil false")
 end
 
--- Vendor flip: with the AH open, a list update reads the rows whose buyout is below the vendor's price for the stack,
--- most profit first, into a panel beside the AH frame; a row click buys it when the row still holds the listing, a
--- moved one rereads the list; Scan all sends a getAll query only when the server allows one. C_AuctionHouse browse
--- results are listed without buying.
+-- Vendor flip: with the AH open and the panel's vendor tab picked, a list update reads the rows whose buyout is below
+-- the vendor's price for the stack, most profit first, into a panel beside the AH frame; a row click buys it when the
+-- row still holds the listing, a moved one rereads the list; Scan all sends a getAll query only when the server allows
+-- one. C_AuctionHouse browse results are listed without buying.
 do
     local v
     local sells = { [10] = 50, [11] = 100, [12] = 0, [13] = 30 }
@@ -18077,6 +18122,7 @@ do
     check("vendor flip: the panel sits right of the AH frame", tostring(p.shown) .. " "
         .. tostring(p.points[1][2] == ctx.env.AuctionFrame) .. " " .. p.points[1][1] .. " " .. p.points[1][3],
         "true true TOPLEFT TOPRIGHT")
+    p.tabs.vendor.scripts.OnClick(p.tabs.vendor)
     check("vendor flip: empty until a list shows", p.summary.text .. " / " .. ctx.labels(), "No flips in this list / ")
     v.rows = {
         { item = 10, name = "Linen", count = 3, buyout = 100 },
@@ -18100,7 +18146,15 @@ do
     check("vendor flip: Scan all sends a getAll query", #v.queries .. " " .. tostring(v.queries[1][7]), "1 true")
     v.all = false
     ctx.fire("AUCTION_ITEM_LIST_UPDATE")
-    check("vendor flip: Scan all shows its wait while the server refuses", p.scan.text, "Scan all (wait)")
+    p.scan.scripts.OnEnter(p.scan)
+    check("vendor flip: Scan all greys out and its tooltip says wait while the server refuses",
+        tostring(p.scan.enabled) .. " " .. tostring(p.scan.icon.desaturated) .. " " .. ctx.tip.title,
+        "false true Scan all (wait)")
+    v.all = true
+    p.scripts.OnUpdate(p, VF.REDRAW)
+    check("vendor flip: Scan all lights up again once the server allows it", tostring(p.scan.enabled) .. " "
+        .. tostring(p.scan.icon.desaturated), "true false")
+    v.all = false
     p.scan.scripts.OnClick(p.scan)
     check("vendor flip: no getAll while refused", #v.queries, 1)
     ctx.fire("AUCTION_HOUSE_CLOSED")
@@ -18120,6 +18174,7 @@ do
     ctx.fire("AUCTION_HOUSE_SHOW")
     ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
     p = ctx.panel()
+    p.tabs.vendor.scripts.OnClick(p.tabs.vendor)
     check("vendor flip: C_AuctionHouse browse results list the lowest unit price", ctx.labels(), "Item11 ×1 +60c")
     p.rows[1].scripts.OnClick(p.rows[1])
     check("vendor flip: browse flips are not bought from the panel", #v.bids, 0)
@@ -18201,6 +18256,1121 @@ do
             .. " / 7-day median 1s 0c (60c - 2s 0c, 5 samples)"
             .. " / Now -20% against the median")
     check("tooltip history: below the median is green", colour(ctx.env.GameTooltip.lines[3]), "0.1,1,0.1")
+end
+
+-- Disenchant (craft icons U2, D2, D3): classic yields by quality, class and item level; the expected value of the
+-- materials at trusted prices; the tooltip line; the materials in the price scan.
+
+-- Loads the addon with gear[id] = { quality, itemLevel, classID } as GetItemInfo's items; ctx.price(item, price,
+-- count, age) saves a price read age seconds ago; ctx.loads are the item ids requested from the client.
+local function loadDisenchant(gear, env)
+    local loads, now = {}, 5000000
+    local e = {
+        GetRealmName = function() return "Realm" end,
+        time = function() return now end,
+        C_Item = {
+            GetItemInfo = function(id)
+                local g = gear[id]
+                if g then
+                    return "Item" .. id, nil, g[1], g[2], 1, "t", "s", 1, "INVTYPE_CHEST", 1, 1, g[3]
+                end
+            end,
+            GetItemNameByID = function(id) return "Item" .. id end,
+            RequestLoadItemDataByID = function(id) loads[#loads + 1] = id end,
+        },
+    }
+    for k, v in pairs(env or {}) do e[k] = v end
+    local ctx = loadShaman({ env = e })
+    ctx.now, ctx.loads = now, loads
+    function ctx.price(item, price, count, age)
+        ctx.addon.Store.SetPrice("Realm", item, { price = price, count = count or 5, at = now - (age or 0) })
+    end
+    return ctx
+end
+
+do
+    local D = loadDisenchant({}).addon.Disenchant
+    local function yield(...)
+        local out = {}
+        for _, m in ipairs(D.Yield(...) or {}) do
+            out[#out + 1] = ("%d:%g:%d-%d"):format(m.item, m.chance, m.min, m.max)
+        end
+        return table.concat(out, " ")
+    end
+    check("disenchant: green armour is mostly dust", yield(2, 4, 61), "16204:0.75:2-5 16203:0.2:2-3 14344:0.05:1-1")
+    check("disenchant: a green weapon is mostly essence", yield(2, 2, 25),
+        "10940:0.15:4-6 10998:0.75:1-2 10978:0.1:1-1")
+    check("disenchant: a bracket ends where the next starts", yield(2, 4, 15) .. " / " .. yield(2, 4, 16),
+        "10940:0.8:1-2 10938:0.2:1-2 / 10940:0.75:2-3 10939:0.2:1-2 10978:0.05:1-1")
+    check("disenchant: a rare is a shard", yield(3, 4, 50) .. " / " .. yield(3, 2, 63),
+        "11178:1:1-1 / 14344:0.995:1-1 20725:0.005:1-1")
+    check("disenchant: an epic is shards, then nexus crystals", yield(4, 2, 55) .. " / " .. yield(4, 4, 60) .. " / "
+        .. yield(4, 4, 88), "14343:1:2-4 / 20725:1:1-1 / 20725:1:1-2")
+    check("disenchant: other qualities, classes and too low levels yield nothing",
+        tostring(D.Yield(1, 4, 30)) .. " " .. tostring(D.Yield(5, 4, 80)) .. " " .. tostring(D.Yield(2, 7, 30)) .. " "
+        .. tostring(D.Yield(2, 4, 4)) .. " " .. tostring(D.Yield(4, 4, 39)) .. " " .. tostring(D.Yield(2, 4, nil))
+        .. " " .. tostring(D.Yield(nil, nil, nil)), "nil nil nil nil nil nil nil")
+    local bad = {}
+    for quality = 2, 4 do
+        for _, class in ipairs({ 2, 4 }) do
+            for level = 40, 90 do
+                local sum = 0
+                for _, m in ipairs(D.Yield(quality, class, level)) do sum = sum + m.chance end
+                if math.abs(sum - 1) > 1e-9 then bad[#bad + 1] = quality .. ":" .. class .. ":" .. level end
+            end
+        end
+    end
+    for level = 5, 39 do
+        for _, class in ipairs({ 2, 4 }) do
+            local sum = 0
+            for _, m in ipairs(D.Yield(2, class, level)) do sum = sum + m.chance end
+            if math.abs(sum - 1) > 1e-9 then bad[#bad + 1] = "2:" .. class .. ":" .. level end
+        end
+    end
+    check("disenchant: every bracket's chances add up to 1", table.concat(bad, " "), "")
+    local list = D.Materials()
+    local sorted = true
+    for i = 2, #list do sorted = sorted and list[i - 1] < list[i] end
+    check("disenchant: Materials are the 24 distinct materials, lowest first",
+        #list .. " " .. tostring(sorted) .. " " .. list[1] .. " " .. list[#list], "24 true 10938 20725")
+end
+
+do
+    local gear = { [1] = { 2, 60, 4 }, [2] = { 1, 60, 4 }, [3] = { 3, 63, 2 } }
+    local ctx = loadDisenchant(gear)
+    local D = ctx.addon.Disenchant
+    ctx.price(16204, 1000)
+    ctx.price(16203, 4000)
+    ctx.price(14344, 20000)
+    local v = D.Value(1)
+    -- 0.95 * (0.75 * 1.5 * 1000 + 0.2 * 1.5 * 4000 + 0.05 * 20000) = 0.95 * 3325
+    check("disenchant value: the chances times mean counts times prices, less the cut",
+        v.value .. " " .. tostring(v.complete) .. " " .. tostring(v.thin), "3158 true false")
+    check("disenchant value: parts name each material's mean count and price", #v.parts .. " " .. v.parts[1].item .. " "
+        .. v.parts[1].count .. " " .. v.parts[1].price, "3 16204 1.125 1000")
+    check("disenchant value: an item that cannot be disenchanted is nil without a reason",
+        dump({ D.Value(2) }) .. dump({ D.Value(nil) }) .. dump({ D.Value({}) }), "{}{}{}")
+
+    local none, why = D.Value(9)
+    check("disenchant value: late item info is loading and requested", tostring(none) .. " " .. tostring(why) .. " "
+        .. table.concat(ctx.loads, ","), "nil loading 9")
+    gear[9] = { 2, 60, 4 }
+    check("disenchant value: valued once the info arrives", D.Value(9).value, 3158)
+
+    v = D.Value(3)
+    check("disenchant value: a rare material without a price keeps the value complete",
+        v.value .. " " .. tostring(v.complete) .. " " .. tostring(v.parts[2].price), "18905 true nil")
+    ctx.price(20725, 1000, 1)
+    check("disenchant value: a thin price that hardly counts does not make it thin", D.Value(3).thin, false)
+
+    ctx.price(16204, 1000, 2)
+    check("disenchant value: few listings of a main material make it thin", D.Value(1).thin, true)
+    ctx.addon.Store.SetPrice("Realm", 16204, nil)
+    v = D.Value(1)
+    check("disenchant value: a main material without a price makes it incomplete, the rest a lower bound",
+        v.value .. " " .. tostring(v.complete) .. " " .. tostring(v.parts[1].price), "2090 false nil")
+
+    ctx.addon.AuctionPrices.Trusted = function() error("boom") end
+    check("disenchant value: never raises", dump({ pcall(D.Value, 1) }), dump({ true }))
+end
+
+do
+    local ctx = loadDisenchant({})
+    local AP, S = ctx.addon.AuctionPrices, ctx.addon.Store
+    local function trusted(item)
+        local price, thin = AP.Trusted(item)
+        return tostring(price) .. " " .. tostring(thin)
+    end
+    local function sample(item, price, hoursAgo)
+        S.AddSample("Realm", item, { at = ctx.now - hoursAgo * 3600, price = price, count = 5 })
+    end
+    check("trusted price: an item never read has none", trusted(1), "nil true")
+    ctx.price(2, 500)
+    check("trusted price: the lowest price without a history", trusted(2), "500 false")
+    sample(2, 300, 5)
+    sample(2, 300, 3)
+    check("trusted price: a median below the current price is used", trusted(2), "300 false")
+    ctx.price(2, 200)
+    check("trusted price: a current price below the median is used", trusted(2), "200 false")
+    ctx.price(2, 200, 2)
+    check("trusted price: fewer than 3 listings are thin", trusted(2), "200 true")
+    ctx.price(2, 200, 3, 86400)
+    check("trusted price: 3 listings read 24 h ago are not", trusted(2), "200 false")
+    ctx.price(2, 200, 3, 86401)
+    check("trusted price: a price over 24 h old is thin", trusted(2), "200 true")
+    S.SetPrice("Realm", 2, { count = 0, at = ctx.now })
+    check("trusted price: none listed now leaves the median, thin", trusted(2), "300 true")
+    check("trusted price: never raises", dump({ pcall(AP.Trusted, {}) }), dump({ true, nil, true }))
+end
+
+-- The scan prices the materials for a character without recipes, and tells the listeners of each saved price.
+do
+    local sent, rows = {}, {}
+    local ctx = loadDisenchant({}, { QueryAuctionItems = false, C_AuctionHouse = {
+        MakeItemKey = function(id) return { itemID = id } end,
+        SendSearchQuery = function(key) sent[#sent + 1] = key.itemID end,
+        GetNumCommoditySearchResults = function() return #rows end,
+        GetCommoditySearchResultInfo = function(_, i) return rows[i] end,
+    } })
+    local AP, D = ctx.addon.AuctionPrices, ctx.addon.Disenchant
+    ctx.fire("PLAYER_LOGIN")
+    check("disenchant scan: without recipes the materials are the items to price", table.concat(AP.Items(), " "),
+        table.concat(D.Materials(), " "))
+    local heard = {}
+    AP.Listen(function() error("bad listener") end)
+    AP.Listen(function(item) heard[#heard + 1] = item .. ":" .. AP.Trusted(item) end)
+    local base = #ctx.tickers
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tickers[base + 1].fn()
+    check("disenchant scan: the first material is asked for", table.concat(sent, " "), "10938")
+    rows = { { unitPrice = 70, quantity = 9 } }
+    ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 10938)
+    check("disenchant scan: a saved price reaches the listeners, past one that raises", table.concat(heard, " "),
+        "10938:70")
+    ctx.addon.Crafts.PriceItems = function() return { 5, 10940, 30000 } end
+    local items = AP.Items()
+    check("disenchant scan: recipe items and materials are listed once, lowest first",
+        #items .. " " .. items[1] .. " " .. items[2] .. " " .. items[#items], "26 5 10938 30000")
+end
+
+do
+    local function tip(locale)
+        local ctx = withPrices(loadTooltip(locale), {}, {
+            [16204] = { price = 1000, count = 5, at = 100000 },
+            [16203] = { price = 4000, count = 5, at = 100000 },
+            [14344] = { price = 20000, count = 5, at = 100000 },
+        })
+        ctx.gear = { [700] = { 2, 60, 4 }, [701] = { 1, 60, 4 }, [702] = { 2, 20, 4 } }
+        ctx.env.C_Item.GetItemInfo = function(id)
+            local g = ctx.gear[id]
+            if g then
+                return "Item" .. id, nil, g[1], g[2], 1, "t", "s", 1, "", 1, 1, g[3]
+            end
+        end
+        return ctx
+    end
+    local ctx = tip()
+    check("tooltip disenchant: the expected value", ctx.text({ id = 700 }), "Disenchant: ~31s 58c")
+    check("tooltip disenchant: in white", colour(ctx.env.GameTooltip.lines[1]), "1,1,1")
+    check("tooltip disenchant: nothing for other items, without prices or before the info arrives",
+        ctx.text({ id = 701 }) .. ctx.text({ id = 702 }) .. ctx.text({ id = 703 }), "")
+    ctx.gear[703] = ctx.gear[700]
+    check("tooltip disenchant: shown once the info arrived", ctx.text({ id = 703 }), "Disenchant: ~31s 58c")
+    ctx.addon.AuctionPrices.Price(16204).count = 1
+    ctx.text({ id = 700 })
+    check("tooltip disenchant: a thin value is grey", colour(ctx.env.GameTooltip.lines[1]), "0.6,0.6,0.6")
+    ctx.addon.AuctionPrices.Price(16204).price = nil
+    check("tooltip disenchant: a main material without a price makes a lower bound", ctx.text({ id = 700 }),
+        "Disenchant: ≥ 20s 90c (?)")
+    ctx = tip("zhTW")
+    check("zhTW tooltip disenchant line", ctx.text({ id = 700 }), "拆解：約 31銀 58銅")
+    ctx.addon.AuctionPrices.Price(16204).price = nil
+    check("zhTW tooltip disenchant lower bound", ctx.text({ id = 700 }), "拆解：≥ 20銀 90銅（?）")
+end
+
+-- Craft profit (craft icons U3, D3, D5): reagents bought at the lowest current auction or vendor price, never the
+-- median; vendor prices seen at merchants, else the seed; the known recipes that sell for more than they cost.
+
+-- Loads the addon with recipes[item] = { { recipe, name, yield, reagents }, ... } as the cached ones, prices saved by
+-- ctx.price(item, price, count) and ctx.t as GetTime(); ctx.merchant holds the open merchant's slots
+-- { item, price, quantity, stock, extended }, read through C_MerchantFrame, or the old global with legacy set.
+local function loadCraftProfit(recipes, opts)
+    opts = opts or {}
+    local ctx
+    local env = {
+        GetRealmName = function() return "Realm" end,
+        time = function() return 5000000 end,
+        GetMerchantNumItems = function() return #ctx.merchant end,
+        GetMerchantItemID = function(i) return ctx.merchant[i][1] end,
+    }
+    if opts.legacy then
+        env.GetMerchantItemInfo = function(i)
+            local m = ctx.merchant[i]
+            return "Name", 1, m[2], m[3], m[4], true, true, m[5]
+        end
+        env.GetMerchantItemID = false
+        env.GetMerchantItemLink = function(i) return "|Hitem:" .. ctx.merchant[i][1] .. "::::|h[Name]|h" end
+    else
+        env.C_MerchantFrame = { GetItemInfo = function(i)
+            local m = ctx.merchant[i]
+            return { name = "Name", price = m[2], stackCount = m[3], numAvailable = m[4], hasExtendedCost = m[5] }
+        end }
+    end
+    ctx = loadShaman({ env = env, db = opts.db })
+    ctx.merchant, ctx.builds = {}, 0
+    ctx.addon.Crafts.PriceItems = function()
+        ctx.builds = ctx.builds + 1
+        local out = {}
+        for item in pairs(recipes) do out[#out + 1] = item end
+        table.sort(out)
+        return out
+    end
+    ctx.addon.Crafts.RecipesMaking = function(item) return recipes[item] or {} end
+    function ctx.price(item, price, count)
+        ctx.addon.Store.SetPrice("Realm", item, { price = price, count = count or 5, at = 5000000 })
+    end
+    function ctx.rows()
+        ctx.t = ctx.t + 60
+        local out = {}
+        for _, r in ipairs(ctx.addon.CraftProfit.List()) do
+            out[#out + 1] = ("%d:%s:%d-%d=%d%s%s"):format(r.item, r.name, r.sale, r.cost, r.profit,
+                r.complete and "" or "?", r.thin and "~" or "")
+        end
+        return table.concat(out, " ")
+    end
+    return ctx
+end
+
+local function profitRecipe(name, yield, ...)
+    local r = { recipe = #name, name = name, profession = "Alchemy", yield = yield and { min = yield, max = yield },
+        reagents = {} }
+    local list = { ... }
+    for i = 1, #list, 2 do
+        r.reagents[#r.reagents + 1] = { item = list[i], count = list[i + 1] }
+    end
+    return r
+end
+
+do
+    local ctx = loadCraftProfit({})
+    local CP, S = ctx.addon.CraftProfit, ctx.addon.Store
+    for hoursAgo = 6, 2, -2 do
+        S.AddSample("Realm", 30001, { at = 5000000 - hoursAgo * 3600, price = 100, count = 5 })
+    end
+    ctx.price(30001, 300)
+    check("craft cost: a reagent dearer now than its median costs what it costs now",
+        CP.Cost(profitRecipe("A", 1, 30001, 2)).cost, 600)
+    ctx.price(3371, 90)
+    check("craft cost: a vendor's lower price is used", CP.Cost(profitRecipe("A", 1, 3371, 1, 30001, 1)).cost, 304)
+    ctx.price(3371, 3)
+    check("craft cost: an auction price below the vendor's is used", CP.Cost(profitRecipe("A", 1, 3371, 1)).cost, 3)
+    check("craft cost: a reagent not on the auction house costs the vendor's price",
+        dump(CP.Cost(profitRecipe("A", 2, 2321, 3))),
+        dump({ cost = 150, complete = true, priced = 0, perCraft = false, yieldUnknown = false }))
+    check("craft cost: a reagent nobody sells leaves the known sum",
+        dump(CP.Cost(profitRecipe("A", nil, 30001, 1, 30002, 1))),
+        dump({ cost = 300, complete = false, priced = 1, perCraft = false, yieldUnknown = true }))
+    local alts = profitRecipe("A", 1, 30001, 1)
+    alts.reagents[1].alts = { 2320 }
+    check("craft cost: an alt a vendor sells for less is used", CP.Cost(alts).cost, 10)
+end
+
+do
+    for _, legacy in ipairs({ false, true }) do
+        local name = "vendor prices (" .. (legacy and "legacy" or "C_MerchantFrame") .. "): "
+        local ctx = loadCraftProfit({}, { legacy = legacy })
+        local CP = ctx.addon.CraftProfit
+        ctx.fire("PLAYER_LOGIN")
+        check(name .. "the merchant events register at login", tostring(ctx.frame.registered.MERCHANT_SHOW) .. " "
+            .. tostring(ctx.frame.registered.MERCHANT_UPDATE), "true true")
+        check(name .. "the seed counts until a merchant is seen", CP.VendorPrice(3371), 4)
+        check(name .. "an item no vendor is known to sell has none", CP.VendorPrice(30001), nil)
+        ctx.merchant = { { 3371, 21, 5, -1 }, { 30001, 700, 1, -1 }, { 30002, 50, 1, 3 }, { 30003, 60, 1, -1, true },
+            { 30004, 0, 1, -1 }, { 30005, 80, 0, -1 } }
+        ctx.fire("MERCHANT_SHOW")
+        check(name .. "a stack's price is divided, rounded up, and replaces the seed's", CP.VendorPrice(3371), 5)
+        check(name .. "an item sold with unlimited stock is learned", CP.VendorPrice(30001), 700)
+        check(name .. "limited stock, an extended cost, no price and no quantity are not",
+            dump({ CP.VendorPrice(30002) or 0, CP.VendorPrice(30003) or 0, CP.VendorPrice(30004) or 0,
+                CP.VendorPrice(30005) or 0 }), dump({ 0, 0, 0, 0 }))
+        local hidden = {}
+        ctx.env.issecretvalue = function(v) return rawequal(v, hidden) end
+        ctx.merchant = { { 30006, 40, 1, -1, hidden }, { 30007, 45, 1, -1, false }, { 30008, 55, 1, -1 } }
+        ctx.fire("MERCHANT_SHOW")
+        check(name .. "a secret extended cost skips the slot, false or none does not", tostring(CP.VendorPrice(30006))
+            .. " " .. tostring(CP.VendorPrice(30007)) .. " " .. tostring(CP.VendorPrice(30008)), "nil 45 55")
+        ctx.merchant = { { 3371, 10, 5, -1 }, { 30001, 630, 1, -1 } }
+        ctx.fire("MERCHANT_UPDATE")
+        check(name .. "the last price seen is kept", CP.VendorPrice(3371) .. " " .. CP.VendorPrice(30001), "2 630")
+        local again, printed = loadWithDB(ctx.env.TandemDB)
+        check(name .. "they survive a reload without a dropped entry",
+            again.CraftProfit.VendorPrice(3371) .. " " .. again.CraftProfit.VendorPrice(30001) .. " " .. #printed,
+            "2 630 1")
+    end
+end
+
+do
+    local ctx = loadCraftProfit({})
+    ctx.fire("PLAYER_LOGIN")
+    ctx.env.GetMerchantNumItems = function() return 1 end
+    ctx.env.C_MerchantFrame.GetItemInfo = function() error("boom") end
+    check("vendor prices: a raising client API does not raise", (pcall(ctx.fire, "MERCHANT_SHOW")), true)
+    ctx.env.C_MerchantFrame = nil
+    check("vendor prices: nor does a client without one", (pcall(ctx.fire, "MERCHANT_SHOW")), true)
+    local S = ctx.addon.Store
+    check("store vendor prices: invalid ones are refused, an unchanged one is not saved again",
+        dump({ S.SetVendorPrice(0, 5), S.SetVendorPrice(5, 0), S.SetVendorPrice(5, 1.5), S.SetVendorPrice(nil, 5),
+            S.SetVendorPrice(5, 9), S.SetVendorPrice(5, 9) }), dump({ false, false, false, false, true, false }))
+    local _, report = S.Load({ schemaVersion = S.SCHEMA, vendorPrices = { [5] = 9, [6] = 0, x = 3 } })
+    check("store vendor prices: an invalid entry is dropped alone",
+        S.VendorPrice(5) .. " " .. tostring(S.VendorPrice(6)) .. " " .. report.dropped, "9 nil 2")
+    S.Load({ schemaVersion = S.SCHEMA + 1, vendorPrices = { [3371] = 9 } })
+    check("store vendor prices: a newer db reads nothing and writes nothing", tostring(S.VendorPrice(3371)) .. " "
+        .. tostring(S.SetVendorPrice(5, 9)) .. " " .. ctx.addon.CraftProfit.VendorPrice(3371), "nil false 4")
+end
+
+do
+    local varies = profitRecipe("Varies", 1, 30001, 1)
+    varies.yield = { min = 1, max = 3 }
+    local recipes = {
+        [40001] = { profitRecipe("Dear", 1, 30001, 3), profitRecipe("Cheap", 2, 30001, 2) },
+        [40002] = { profitRecipe("Best", 1, 30001, 1, 2321, 1) },
+        [40003] = { profitRecipe("Loss", 1, 30001, 9) },
+        [40004] = { profitRecipe("Gap", 1, 30001, 1, 30002, 1) },
+        [40005] = { profitRecipe("Unsold", 1, 30001, 1) },
+        [40006] = { varies },
+        [40007] = { profitRecipe("GapLoss", 1, 30001, 9, 30002, 1) },
+        [40008] = { profitRecipe("Half", 1, 30002, 1), profitRecipe("Whole", 1, 30001, 1) },
+    }
+    local ctx = loadCraftProfit(recipes)
+    local List = ctx.addon.CraftProfit.List
+    check("craft profit: nothing without prices", ctx.rows(), "")
+    ctx.price(30001, 100)
+    for item = 40001, 40008 do
+        if item ~= 40005 then ctx.price(item, item == 40004 and 9000 or 500) end
+    end
+    ctx.price(40002, 1001)
+    ctx.price(40008, 200, 1)
+    check("craft profit: best first by the cheapest recipe, losses out, an unpriced reagent below", ctx.rows(),
+        "40002:Best:950-200=750 40001:Cheap:475-100=375 40008:Whole:190-100=90~ 40004:Gap:8550-100=8450?")
+    local first = List()[1]
+    check("craft profit: a row names its recipe and profession", first.recipe .. " " .. first.profession, "4 Alchemy")
+    for hoursAgo = 4, 2, -2 do
+        ctx.addon.Store.AddSample("Realm", 40002, { at = 5000000 - hoursAgo * 3600, price = 400, count = 5 })
+    end
+    check("craft profit: the sale price is no higher than the median", ctx.rows():match("40002%S+"),
+        "40002:Best:380-200=180")
+
+    local builds = ctx.builds
+    local list = List()
+    ctx.t = ctx.t + 5
+    check("craft profit: redraws reuse the list", tostring(List() == list) .. " " .. ctx.builds - builds, "true 0")
+    ctx.fire("PLAYER_LOGIN")
+    ctx.merchant = { { 30002, 100, 1, -1 } }
+    ctx.fire("MERCHANT_SHOW")
+    check("craft profit: a vendor price seen counts at once", tostring(List()[1].name) .. " " .. List()[1].cost,
+        "Gap 200")
+    builds = ctx.builds
+    ctx.fire("MERCHANT_UPDATE")
+    List()
+    check("craft profit: an unchanged one does not rebuild the list", ctx.builds - builds, 0)
+    ctx.t = ctx.t + 10
+    List()
+    check("craft profit: an old list is rebuilt", ctx.builds - builds, 1)
+    ctx.addon.Crafts.PriceItems = function() error("boom") end
+    ctx.t = ctx.t + 60
+    check("craft profit: never raises", dump({ pcall(List) }), dump({ true, {} }))
+end
+
+do
+    local ctx = loadCraftProfit({
+        [40001] = { profitRecipe("Unpriced", 1, 30002, 1) },
+        [40002] = { profitRecipe("Partly", 1, 30001, 1, 30002, 1) },
+        [40003] = { profitRecipe("Known", 1, 30001, 1) },
+        [40004] = { profitRecipe("Yield", nil, 30001, 1) },
+        [40005] = { profitRecipe("None", 1, 30002, 1), profitRecipe("Some", 1, 30001, 2, 30002, 1) },
+    })
+    ctx.price(30001, 100)
+    ctx.price(40001, 9000)
+    ctx.price(40002, 500)
+    ctx.price(40003, 600)
+    ctx.price(40004, 500)
+    ctx.price(40005, 400)
+    check("craft profit: a recipe with no priced reagent is left out, not the item's partly priced one", ctx.rows(),
+        "40003:Known:570-100=470 40004:Yield:475-100=375 40002:Partly:475-100=375? 40005:Some:380-200=180?")
+    local rows = ctx.addon.CraftProfit.List()
+    check("craft profit: a row says whether its yield is unknown", tostring(rows[1].yieldUnknown) .. " "
+        .. tostring(rows[2].yieldUnknown), "false true")
+end
+
+-- A price the scan saves rebuilds the list at once.
+do
+    local ctx = loadCraftProfit({ [40001] = { profitRecipe("A", 1, 2321, 1) } })
+    local env, List = ctx.env, ctx.addon.CraftProfit.List
+    env.QueryAuctionItems = nil
+    env.C_Item = { GetItemNameByID = function(id) return "Item" .. id end }
+    env.C_AuctionHouse = {
+        MakeItemKey = function(id) return { itemID = id } end,
+        SendSearchQuery = function() end,
+        GetNumCommoditySearchResults = function() return 1 end,
+        GetCommoditySearchResultInfo = function() return { unitPrice = 1000, quantity = 9 } end,
+    }
+    ctx.addon.Disenchant.Materials = function() return {} end
+    ctx.fire("PLAYER_LOGIN")
+    check("craft profit: no row before the scan", #List(), 0)
+    local base = #ctx.tickers
+    ctx.fire("AUCTION_HOUSE_SHOW")
+    ctx.tickers[base + 1].fn()
+    ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 40001)
+    check("craft profit: a scanned price shows at once", #List() == 1 and List()[1].profit, 850)
+end
+
+do
+    local ctx = withPrices(loadTooltip(), {
+        [40001] = { madeBy("Potion", { min = 1, max = 1 }, 30001, 1, 3371, 1) },
+        [40002] = { madeBy("Shirt", { min = 1, max = 1 }, 2321, 1) },
+        [40003] = { madeBy("Robe", { min = 1, max = 1 }, 2321, 1, 30002, 1) },
+    }, {
+        [30001] = { price = 50, count = 1, at = 100000 },
+        [3371] = { price = 70, count = 1, at = 100000 },
+    })
+    check("tooltip vendor reagent: the vendor's lower price counts", ctx.text({ id = 40001 }),
+        "Tandem: auction prices / Craft cost: 54c each")
+    check("tooltip vendor reagent: reagents vendors all sell give a cost", ctx.text({ id = 40002 }),
+        "Tandem: auction prices / Craft cost: 1s 0c each")
+    check("tooltip vendor reagent: a vendor price alone makes no lower bound", ctx.text({ id = 40003 }), "")
+end
+
+-- The Auction House panel (craft icons U5, D1, D4). Loads the addon with C_AuctionHouse only: h.browse is what
+-- GetBrowseResults returns, h.gear[id] = { quality, itemLevel, classID, vendor price } the loaded item info, h.sent the
+-- requests sent, h.ready the throttle, h.full HasFullBrowseResults; materials 16204, 16203 and 14344 are priced.
+local function loadPanel(opts)
+    opts = opts or {}
+    local h = { browse = {}, gear = {}, sent = {}, loads = {}, ready = true, full = false, now = 5000000, prices = {} }
+    local ah = {
+        GetBrowseResults = function() return h.browse end,
+        SendBrowseQuery = function(q) h.sent[#h.sent + 1], h.query = "gear", q end,
+        RequestMoreBrowseResults = function() h.sent[#h.sent + 1] = "more" end,
+        HasFullBrowseResults = function() return h.full end,
+        IsThrottledMessageSystemReady = function() return h.ready end,
+        MakeItemKey = function(id) return { itemID = id } end,
+        SendSearchQuery = function(key) h.sent[#h.sent + 1] = "scan" .. key.itemID end,
+        GetNumCommoditySearchResults = function() return 1 end,
+        GetCommoditySearchResultInfo = function() return { unitPrice = h.unit, quantity = 9 } end,
+    }
+    for k, v in pairs(opts.ah or {}) do ah[k] = v or nil end
+    local env = {
+        GetRealmName = function() return "Realm" end,
+        time = function() return h.now end,
+        QueryAuctionItems = false,
+        AuctionHouseFrame = { name = "AuctionHouseFrame" },
+        Enum = { AuctionHouseFilter = { UncommonQuality = 8, RareQuality = 9, EpicQuality = 10 } },
+        C_AuctionHouse = ah,
+        C_Item = {
+            GetItemInfo = function(id)
+                local g = h.gear[id]
+                if g then
+                    return "Item" .. id, nil, g[1], g[2], 1, "t", "s", 1, "", "tex" .. id, g[4] or 1, g[3]
+                end
+            end,
+            GetItemNameByID = function(id) return "Item" .. id end,
+            RequestLoadItemDataByID = function(id) h.loads[#h.loads + 1] = id end,
+        },
+    }
+    for k, v in pairs(opts.env or {}) do env[k] = v end
+    local ctx = loadShaman({ env = env, locale = opts.locale })
+    h.ctx = ctx
+    function h.price(item, price, count)
+        ctx.addon.Store.SetPrice("Realm", item, { price = price, count = count or 5, at = h.now })
+    end
+    h.price(16204, 1000)
+    h.price(16203, 4000)
+    h.price(14344, 20000)
+    ctx.addon.Crafts.PriceItems = function() return h.recipes or {} end
+    ctx.addon.Crafts.RecipesMaking = function(item) return h.making and h.making[item] or {} end
+    ctx.addon.AuctionPrices.Queue = function() return h.queue or {} end
+    ctx.fire("PLAYER_LOGIN")
+    local base = #ctx.tickers
+    function h.open()
+        ctx.fire("AUCTION_HOUSE_SHOW")
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.name == "TandemVendorFlip" then h.panel = w end
+        end
+    end
+    function h.tick(seconds)
+        ctx.t = ctx.t + (seconds or 0.5)
+        for i = base + 1, #ctx.tickers do
+            if not ctx.tickers[i].cancelled then ctx.tickers[i].fn() end
+        end
+    end
+    function h.update(seconds) h.panel.scripts.OnUpdate(h.panel, seconds or 0.2) end
+    function h.click(b) b.scripts.OnClick(b) end
+    function h.rows()
+        local out = {}
+        for _, r in ipairs(h.panel.rows) do
+            if r.shown then out[#out + 1] = r.label.text .. " " .. r.profit.text end
+        end
+        return table.concat(out, " | ")
+    end
+    function h.log(what)
+        for _, line in ipairs(ctx.env.TandemDebug and ctx.env.TandemDebug.auction or {}) do
+            if line:find(what, 1, true) then return true end
+        end
+        return false
+    end
+    function h.named(name)
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.name == name then return w end
+        end
+    end
+    return h
+end
+
+local function result(item, price, listed, suffix)
+    return { itemKey = { itemID = item, itemLevel = 60, itemSuffix = suffix or 0 }, minPrice = price,
+        totalQuantity = listed or 1 }
+end
+
+-- An icon button: cropped icon, border, tooltip, disabled and selected states, count.
+do
+    local h = loadPanel()
+    local words, clicks = { "One" }, 0
+    local I = h.ctx.addon.AuctionIcon
+    local crop
+    local createTexture = WIDGET.CreateTexture
+    WIDGET.CreateTexture = function(...)
+        local t = createTexture(...)
+        t.SetTexCoord = function(_, ...) crop = { ... } end
+        return t
+    end
+    local b = I.Button({}, "TestIcon", { size = 26, icon = "INV_Misc_Coin_02", label = function() return words[1] end,
+        note = "Note", onClick = function() clicks = clicks + 1 end })
+    WIDGET.CreateTexture = createTexture
+    check("auction icon: a named square button, its icon from Interface\\Icons, cropped, in a border",
+        b.name .. " " .. b.width .. " " .. b.icon.texture .. " " .. table.concat(crop, ",") .. " "
+        .. tostring(b.icon.border.colorTexture ~= nil),
+        "TestIcon 26 Interface\\Icons\\INV_Misc_Coin_02 0.07,0.93,0.07,0.93 true")
+    b.scripts.OnEnter(b)
+    local first = h.ctx.tip.title
+    words[1] = "Two"
+    b.scripts.OnEnter(b)
+    check("auction icon: the tooltip reads its text at each hover, then the note", first .. " " .. h.ctx.tip.title
+        .. " " .. h.ctx.tip.lines[1].text, "One Two Note")
+    b:SetIconEnabled(false)
+    local off = tostring(b.enabled) .. tostring(b.icon.desaturated)
+    b:SetIconEnabled(true)
+    check("auction icon: disabled is desaturated", off .. " " .. tostring(b.enabled) .. tostring(b.icon.desaturated),
+        "falsetrue truefalse")
+    b:SetSelected(true)
+    local on = table.concat(b.icon.border.colorTexture, ",") .. " " .. b.alpha
+    b:SetSelected(false)
+    check("auction icon: selected is gold at full strength, else dim", on .. " " .. b.alpha, "1,0.82,0,1 1 0.55")
+    b:SetCountText("7")
+    local count = b.count.text
+    b:SetCountText(nil)
+    check("auction icon: the count shows and clears", count .. "/" .. b.count.text, "7/")
+    h.click(b)
+    check("auction icon: a click runs onClick", clicks, 1)
+    words[1] = nil
+    check("auction icon: a missing label does not raise", (pcall(b.scripts.OnEnter, b)), true)
+end
+
+-- The tabs, the rows and the empty lists.
+do
+    local h = loadPanel()
+    h.open()
+    local p = h.panel
+    check("auction panel: Disenchant is selected first, right of the AH frame", p.tabs.disenchant.alpha .. " "
+        .. p.tabs.craft.alpha .. " " .. p.tabs.vendor.alpha .. " " .. p.title.text .. " " .. p.points[1][3],
+        "1 0.55 0.55 Disenchant TOPRIGHT")
+    check("auction panel: no gear seen says to press Find gear", p.summary.text .. h.rows(),
+        "Press Find gear to look for weapons and armour")
+    h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 }, [702] = { 1, 60, 4 }, [703] = { 3, 60, 4 },
+        [704] = { 2, 20, 4 }, [16204] = { 1, 1, 7 } }
+    -- 700 and 701 are worth 31s 58c, 703 1g 89s 05c, 704's materials have no price.
+    h.browse = { result(700, 1000, 3), result(701, 4000), result(702, 1), result(703, 8905), result(704, 100) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel: gear that pays off best first, one without prices below with a ?", h.rows(),
+        "Item703 +1g 0s 0c | Item700 +21s 58c | Item704 ?")
+    check("auction panel: the summary counts the sure ones", p.summary.text, "2 pay off, best +1g 0s 0c")
+    local row = p.rows[2]
+    check("auction panel: a row has the item's icon, a quality border and name, and a green profit",
+        row.icon.texture .. " " .. rgb(row.icon.border.colorTexture) .. " " .. rgb(row.label.textColor) .. " "
+        .. rgb(row.profit.textColor), "tex700 0.12,1.00,0.00 0.12,1.00,0.00 0.10,1.00,0.10")
+    check("auction panel: an unsure row is grey", rgb(p.rows[3].label.textColor) .. " "
+        .. rgb(p.rows[3].profit.textColor), "0.62,0.62,0.62 0.62,0.62,0.62")
+    check("auction panel: the name ends where the profit starts", row.label.points[2][1] .. " "
+        .. tostring(row.label.points[2][2] == row.profit) .. " " .. row.label.points[2][3], "RIGHT true LEFT")
+    row.scripts.OnEnter(row)
+    check("auction panel: the row's tooltip gives buyout, value, profit, listings and materials",
+        h.ctx.tip.title .. " / " .. texts(h.ctx.tip):match("^.- / .- / .- / .- / .- / .-%f[/]"),
+        "Item700 / Buyout 10s 0c / Materials sell for 31s 58c after the cut / Profit 21s 58c / 3 listed / "
+        .. "Expected materials: /   Item16204 ×1.12  10s 0c ")
+    h.price(16204, 1000, 1)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.open()
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel: a row resting on few listings is grey", rgb(p.rows[2].profit.textColor), "0.62,0.62,0.62")
+
+    h.click(p.tabs.craft)
+    check("auction panel: the craft tab without recipes says to open the professions", p.title.text .. " "
+        .. p.summary.text .. " " .. tostring(p.find.shown) .. " " .. h.rows(),
+        "Craft Open each profession window once to read your recipes false ")
+    h.click(p.tabs.vendor)
+    check("auction panel: the vendor tab as before, with Scan all greyed out here", p.summary.text .. " "
+        .. tostring(p.scan.shown) .. " " .. tostring(p.scan.enabled), "No flips in this list true false")
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.open()
+    check("auction panel: the tab picked holds at the next visit, the gear seen does not", p.title.text, "Vendor flip")
+    h.click(p.tabs.disenchant)
+    check("auction panel: a new visit starts without gear", h.rows(), "")
+end
+
+-- The craft tab.
+do
+    local h = loadPanel()
+    local function recipe(name, reagent, yield)
+        return { { recipe = 1, name = name, profession = "Tailoring", yield = yield and { min = yield, max = yield },
+            reagents = { { item = reagent, count = 1 } } } }
+    end
+    h.making = { [40001] = recipe("Sure", 30001, 1), [40002] = recipe("Guess", 30001),
+        [40003] = { { recipe = 2, name = "Gap", profession = "Tailoring", yield = { min = 1, max = 1 },
+            reagents = { { item = 30001, count = 1 }, { item = 30002, count = 1 } } } } }
+    h.recipes = { 40001, 40002, 40003 }
+    h.gear = { [40001] = { 3, 1, 4 } }
+    h.price(30001, 100)
+    h.open()
+    h.click(h.panel.tabs.craft)
+    check("auction panel craft: recipes known but none pays off", h.panel.summary.text,
+        "No recipe pays off at the prices known now")
+    h.price(40001, 1000)
+    h.price(40002, 800)
+    h.price(40003, 500)
+    h.ctx.t = h.ctx.t + 60
+    h.update()
+    check("auction panel craft: a rebuilt list shows by itself; an unknown yield is marked ~, a gap ?", h.rows(),
+        "Item40001 +8s 50c | Guess ~+6s 60c | Gap +3s 75c ?")
+    check("auction panel craft: an unknown yield is grey", rgb(h.panel.rows[2].profit.textColor), "0.62,0.62,0.62")
+    local before = dump(h.ctx.addon.CraftProfit.List())
+    h.panel.rows[1].scripts.OnEnter(h.panel.rows[1])
+    check("auction panel craft: the row's tooltip", h.ctx.tip.title .. " / " .. texts(h.ctx.tip),
+        "Item40001 / Sure / Reagents cost 1s 0c / Sells for 9s 50c after the cut / Profit 8s 50c / 5 listed")
+    h.panel.rows[3].scripts.OnEnter(h.panel.rows[3])
+    h.update()
+    check("auction panel craft: CraftProfit's list is not changed", dump(h.ctx.addon.CraftProfit.List()), before)
+    h.gear[40002] = { 2, 1, 4 }
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED", 40002, true)
+    h.update()
+    check("auction panel craft: a name that arrives late replaces the recipe's", h.panel.rows[2].label.text,
+        "Item40002")
+end
+
+-- Item info, prices and further pages that arrive late.
+do
+    local h = loadPanel()
+    h.open()
+    h.browse = { result(700, 1000), result(701, 2000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel late: items without info are counted as being read", h.panel.summary.text,
+        "Reading 2 items...")
+    local draws, setText = 0, h.panel.summary.SetText
+    h.panel.summary.SetText = function(w, text) draws = draws + 1; setText(w, text) end
+    h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 } }
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED", 700, true)
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED", 701, true)
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED")
+    h.update(0.1)
+    local early = draws
+    h.update(0.1)
+    check("auction panel late: many infos make one redraw", early .. " " .. draws .. " " .. h.rows(),
+        "0 1 Item700 +21s 58c | Item701 +11s 58c")
+    h.update()
+    check("auction panel late: nothing new draws nothing", draws, 1)
+
+    h.browse[3] = result(703, 100, 1)
+    local loads = #h.loads
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { h.browse[3] })
+    h.gear[703] = { 3, 60, 4 }
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED", 703, true)
+    h.update()
+    check("auction panel late: an ADDED page joins the rows", h.rows():match("^[^|]+"), "Item703 +1g 88s 5c ")
+    check("auction panel late: its item was requested", #h.loads > loads, true)
+    local S, sampled = h.ctx.addon.Store, 0
+    local record = h.ctx.addon.AuctionPrices.Record
+    h.ctx.addon.AuctionPrices.Record = function(...) sampled = sampled + 1; return record(...) end
+    check("auction panel late: an ADDED page feeds the price history", S.History("Realm", 703)[1].price, 100)
+    h.browse[4] = result(705, 100, 1)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+    check("auction panel late: ADDED without its list reads only the new results", sampled .. " "
+        .. S.History("Realm", 705)[1].price, "1 100")
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED", 705, false)
+    loads = #h.loads
+    h.update()
+    check("auction panel late: an item that fails to load is not asked again", #h.loads, loads)
+    check("auction panel late: the same item with another suffix is its own row", (function()
+        h.browse = { result(700, 1000, 1, 1), result(700, 1500, 1, 2) }
+        h.ctx.fire("AUCTION_HOUSE_CLOSED")
+        h.open()
+        h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        return h.rows()
+    end)(), "Item700 +21s 58c | Item700 +16s 58c")
+
+    -- A price the scan saves re-values the gear that yields it.
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16204 }
+    h.open()
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.tick()
+    h.unit = 2000
+    h.ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 16204)
+    local stale = h.rows()
+    h.update()
+    check("auction panel late: a scanned material price re-values the rows at the next redraw", stale .. " > "
+        .. h.rows(), "Item700 +21s 58c | Item700 +16s 58c > Item700 +32s 27c | Item700 +27s 27c")
+
+    -- A vendor price that arrives late.
+    h.click(h.panel.tabs.vendor)
+    h.browse = { result(710, 40, 2) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local none = h.rows()
+    h.gear[710] = { 1, 5, 4, 100 }
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED", 710, true)
+    h.update()
+    check("auction panel late: a flip shows once the vendor price is known", none .. ">" .. h.rows(),
+        ">Item710 ×1 +60c")
+end
+
+-- Find gear: one request per click, held scan, limit, failure, throttle, the player's own search.
+do
+    local h = loadPanel()
+    local function title(b)
+        b.scripts.OnEnter(b)
+        return h.ctx.tip.title
+    end
+    local VF = h.ctx.addon.VendorFlip
+    check("find gear: nothing is sent while the AH is closed", tostring(VF.Find()) .. " " .. #h.sent, "false 0")
+    h.open()
+    local find = h.panel.find
+    h.click(find)
+    check("find gear: a click sends one query for green to epic weapons and armour", table.concat(h.sent, " ") .. " "
+        .. dump(h.query), "gear " .. dump({ searchString = "", sorts = {}, filters = { 8, 9, 10 },
+        itemClassFilters = { { classID = 2 }, { classID = 4 } } }))
+    check("find gear: the button waits with it", tostring(find.enabled) .. " " .. h.panel.summary.text,
+        "false Searching...")
+    h.click(find)
+    check("find gear: a second click while it is unanswered sends nothing", #h.sent, 1)
+    h.gear = { [700] = { 2, 60, 4 } }
+    h.browse = { result(700, 1000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("find gear: then the button finds more", tostring(find.enabled) .. " " .. title(find) .. " " .. h.rows(),
+        "true Find more Item700 +21s 58c")
+    h.click(find)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {})
+    h.click(find)
+    check("find gear: each further click asks for one page", table.concat(h.sent, " "), "gear more more")
+    h.full = true
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {})
+    check("find gear: all pages read, it starts over", title(find), "Find gear")
+    h.click(find)
+    check("find gear: with a new query", h.sent[4], "gear")
+    h.full = false
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.browse = { result(701, 1000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("find gear: the player's own search starts it over", title(find), "Find gear")
+    h.click(find)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_FAILURE")
+    check("find gear: a failed browse frees the button", tostring(find.enabled) .. " " .. title(find) .. " "
+        .. tostring(h.log("flip: find failed")), "true Find gear true")
+    h.click(find)
+    h.ctx.t = h.ctx.t + VF.FIND_LIMIT
+    h.update()
+    check("find gear: so does the time limit", tostring(find.enabled) .. " " .. tostring(h.log("flip: find timeout")),
+        "true true")
+    h.ready = false
+    local n = #h.sent
+    h.click(find)
+    check("find gear: a click while the throttle is not ready is ignored and says so", (#h.sent - n) .. " "
+        .. h.panel.summary.text .. " " .. tostring(h.log("flip: find not ready")),
+        "0 The Auction House is busy: click again true")
+    h.ctx.t = h.ctx.t + 3
+    h.update()
+    check("find gear: the notice goes away", h.panel.summary.text, "1 pay off, best +21s 58c")
+    h.ready = true
+    h.ctx.env.C_AuctionHouse.SendBrowseQuery = function() error("boom") end
+    check("find gear: a raising client is logged, not raised", dump({ pcall(VF.Find) }) .. " "
+        .. tostring(h.log("flip: find error")) .. " " .. tostring(find.enabled), dump({ true, false }) .. " true true")
+end
+
+-- Find gear against the price scan: held while the browse is unanswered, never the click path.
+do
+    local h = loadPanel()
+    h.queue = { 16203, 16204 }
+    h.open()
+    h.tick()
+    check("find and scan: the scan has a query out", table.concat(h.sent, " "), "scan16203")
+    h.tick(1)
+    h.click(h.panel.find)
+    h.tick(8)
+    check("find and scan: held, the scan neither times out nor sends", table.concat(h.sent, " ") .. " "
+        .. tostring(h.log("timeout")), "scan16203 gear false")
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.tick(3)
+    check("find and scan: the held time does not count", h.log("timeout"), false)
+    h.tick(2)
+    h.tick()
+    check("find and scan: a query the browse cost its answer is sent again from the timer", table.concat(h.sent, " ")
+        .. " " .. tostring(h.log("timeout 16203 held")) .. " " .. tostring(h.log("path click")),
+        "scan16203 gear scan16203 true false")
+    h.unit = 5
+    h.click(h.panel.find)
+    h.ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 16203)
+    h.tick()
+    check("find and scan: a scan result during the hold is saved, the next query waits",
+        h.ctx.addon.AuctionPrices.Price(16203).price .. " " .. #h.sent, "5 4")
+    h.tick(10)
+    check("find and scan: an unanswered browse frees the scan at its limit", h.sent[5], "scan16204")
+    h.tick(5)
+    local b = h.named("TandemAuctionScanButton")
+    check("find and scan: a query no browse overlapped still ends the timer path", tostring(h.log("path click")) .. " "
+        .. tostring(b.shown) .. " " .. b.count.text, "true true 1")
+    h.update()
+    h.click(h.panel.find)
+    local n = #h.sent
+    h.click(b)
+    check("find and scan: Scan next sends nothing while held", #h.sent - n, 0)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.open()
+    h.tick()
+    check("find and scan: closing the AH ends the hold", #h.sent - n, 1)
+end
+
+-- UPDATED fired twice for one search, or in place of ADDED, does not start Find over; another list does.
+do
+    local h = loadPanel()
+    h.open()
+    local find = h.panel.find
+    local function title()
+        find.scripts.OnEnter(find)
+        return tostring(find.enabled) .. " " .. h.ctx.tip.title
+    end
+    local function updated(...)
+        h.browse = { ... }
+        h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    end
+    h.click(find)
+    updated(result(700, 100), result(701, 100))
+    updated(result(700, 100), result(701, 100))
+    check("find updated: a second UPDATED for the same search keeps Find more", title(), "true Find more")
+    h.click(find)
+    updated(result(700, 100), result(701, 100))
+    check("find updated: the same list again does not answer a further page", title(), "false Find more")
+    updated(result(700, 100), result(701, 100), result(702, 100))
+    check("find updated: a grown one does", title() .. " " .. #h.ctx.addon.Store.History("Realm", 702),
+        "true Find more 1")
+    h.click(find)
+    h.browse[4] = result(703, 100)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { h.browse[4] })
+    updated(unpack(h.browse))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { h.browse[4] })
+    updated(unpack(h.browse))
+    check("find updated: UPDATED and ADDED for one page, in either order, keep it too",
+        title() .. " " .. table.concat(h.sent, " "),
+        "true Find more gear more more")
+    h.click(find)
+    updated(result(700, 100), result(709, 100), result(702, 100), result(704, 100), result(705, 100))
+    check("find updated: another list, though longer, is the player's", title(), "true Find gear")
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.open()
+    h.click(find)
+    updated()
+    updated()
+    check("find updated: an empty answer, fired twice, stays an answer", h.panel.summary.text,
+        "None of the 0 items seen pays off")
+end
+
+-- The AH frame appears only after AUCTION_HOUSE_SHOW: a frame later, with the scan's icon, or with the next list.
+do
+    local after = {}
+    local function late(env)
+        after = {}
+        local h = loadPanel({ env = env })
+        h.frame = h.ctx.env.AuctionHouseFrame
+        h.ctx.env.AuctionHouseFrame = nil
+        h.queue = { 16203, 16204 }
+        h.open()
+        h.ctx.env.AuctionHouseFrame = h.frame
+        return h
+    end
+    local h = late()
+    h.tick()
+    h.tick(5)
+    h.panel = h.named("TandemVendorFlip")
+    check("late AH frame: the scan's timer dying brings the panel up with Scan next on it", tostring(h.panel.shown)
+        .. " " .. tostring(h.named("TandemAuctionScanButton").parent == h.panel) .. " "
+        .. tostring(h.named("TandemAuctionScanButton").shown), "true true true")
+    h.click(h.panel.find)
+    h.ctx.t = h.ctx.t + 10
+    h.update()
+    check("late AH frame: that panel updates itself", h.log("flip: find timeout"), true)
+
+    h = late({ C_Timer = { NewTicker = function() end,
+        After = function(delay, fn) after[#after + 1] = { delay, fn } end } })
+    local retries = 0
+    for _, a in ipairs(after) do
+        if a[1] == 0 then
+            retries = retries + 1
+            a[2]()
+        end
+    end
+    h.panel = h.named("TandemVendorFlip")
+    check("late AH frame: it is looked for again one frame later", tostring(retries > 0) .. " "
+        .. tostring(h.panel and h.panel.shown), "true true")
+    local buttons = 0
+    for _, w in ipairs(h.ctx.ui.widgets) do
+        buttons = buttons + (w.name == "TandemAuctionScanButton" and 1 or 0)
+    end
+    check("late AH frame: with the ticker refused Scan next comes with it, once", buttons .. " "
+        .. tostring(h.named("TandemAuctionScanButton").shown), "1 true")
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    for _, a in ipairs(after) do
+        if a[1] == 0 then a[2]() end
+    end
+    check("late AH frame: a retry after the close shows nothing", h.panel.shown, false)
+end
+
+-- Values are kept between browse events, info that never arrives is given up, item keys and history samples.
+do
+    local h = loadPanel()
+    h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 } }
+    h.open()
+    local D, AP = h.ctx.addon.Disenchant, h.ctx.addon.AuctionPrices
+    local valued, trusted, Value, Trusted = 0, 0, D.Value, AP.Trusted
+    D.Value = function(...) valued = valued + 1; return Value(...) end
+    AP.Trusted = function(...) trusted = trusted + 1; return Trusted(...) end
+    h.browse = { result(700, 1000), result(701, 1000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel values: each material's price is read once for all gear", valued .. " " .. trusted, "2 3")
+    h.browse[3] = result(702, 5)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { h.browse[3] })
+    check("auction panel values: a further page values only its own gear", valued .. " " .. trusted, "3 3")
+    h.browse = { result(16204, 10, 9) }
+    h.now = h.now + 3600
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel values: a browsed material re-values the gear that yields it, reading only its price",
+        valued - 3 .. " " .. trusted - 3, "3 1")
+end
+
+do
+    local h = loadPanel()
+    local VF = h.ctx.addon.VendorFlip
+    h.open()
+    h.browse = { result(700, 1000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local loads = #h.loads
+    h.update(VF.RETRY)
+    check("auction panel retry: info that did not arrive is asked for again", #h.loads - loads .. " "
+        .. h.panel.summary.text, "1 Reading 1 items...")
+    for _ = 1, 20 do h.update(VF.RETRY) end
+    check("auction panel retry: a few times, then it is given up", #h.loads - loads .. " " .. h.panel.summary.text,
+        VF.RETRIES .. " None of the 1 items seen pays off")
+    h.gear[700] = { 2, 60, 4 }
+    h.ctx.fire("GET_ITEM_INFO_RECEIVED", 700, true)
+    h.update()
+    check("auction panel retry: info that arrives after all still counts", h.rows(), "Item700 +21s 58c")
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.gear = {}
+    h.open()
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.gear[700] = { 2, 60, 4 }
+    h.update(VF.RETRY)
+    check("auction panel retry: info that came without its event is found", h.rows(), "Item700 +21s 58c")
+end
+
+do
+    local names = {}
+    local h = loadPanel({ ah = { GetItemKeyInfo = function(key)
+        return names[key.itemSuffix] and { itemName = names[key.itemSuffix] }
+    end } })
+    h.gear = { [700] = { 2, 60, 4 } }
+    h.open()
+    check("auction panel keys: the item key event registers", h.ctx.frame.registered.ITEM_KEY_ITEM_INFO_RECEIVED, true)
+    h.browse = { result(700, 1500, 2, 1), result(700, 1000, 3, 2), result(700, 1200, 4, 3) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local sample = h.ctx.addon.Store.History("Realm", 700)
+    check("history: the keys of one item make one sample, the lowest price and all listings",
+        #sample .. " " .. sample[1].price .. " " .. sample[1].count, "1 1000 9")
+    names[2] = "Cloak of the Owl"
+    h.ctx.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 700)
+    local before = h.panel.rows[1].label.text
+    h.update()
+    check("auction panel keys: a suffix name that arrives late shows at the next redraw", before .. " > "
+        .. h.panel.rows[1].label.text, "Item700 > Cloak of the Owl")
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(700, 2000, 5, 4) })
+    sample = h.ctx.addon.Store.History("Realm", 700)
+    check("history: a dearer key on a further page keeps the list's lowest price", #sample .. " " .. sample[1].price
+        .. " " .. sample[1].count, "1 1000 14")
+end
+
+-- Clients missing parts: no Enum, throttle, further pages, browse query or browse events; nothing raises.
+do
+    local h = loadPanel({ env = { Enum = false }, ah = { IsThrottledMessageSystemReady = false,
+        RequestMoreBrowseResults = false, HasFullBrowseResults = false } })
+    h.open()
+    h.click(h.panel.find)
+    check("auction panel degraded: no filter names send none", #h.query.filters, 0)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.click(h.panel.find)
+    check("auction panel degraded: without further pages each click is a new query", table.concat(h.sent, " "),
+        "gear gear")
+
+    h = loadPanel({ ah = { SendBrowseQuery = false, GetBrowseResults = false } })
+    h.open()
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED")
+    h.panel.find.scripts.OnEnter(h.panel.find)
+    check("auction panel degraded: without a browse query Find is greyed out and the list says to search",
+        tostring(h.panel.find.enabled) .. " " .. h.panel.summary.text .. " " .. h.ctx.tip.lines[1].text .. " "
+        .. tostring(h.log("error")),
+        "false Search the Auction House for weapons and armour Not offered by this Auction House false")
+
+    -- The AH frame may appear after the open event.
+    h = loadPanel()
+    local frame = h.ctx.env.AuctionHouseFrame
+    h.ctx.env.AuctionHouseFrame = nil
+    h.open()
+    h.ctx.env.AuctionHouseFrame = frame
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.panel = h.named("TandemVendorFlip")
+    check("auction panel degraded: a late AH frame still gets the panel", h.panel and h.panel.shown, true)
+end
+
+-- The legacy list feeds the disenchant tab too; the probe icon sits in the header beside the others.
+do
+    local rows = { { 700, "Cloak of the Owl", 1, 1000 }, { 700, "Cloak of the Owl", 1, 900 }, { 700, "Cloak", 1, 0 } }
+    local h = loadPanel({ env = { C_AuctionHouse = false, AuctionHouseFrame = false,
+        AuctionFrame = { name = "AuctionFrame" }, QueryAuctionItems = function() end,
+        GetNumAuctionItems = function() return #rows end,
+        GetAuctionItemInfo = function(_, i)
+            local r = rows[i]
+            local out = { r[2], "icon", r[3] }
+            out[10], out[17] = r[4], r[1]
+            return unpack(out, 1, 17)
+        end } })
+    h.gear = { [700] = { 2, 60, 4 } }
+    h.ctx.run("debug on")
+    h.open()
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction panel legacy: gear in the list is valued at its lowest buyout", h.rows(),
+        "Cloak of the Owl +22s 58c")
+    local probe
+    for _, w in ipairs(h.ctx.ui.widgets) do
+        if w.label == "Tandem probe" then probe = w end
+    end
+    check("auction panel: the probe icon is in the header, third from the right", tostring(probe.parent == h.panel)
+        .. " " .. probe.points[1][1] .. " " .. probe.points[1][4], "true TOPRIGHT -70")
+end
+
+-- zhTW: every text of the panel is translated.
+do
+    local h = loadPanel({ locale = "zhTW" })
+    h.open()
+    local p = h.panel
+    local out = {}
+    for _, b in ipairs({ p.tabs.disenchant, p.tabs.craft, p.tabs.vendor, p.find, p.scan }) do
+        b.scripts.OnEnter(b)
+        out[#out + 1] = h.ctx.tip.title
+        check("zhTW auction panel: the note of " .. h.ctx.tip.title, h.ctx.tip.lines[1].text:find("^%a") == nil, true)
+    end
+    check("zhTW auction panel: the icons' names", table.concat(out, " "), "拆解 製造 賣店套利 尋找裝備 全掃冷卻中")
+    local missing = {}
+    for _, file in ipairs({ "VendorFlip", "AuctionPrices", "AuctionProbe" }) do
+        local f = assert(io.open(addonDir .. file .. ".lua"))
+        for key in f:read("*a"):gmatch('L%["(.-)"%]') do
+            if rawget(h.ctx.addon.L, key) == nil then missing[#missing + 1] = key end
+        end
+        f:close()
+    end
+    check("zhTW auction panel: no text is left in English", table.concat(missing, " | "), "")
 end
 
 if failures > 0 then

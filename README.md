@@ -5,19 +5,22 @@
 English | [繁體中文](README.zh-TW.md)
 
 Tandem is a World of Warcraft addon that tells you when an item beats what you wear. It judges each item in your bags,
-in the loot window and among quest rewards from what the client says about it right now: its slot, required level, armor
-or weapon type, tooltip requirements and stats, weighted for your class and talent tree. An upgrade gets a red border
-and a green up arrow on its bag or loot button, one line in chat and a green line in its tooltip. A reagent's tooltip
-lists the learned recipes that use it, per profession, with your bag counts. When the Auction House opens, Tandem reads
-the prices of your recipes' items, and their tooltips then show the sale price, the craft cost and the net after the AH
-cut. Tandem also marks the best quest reward choice and flags out-of-date spell ranks on your action bars. On request it
-arranges your screen around the action bars, with an XP bar, a bag row, a craft button, a mute button, an eat and drink
-button, a map info line and, for a Shaman, a weapon enchant proc rate. It pins WoW Forever's Library Books your level
-reaches on the world map and tells you in chat when you pass one, and it tells you when a bag item with a long cooldown
-can be used again. It never acts for the player: it only advises, and it saves nothing but your own stat weights, what
-your class trainer teaches, its layout state and mode, your class macro pick, what your craft button can make and its
-pick, your learned recipes and their reagents, your weapon enchant proc counts, when your bag items' long cooldowns end,
-the auction prices it read and whether book hints are on.
+in the loot window and among quest rewards from what the client says about it right now: its slot, required level,
+armor or weapon type, tooltip requirements and stats, weighted for your class and talent tree. An upgrade gets a red
+border and a green up arrow on its bag or loot button, one line in chat and a green line in its tooltip. A reagent's
+tooltip lists the learned recipes that use it, per profession, with your bag counts. When the Auction House opens,
+Tandem reads the prices of your recipes' items and of disenchant materials: tooltips then show the sale price, the
+craft cost and the net after the AH cut, and what disenchanting a piece of gear is worth, while a panel beside the
+window lists the gear, recipes and listings that pay off. Tandem also marks the best quest reward choice and flags
+out-of-date spell ranks on your action bars. On request it arranges your screen around the action bars, with an XP
+bar, a bag row, a craft button, a mute button, an eat and drink button, a map info line and, for a Shaman, a weapon
+enchant proc rate. It pins WoW Forever's Library Books your level reaches on the world map and tells you in chat when
+you pass one, and it tells you when a bag item with a long cooldown can be used again. It only advises and never acts
+for the player, with one exception: on the classic Auction House list, a click on a `Vendor flip` row of the panel
+buys that listing. It saves nothing but your own stat weights, what your class trainer teaches, its layout state and
+mode, your class macro pick, what your craft button can make and its pick, your learned recipes and their reagents,
+your weapon enchant proc counts, when your bag items' long cooldowns end, the auction and vendor prices it read and
+whether book hints are on.
 
 ## Install
 
@@ -276,9 +279,9 @@ Linen Bandage: Linen Cloth 4/1
 - A reagent the client has not loaded yet shows as `item <id>` until it has.
 - Any quality of a reagent counts as that reagent, but only the first one listed is counted in your bags.
 
-Once the Auction House has been scanned, the same tooltips also show the [auction prices](#auction-prices): for an item
-one of your recipes makes, its sale price, its craft cost and the net after the AH cut; for any other priced item,
-such as a reagent, its price.
+Once the Auction House has been scanned, the same tooltips also show the [auction prices](#auction-prices): for an
+item one of your recipes makes, its sale price, its craft cost and the net after the AH cut; for any other priced
+item, such as a reagent, its price; and for gear, its [disenchant value](#disenchant-value).
 
 ### Quest reward pick
 
@@ -447,8 +450,8 @@ The Hearthstone's one-hour cooldown is not long enough to count.
 ## Auction prices
 
 Open the Auction House and Tandem looks up the price of every item your learned recipes make or use, other qualities
-of a reagent included. Then hover one of those items, out of combat, wherever the
-[item tooltip](#item-tooltip) works:
+of a reagent included, and of every material disenchanting can yield, whatever your professions. Then hover one of
+those items, out of combat, wherever the [item tooltip](#item-tooltip) works:
 
 ```text
 Tandem: auction prices
@@ -460,11 +463,11 @@ Net after the 5% cut: 69s 0c each
 - `Sale` is the lowest buyout per item on the AH, the second lowest after `next`, the number of listings seen and how
   long ago they were read (`min`, `h` or `d`). An item with no listing reads `none listed (<age> ago)`.
 - `Craft cost` is what the reagents of your cheapest recipe for the item cost, divided by the number of items one
-  craft makes. Each reagent is priced at its lowest buyout, or at another quality's when that is cheaper. When a
-  reagent has no price yet the amount is a lower bound, `≥ <amount> (?)`; when a craft makes a varying number of
-  items it is `per craft` instead of `each`; when the number it makes is not known yet it counts as one and the line
-  ends in `(yield ?)`. A recipe's yield is read when its profession window opens, so open each profession once after
-  updating Tandem.
+  craft makes. Each reagent is priced at its lowest buyout, at another quality's or at the [vendor's
+  price](#vendor-prices), whichever is lowest. When a reagent has no price yet the amount is a lower bound,
+  `≥ <amount> (?)`; when a craft makes a varying number of items it is `per craft` instead of `each`; when the number
+  it makes is not known yet it counts as one and the line ends in `(yield ?)`. A recipe's yield is read when its
+  profession window opens, so open each profession once after updating Tandem.
 - `Net after the 5% cut` is the sale price less the AH's 5 % cut, less the craft cost: green when you make a profit,
   red when you lose. It shows only when both prices are known per item.
 - Any other item with a price, such as a reagent, gets one line instead:
@@ -474,15 +477,88 @@ Net after the 5% cut: 69s 0c each
 Tandem asks the AH about one item at a time, as fast as the AH lets it: first the items with no price, then the
 oldest. A price less than an hour old is not asked again, and closing the AH stops the scan until the next visit.
 Only the first 50 listings of an item are read. Prices are kept per realm, so they outlast a `/reload` and are shared
-by your characters on that realm. Tandem only reads: it never bids, buys or posts.
+by your characters on that realm. The scan only reads: it never bids, buys or posts.
 
-If the AH gives no answer to a query within 5 seconds, Tandem stops asking on its own for the rest of that visit
-and shows a `Scan next (N)` button at the top right of the AH window, `N` being the items left: each click asks
-about the next one. An item whose name the client has not loaded yet is skipped for that visit.
+If the AH gives no answer to a query within 5 seconds, Tandem stops asking on its own for the rest of that visit and
+shows a `Scan next (N)` icon, a pocket watch, in the header of the [Auction House panel](#auction-house-panel), `N`
+being the items left, also shown on the icon: each click asks about the next one. An item whose name the client has
+not loaded yet is skipped for that visit.
 
 It needs the `Auction prices` line of [`/tandem check`](#tandem-check), and the AH's own query API, either the classic
 list or the newer item search; with neither nothing is scanned. Every step of the scan is written to
 `TandemDebug.auction`, with debug on or off. Not yet verified in game.
+
+### Vendor prices
+
+Threads, dyes, vials and other common supplies count at what a vendor charges when that is less than the AH asks, or
+when the AH has none. Tandem starts from a built-in list of such prices. Each merchant you open then replaces them
+with the prices it shows, for every item it sells for money only and in unlimited stock. The last price seen is kept,
+so it may include a reputation discount.
+
+### Disenchant value
+
+The tooltip of a green, blue or epic weapon or piece of armor gets one more line, whether or not you are an enchanter:
+
+```text
+Disenchant: ~12s 50c
+```
+
+It is what the materials are expected to sell for: each material's chance times its average count times its price,
+added up, less the AH's 5% cut. A material's price is its lowest buyout or its median of the last 7 days, whichever is
+lower, so one dear listing does not raise the value.
+
+- `Disenchant: ≥ <amount> (?)` is a lower bound: a material with a chance of 15% or more has no price yet.
+- The line is grey when it is a lower bound, or when at least 15% of the value rests on prices from fewer than 3
+  listings or read more than a day ago. It does not show while no material has a price.
+- The chances and counts are the classic (1.12) ones, by quality, weapon or armor, and item level. The client does not
+  tell them, so they are a fixed table, and WoW Forever's own may differ.
+- It is an average: a single item can yield less.
+- Some gear cannot be disenchanted yet still gets a value: Tandem does not check that, nor whether your Enchanting
+  skill is high enough.
+
+### Auction House panel
+
+While the Auction House is open, a panel beside its window lists what pays off. Three icons at its top left pick the
+list; the name of the one shown stands below them, with a summary such as `3 pay off, best +1g 20s 0c`:
+
+| Tab           | Lists                                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| `Disenchant`  | Gear whose [materials](#disenchant-value) sell for more than its lowest buyout                       |
+| `Craft`       | Your learned recipes whose item sells for more than its reagents cost, by the item's cheapest recipe |
+| `Vendor flip` | Listings whose buyout is less than a vendor pays for them                                            |
+
+Each row shows the item's icon in a border of its quality's color, its name and the profit, the best first, 12 rows at
+most. Hover a row for the prices behind the profit and, for gear, the expected materials.
+
+- The profit of `Disenchant` and `Craft` is after the AH's 5% cut. `Craft` takes the lower of the lowest buyout and
+  the 7-day median as the sale price, and what the reagents cost now as the cost. A recipe that makes a varying number
+  of items is left out.
+- A grey row rests on few listings or an old price. A grey row whose profit ends in `?` misses a price, so its profit
+  is not certain; these stand below the others. A `~` before a craft's profit means the number it makes is unknown and
+  counts as one.
+- `Disenchant` and `Vendor flip` judge the lists the AH window shows, your own searches included; `Disenchant`
+  remembers the gear seen until you close the AH.
+- `Find gear`, the spyglass at the top right of `Disenchant`, asks the AH for one page of green or better weapons and
+  armor per click. It reads `Find more` while there are further pages; repeating the same search keeps it so, and only
+  a different list turns it back to `Find gear`. The price scan waits meanwhile. When the summary says
+  `The Auction House is busy: click again`, do so. It needs the newer AH; on the classic list the icon is grey, so
+  search for weapons and armor yourself.
+- `Scan all`, the spyglass of `Vendor flip`, reads every listing at once on the classic list, which the server allows
+  about every 15 minutes; until then, and on the newer AH, the icon is grey.
+
+An empty list says what to do or why it is empty: `Press Find gear to look for weapons and armour`,
+`Search the Auction House for weapons and armour`, `Open each profession window once to read your recipes`,
+`No recipe pays off at the prices known now` or `No flips in this list`. `Reading <n> items...` means the client has
+not sent the info of some gear yet: Tandem asks for it again every 3 seconds, 5 times, then gives up, and with nothing
+else to list the line becomes `None of the <n> items seen pays off`. Info that arrives later still counts.
+
+On the newer AH (`C_AuctionHouse`) the panel never buys: a click on a row does nothing, so buy the item in the Auction
+House list. On the classic list a click on a `Vendor flip` row buys that listing at its buyout at once, without asking
+again, if the listing is still there; rows of the other two tabs do nothing.
+
+While the [debug log](#debug-log) records, the header also has a `Tandem probe` icon, a developer's tool that sends a
+test query now and another 3 seconds later. The panel needs the same `Auction prices` line as the scan. Not yet
+verified in game.
 
 ## Target distance
 
@@ -843,8 +919,8 @@ above it opens an upward list of up to 10 entries you can make:
 - The camp recipes you have learned, read while that profession's window is open: Leatherworking's Camp Tent, First
   Aid's First Aid Kit, Cooking's Basic Campfire, and any recipe making an item in Forever's camp item block (IDs
   279900-279999); a profession's other recipes are left out. A left click casts the profession, which opens its
-  window; the next left click, out of combat with that window open, crafts one. A recipe you unlearn, or whose
-  profession you drop, leaves the list.
+  window; the next left click, out of combat with that window open, crafts one. A recipe you unlearn leaves the
+  list the next time that window opens.
 
 Only items you can use (with a use effect, or a consumable) are listed, never an item enhancement such as an armor kit:
 the pick first, then the most recently made, then by name. Click a row: a left click makes that entry, a right click
@@ -993,10 +1069,11 @@ tainted the action; `off` sets it back to `0`.
 Every Lua error raised while it records is kept in `errors` (the last 20) with its message, call stack and local
 variables, and then shown by the client as before.
 
-The [auction price](#auction-prices) scan keeps its own trace in `auction`, the last 400 lines, written whether
-recording is on or off: the AH API used, whether queries go out on a timer or by click, each item asked about, each
-result with its row count and lowest price, each timeout, the end of the scan and any action the client blocked for
-Tandem.
+The [auction price](#auction-prices) scan and the [Auction House panel](#auction-house-panel) keep their own trace in
+`auction`, the last 400 lines, written whether recording is on or off: the AH API used, whether queries go out on a
+timer or by click, each item asked about, each result with its row count and lowest price, each timeout, the end of
+the scan and any action the client blocked for Tandem; and, in lines starting with `flip:`, each list the panel read,
+each `Find gear` and `Scan all`, and each purchase.
 
 ## Saved data
 
@@ -1013,6 +1090,8 @@ Tandem saves one account-wide table, `TandemDB`, as
 | `crafts`        | Per character (`Name`): [craft button](#bag-row) spell-to-item `pairs`, `recipes`, `made` times and `pick` |
 | `itemCooldowns` | Per character (`Name`): per item ID, the time its [long cooldown](#item-ready) ends, as a Unix time        |
 | `prices`        | Per realm: per item ID, its [auction price](#auction-prices) `price`, `second`, listing `count` and `at`   |
+| `history`       | Per realm: per item ID, up to 48 past prices of the last 14 days, each `at`, `price` and `count`           |
+| `vendorPrices`  | Per item ID: what a [vendor](#vendor-prices) charges for one, in copper, as last seen at a merchant        |
 
 - A class trainer's spells are recorded each time its window opens or updates outside combat, under your character's
   class: every spell it lists, learned or not, with the level it needs and the number in its rank text (`Rank 3` is
@@ -1037,18 +1116,23 @@ Tandem saves one account-wide table, `TandemDB`, as
 - `prices` is keyed by the realm's name, `?` when the client gives none. `price` and `second` are the lowest and
   second-lowest buyout per item in copper, absent when no listing has them; `count` is the listings seen and `at` the
   Unix time they were read. An invalid realm or record is dropped on load.
+- `history` gets a sample from each scanned price and each item in the lists you browse on the newer AH, one per item
+  and hour, the newest kept. For a browsed item, `price` is the lowest over all its variants in the current list, such
+  as different random suffixes, and `count` their listings added up.
+- `vendorPrices` is shared by all your characters and realms. It holds only prices seen at a merchant, not the
+  built-in ones. An entry whose item ID or price is not a whole number above 0 is dropped on load.
 - `layout.books` is the [library books](#the-books-switch) switch: `false` after `/tandem books off`, `true` after
   `/tandem books on`, absent (on) until you use either. A value that is not `true` or `false` is dropped on load.
 - Each character is keyed by its name alone, without the realm: Forever's realm APIs return nothing and the realm it
   shows is only a pseudonym. Two characters with the same name on different realms therefore share one entry of
   `weights`, `modes`, `picks`, `crafts`, `itemCooldowns`, [weapon procs](#weapon-enchant-procs) and [killers](#killers).
 
-`TandemDB.schemaVersion` is `10`. Saved data from an older schema is migrated on load: `weights`, `trainers`,
-`layout`, `modes`, `picks`, `crafts`, `procs`, `killers`, `itemCooldowns` and `prices` are kept and every other key,
-such as the item cache, loot log and stats of earlier versions, is dropped. Chat then shows
-`Tandem: saved data upgraded from schema <n> to 10` and `Tandem: dropped <n> invalid or unused saved entries`; schema
-6 to 9 data is upgraded silently when nothing is dropped. Schema 9 only adds `itemCooldowns`; schema 10 drops the
-saved Windfury counts of both sources, which older versions split by the main hand alone.
+`TandemDB.schemaVersion` is `11`. Saved data from an older schema is migrated on load: `weights`, `trainers`,
+`layout`, `modes`, `picks`, `crafts`, `killers`, `itemCooldowns`, `prices`, `history` and `vendorPrices` are kept and
+every other key, such as the item cache, loot log and stats of earlier versions, is dropped. Chat then shows
+`Tandem: saved data upgraded from schema <n> to 11` and `Tandem: dropped <n> invalid or unused saved entries`; schema
+6 to 10 data is upgraded silently when nothing is dropped. Schema 9 only adds `itemCooldowns`; schema 11 drops all
+saved weapon enchant and trinket proc counts, which also counted other players' damage.
 Saved data from a newer schema is kept as it is, and nothing is saved until the addon is updated.
 
 Schema 8 renames every per-character entry from `Name-Realm` to `Name`, once, on the first load. When several old
@@ -1058,7 +1142,8 @@ to go back to one, restore a copy of `Tandem.lua` taken before updating.
 
 The same file also holds `TandemDebug`, the [debug log](#debug-log): `on`, up to 300 `log` lines, 50 `blocked` and 20
 `errors`, plus 500 `craft` lines from the craft probe and 300 `crafts` lines from the craft button, neither cleared at
-login, only after you turn it on, and 400 `auction` lines from the auction price scan, kept with debug on or off.
+login, only after you turn it on, and 400 `auction` lines from the auction price scan and panel, kept with debug on or
+off.
 
 The client writes `Tandem.lua` only on logout or `/reload`.
 

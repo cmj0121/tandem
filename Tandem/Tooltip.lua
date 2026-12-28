@@ -3,7 +3,8 @@ local _, ns = ...
 -- Adds lines to item tooltips out of combat: one when the item beats what the player wears (from live item data); for
 -- each profession, the most makeable learned recipes that use it as a reagent with the bag counts; and the saved
 -- auction prices: for an item a cached recipe makes, its sale price, the cheapest recipe's craft cost per item and the
--- net after the auction house's 5% cut, or for any other priced item its unit price, each with listings and age.
+-- net after the auction house's 5% cut, or for any other priced item its unit price, each with listings and age; and
+-- for gear that can be disenchanted, what its materials are expected to sell for.
 local Tooltip = {}
 ns.Tooltip = Tooltip
 
@@ -143,52 +144,6 @@ local function priceText(rec)
     return L["%s each (%d listed, %s ago)"]:format(money(rec.price), rec.count, age(rec.at))
 end
 
--- Returns an item's saved lowest unit price, nil when it has none.
-local function unitPrice(id, prices)
-    if prices[id] == nil then
-        local rec = ns.AuctionPrices.Price(id)
-        prices[id] = type(rec) == "table" and type(rec.price) == "number" and rec.price or false
-    end
-    return prices[id] or nil
-end
-
--- Returns a recipe's craft cost: { cost, complete, priced, perCraft, yieldUnknown } where cost is per item made (per
--- craft when its yield varies; a yield unknown counts as 1), each reagent slot priced at its first item, or an alt
--- when that is cheaper or the first is unpriced; complete is false when a slot has no price, cost then the known sum.
-local function craftCost(r, prices)
-    local sum, complete, priced = 0, true, 0
-    for _, reagent in ipairs(r.reagents) do
-        local best = unitPrice(reagent.item, prices)
-        for _, alt in ipairs(reagent.alts or {}) do
-            local p = unitPrice(alt, prices)
-            if p ~= nil and (best == nil or p < best) then
-                best = p
-            end
-        end
-        if best == nil then
-            complete = false
-        else
-            sum, priced = sum + best * reagent.count, priced + 1
-        end
-    end
-    local y = r.yield
-    local perCraft = y ~= nil and y.min ~= y.max
-    local per = (y == nil or perCraft) and 1 or y.min
-    return { cost = math.ceil(sum / per), complete = complete, priced = priced, perCraft = perCraft,
-        yieldUnknown = y == nil }
-end
-
--- Ranks a over b: a complete cost first, then per item before per craft, then the lower cost.
-local function cheaper(a, b)
-    if a.complete ~= b.complete then
-        return a.complete
-    end
-    if a.perCraft ~= b.perCraft then
-        return not a.perCraft
-    end
-    return a.cost < b.cost
-end
-
 -- The history lines: the median, low and high unit price of the last days' samples, and the current lowest price's
 -- distance from that median, green below it and red above.
 local function addHistory(tooltip, id, rec)
@@ -207,17 +162,17 @@ local function addHistory(tooltip, id, rec)
 end
 
 -- The price lines. For an item a cached recipe makes: a header, its sale price (or that none is listed), the cheapest
--- recipe's craft cost when a reagent of it is priced (a lower bound marked (?) when one is not), and the net per item,
--- floor(sale * 0.95) - cost, green or red, when sale and cost are both known per item. For any other item: its unit
--- price when priced. Either way the price history lines follow the sale price when two samples are saved.
+-- recipe's craft cost when the auction house has a reagent of it priced or vendors sell them all (a lower bound marked
+-- (?) while one has no price), and the net per item, floor(sale * 0.95) - cost, green or red, when sale and cost are
+-- both known per item. For any other item: its unit price when priced. Either way the price history lines follow the
+-- sale price when two samples are saved.
 local function addPrices(tooltip, id)
-    local prices = {}
     local rec = ns.AuctionPrices.Price(id)
     rec = type(rec) == "table" and rec or nil
     local recipes, best = ns.Crafts.RecipesMaking(id), nil
     for _, r in ipairs(recipes) do
-        local c = craftCost(r, prices)
-        if c.priced > 0 and (best == nil or cheaper(c, best)) then
+        local c = ns.CraftProfit.Cost(r)
+        if (c.priced > 0 or c.complete) and (best == nil or ns.CraftProfit.Cheaper(c, best)) then
             best = c
         end
     end
@@ -254,8 +209,21 @@ local function addPrices(tooltip, id)
     end
 end
 
--- The item tooltip post-call: adds the upgrade line, the recipe lines and the price lines for an item on GameTooltip
--- or ItemRefTooltip, the upgrade judged from the tooltip's hyperlink when it has one; anything else, or anything in
+-- The disenchant line: the expected value of the materials, a lower bound marked (?) while a main one has no price;
+-- grey when incomplete or thin. Nothing while no material is priced.
+local function addDisenchant(tooltip, id)
+    local v = ns.Disenchant.Value(id)
+    if not v or v.value <= 0 then
+        return
+    end
+    local text = v.complete and L["Disenchant: ~%s"]:format(money(v.value))
+        or L["Disenchant: %s"]:format(L["≥ %s (?)"]:format(money(v.value)))
+    local colour = v.complete and not v.thin and WHITE or GREY
+    tooltip:AddLine(text, colour[1], colour[2], colour[3], false)
+end
+
+-- The item tooltip post-call: adds the upgrade, recipe, price and disenchant lines for an item on GameTooltip or
+-- ItemRefTooltip, the upgrade judged from the tooltip's hyperlink when it has one; anything else, or anything in
 -- combat, is left alone without a word.
 function Tooltip.OnItem(tooltip, data)
     if InCombatLockdown and InCombatLockdown() then
@@ -278,6 +246,7 @@ function Tooltip.OnItem(tooltip, data)
     end
     pcall(addRecipes, tooltip, id)
     pcall(addPrices, tooltip, id)
+    pcall(addDisenchant, tooltip, id)
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType

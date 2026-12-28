@@ -5,8 +5,8 @@ local _, ns = ...
 -- profession window was open; only items that can be used are kept, and an item the client has not loaded yet is
 -- kept and checked again when its info arrives. A pair is learned when exactly one bag item's count rises within
 -- WATCH seconds of a player cast out of combat with no loot, mail, trade, merchant, quest or bank window open (nor a
--- quest turned in); at most MAX_PAIRS are kept, the least recently made dropped first. A recipe read back unlearned,
--- or missing from its open profession's list, or whose profession spell the player no longer knows, leaves the cache.
+-- quest turned in); at most MAX_PAIRS are kept, the least recently made dropped first. Only the open profession window
+-- removes a recipe from the cache: one it reads back unlearned, or one missing from its profession's list.
 -- Pairs, recipes, made times and the pick are saved per character through Store (in memory only while the character
 -- is unknown).
 -- Reads only: it never opens a profession window; TryCraft crafts only in a window the player opened. Its debug lines,
@@ -862,55 +862,9 @@ function Crafts.TryCraft(entry)
     return ok
 end
 
--- Whether the player knows the profession spell named name (the make action casts it by name).
-local function knowsByName(name)
-    local c = type(_G.C_Spell) == "table" and _G.C_Spell or {}
-    if type(c.GetSpellInfo) == "function" then
-        return type((call(c.GetSpellInfo, name))) == "table"
-    end
-    return call(_G.GetSpellInfo, name) ~= nil
-end
-
--- Returns the name of the first spell in the player's spellbook, a spell the player surely knows; nil when unread.
-local function firstBookSpell()
-    local book = type(_G.C_SpellBook) == "table" and _G.C_SpellBook or {}
-    local bank = type(_G.Enum) == "table" and type(_G.Enum.SpellBookSpellBank) == "table"
-        and _G.Enum.SpellBookSpellBank.Player or 0
-    local info = call(book.GetSpellBookItemInfo, 1, bank)
-    local name = type(info) == "table" and Safe(info.name)
-    if isText(name) then
-        return name
-    end
-    name = call(_G.GetSpellBookItemName, 1, _G.BOOKTYPE_SPELL or "spell")
-    return isText(name) and name or nil
-end
-
--- Drops the cached recipes whose profession spell the player no longer knows, only once a lookup by name of a spell
--- the player surely knows succeeds (else a lookup that fails on this client would empty the cache).
-local function pruneProfessions()
-    local control = firstBookSpell()
-    if not control or not knowsByName(control) then
-        log("profession prune skipped")
-        return
-    end
-    local s, key = state()
-    local known = {}
-    for recipe, r in pairs(s.recipes) do
-        local prof = r.profession
-        if prof and known[prof] == nil then
-            known[prof] = knowsByName(prof)
-        end
-        if prof and not known[prof] then
-            setRecipe(s, key, recipe, nil)
-            log(("recipe %d dropped: %s unknown"):format(recipe, prof))
-        end
-    end
-end
-
--- Crafts.OnSpellsChanged(): SPELLS_CHANGED, LEARNED_SPELL_IN_TAB and the like; a rank or profession learned or
+-- Crafts.OnSpellsChanged(): SPELLS_CHANGED, LEARNED_SPELL_IN_TAB and the like; a rank learned or
 -- unlearned may change the list.
 function Crafts.OnSpellsChanged()
-    pruneProfessions()
     notify()
 end
 
@@ -971,6 +925,5 @@ function Crafts.OnLogin()
         Crafts.OnEvent(event, ...)
     end)
     log("login rejected=" .. (#rejected > 0 and table.concat(rejected, ",") or "none"))
-    pruneProfessions()
     notify()
 end

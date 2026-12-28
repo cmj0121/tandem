@@ -17,6 +17,16 @@ local QUALITY_HEX = {
     [0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000", "e6cc80", "00ccff",
 }
 
+-- Returns the r, g, b of an item quality as the client colours it, else from QUALITY_HEX (white when unknown).
+function View.QualityColor(quality)
+    local c = type(_G.ITEM_QUALITY_COLORS) == "table" and quality and _G.ITEM_QUALITY_COLORS[quality]
+    if type(c) == "table" and c.r and c.g and c.b then
+        return c.r, c.g, c.b
+    end
+    local hex = QUALITY_HEX[quality] or QUALITY_HEX[1]
+    return tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255
+end
+
 local requested = {}
 
 -- Hides GameTooltip where the client has one; the OnLeave script of Tandem's frames.
