@@ -643,7 +643,7 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
 釣魚竿，圖示會是灰色。角色巨集格已滿時不會建立巨集，提示框會顯示 `角色巨集已滿：沒有空間放釣魚巨集`。巨集建立後就歸你
 所有：Tandem 絕不刪除它。它需要 `/tandem check` 的 `Fishing macro` 這行；沒有時魚竿圖示仍可切換，只是不能拖曳。
 
-薩滿的魚竿圖示左邊（沒有魚竿時是背包圖示列左邊）多一個職業巨集按鈕。它和圖騰列的展開選單一樣：點擊施放你選的
+薩滿與德魯伊的魚竿圖示左邊（沒有魚竿時是背包圖示列左邊）多一個職業巨集按鈕。它和圖騰列的展開選單一樣：點擊施放你選的
 巨集，上方的小箭頭則向上展開你已學會的所有項目：
 
 - `治療中毒 / 治療疾病`（兩個都學會後才有）：左鍵或按鍵施放治療中毒，右鍵或 Shift 加按鍵施放治療疾病，對滑鼠指向的
@@ -686,6 +686,12 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
   爐石，只有爐石無法使用時（例如冷卻中）才施放星界傳送；這一列的圖示與提示框在戰鬥結束前都顯示爐石。背包裡沒有爐石
   時，戰鬥中不會改變，仍施放星界傳送，提示框會顯示 `背包裡沒有爐石`。
 
+德魯伊也有同樣的按鈕，目前只有一個項目：
+
+- `槌擊 / 熊形態`（`Tandem Bear`，學會槌擊以及熊形態或巨熊形態後才有）：不在熊形態時，先解除其他形態，再施放巨熊形態
+  （尚未學會時用熊形態）並開始攻擊；在熊形態時持續攻擊並施放槌擊，因此變身後要再按一次。左右鍵效果相同，重複按也不會
+  離開熊形態。目標不存在、已死亡或為友方時會切換到最近的敵人，可能是還沒開打的怪。法力不夠變熊時，仍會解除原本的形態。
+
 按住 Shift、Alt 或 Ctrl 加按鍵會改做別的事的項目（`Tandem Cure`、`Tandem Totems`、`Tandem Heal`、`Tandem Swift`、`Tandem Bolt`、
 `Tandem Shocks`、`Tandem Stormstrike`、`Tandem Rank1`、`Tandem Shield`、`Tandem Ground`、`Tandem Trinket`、`Tandem Water`、`Tandem Wolf`），只有在該組合鍵沒有綁定其他功能時才收得到修飾鍵；
 遊戲預設把 Shift+1 到 Shift+6 綁定為切換快捷列頁面；只要對應的數字鍵綁定在主快捷列的格子，Tandem 會在登入時讓它們改為按下該格子，因此會施放巨集的 Shift
@@ -703,7 +709,7 @@ Tandem 會在戰鬥外更新巨集（戰鬥中的變更等戰鬥結束才套用�
 `拖曳即可把這個巨集放到快捷列`（戰鬥中為 `離開戰鬥後才能拖曳放置這個巨集`）。
 
 把按鈕或某一列拖到快捷列上，即可放上該項目的角色巨集：`Tandem Cure`、`Tandem Totems`、`Tandem Heal`、
-`Tandem Bolt`、`Tandem Shocks`、`Tandem Stormstrike`、`Tandem Trinket`、`Tandem Wolf` 或 `Tandem Recall`。Tandem 在第一次拖曳時建立巨集，
+`Tandem Bolt`、`Tandem Shocks`、`Tandem Stormstrike`、`Tandem Trinket`、`Tandem Wolf`、`Tandem Recall` 或 `Tandem Bear`。Tandem 在第一次拖曳時建立巨集，
 並在戰鬥外保持更新；角色巨集格已滿時，提示框會顯示 `角色巨集已滿：沒有空間放這個巨集`。Tandem 只在你點擊時施放。
 戰鬥中按鈕無法移動、出現或隱藏，因此戰鬥中學會的法術或換上的魚竿要等戰鬥結束才會反映。它只在介面配置開啟時顯示，
 需要 [`/tandem check`](#tandem-check) 的 `Class macro button` 這行（拖曳還需要 `Cure macro`）。

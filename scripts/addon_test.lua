@@ -14607,12 +14607,14 @@ local MACRO_NAMES = {
         [8050] = "Flame Shock", [66844] = "Call of the Spirits", [36936] = "Totemic Recall",
         [16188] = "Nature's Swiftness", [324] = "Lightning Shield", [408510] = "Water Shield",
         [131] = "Water Breathing", [546] = "Water Walking", [2645] = "Ghost Wolf", [580] = "Timber Wolf",
-        [8056] = "Frost Shock", [8143] = "Tremor Totem", [8177] = "Grounding Totem", [425336] = "Prophet's Wrath" },
+        [8056] = "Frost Shock", [8143] = "Tremor Totem", [8177] = "Grounding Totem", [425336] = "Prophet's Wrath",
+        [6807] = "Maul", [5487] = "Bear Form", [9634] = "Dire Bear Form" },
     zhTW = { [526] = "解毒術", [2870] = "祛病術", [17364] = "風暴打擊", [556] = "星界傳送", [66842] = "元素召喚",
         [66843] = "先祖召喚", [8004] = "次級治療波", [331] = "治療波", [403] = "閃電箭", [421] = "閃電鏈",
         [8042] = "地震術", [8050] = "烈焰震擊", [66844] = "靈魂召喚", [36936] = "圖騰召回", [16188] = "自然迅捷",
         [324] = "閃電之盾", [408510] = "水之盾", [131] = "水下呼吸", [546] = "水上行走", [2645] = "幽魂之狼",
-        [580] = "森林狼", [8056] = "冰霜震擊", [8143] = "戰慄圖騰", [8177] = "根基圖騰", [425336] = "先知之怒" },
+        [580] = "森林狼", [8056] = "冰霜震擊", [8143] = "戰慄圖騰", [8177] = "根基圖騰", [425336] = "先知之怒",
+        [6807] = "槌擊", [5487] = "熊形態", [9634] = "巨熊形態" },
 }
 local function loadClassMacros(opts)
     opts = opts or {}
@@ -14954,6 +14956,42 @@ do
     check("zhTW stormstrike: pair description", e.description, "目標不存在、已死亡或為友方時自動切換到最近的敵人（可能是"
         .. "還沒開打的怪），開始攻擊並施放風暴打擊；右鍵或 Shift 加按鍵改施放先知之怒")
     check("zhTW stormstrike: body fits the 255-byte macro limit", #e.body <= 255, true)
+end
+
+-- The Druid's bear entry: the known bear form (Dire Bear Form first) from any other form, then attacking and Maul.
+do
+    local ctx = loadClassMacros({ class = "DRUID" })
+    local function bear()
+        return ctx.CM.List("DRUID")[1]
+    end
+    local function body(form)
+        return ("#showtooltip [form:1] Maul; %s\n/targetenemy [noharm][dead]\n/startattack [harm]\n"
+            .. "/cancelform [form,noform:1]\n/cast [noform:1] %s\n/cast [form:1] !Maul\n/startattack [harm]")
+            :format(form, form)
+    end
+    ctx.known[5487] = true
+    check("bear: hidden while Maul is unknown", bear(), nil)
+    ctx.known[5487], ctx.known[6807] = nil, true
+    check("bear: hidden while no bear form is known", bear(), nil)
+    ctx.known[5487] = true
+    local e = bear()
+    check("bear: fields", table.concat({ e.title, e.icon, e.macro, #e.kinds }, " | "),
+        "Maul / Bear Form | icon6807 | Tandem Bear | 0")
+    check("bear: Bear Form body", e.body, body("Bear Form"))
+    check("bear: it is the Druid's pick", ctx.CM.Pick().id, "bear")
+    ctx.known[9634] = true
+    check("bear: Dire Bear Form once known", bear().body, body("Dire Bear Form"))
+    check("bear: body fits the 255-byte macro limit", #bear().body <= 255, true)
+    ctx.known[5487] = nil
+    check("bear: Dire Bear Form alone is enough", bear().body, body("Dire Bear Form"))
+end
+
+do
+    local ctx = loadClassMacros({ locale = "zhTW", class = "DRUID" })
+    ctx.known[6807], ctx.known[9634] = true, true
+    local e = ctx.CM.List("DRUID")[1]
+    check("zhTW bear: body fits the 255-byte macro limit", #e.body <= 255, true)
+    check("zhTW bear: the description is localized", e.description:find("熊形態", 1, true) ~= nil, true)
 end
 
 -- The wolf entry (wolf D1, D2): Ghost Wolf on a plain click, the mount on a right click or with Shift (out of Ghost
