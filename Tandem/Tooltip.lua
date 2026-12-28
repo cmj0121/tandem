@@ -3,7 +3,8 @@ local _, ns = ...
 -- Adds lines to item tooltips out of combat: one when the item beats what the player wears (from live item data); for
 -- each profession, the most makeable learned recipes that use it as a reagent with the bag counts; and the saved
 -- auction prices: for an item a cached recipe makes, its sale price, the cheapest recipe's craft cost per item and the
--- net after the auction house's 5% cut, or for any other priced item its unit price, each with listings and age.
+-- net after the auction house's 5% cut, or for any other priced item its unit price, each with listings and age; and
+-- for gear that can be disenchanted, what its materials are expected to sell for.
 local Tooltip = {}
 ns.Tooltip = Tooltip
 
@@ -254,8 +255,21 @@ local function addPrices(tooltip, id)
     end
 end
 
--- The item tooltip post-call: adds the upgrade line, the recipe lines and the price lines for an item on GameTooltip
--- or ItemRefTooltip, the upgrade judged from the tooltip's hyperlink when it has one; anything else, or anything in
+-- The disenchant line: the expected value of the materials, a lower bound marked (?) while a main one has no price;
+-- grey when incomplete or thin. Nothing while no material is priced.
+local function addDisenchant(tooltip, id)
+    local v = ns.Disenchant.Value(id)
+    if not v or v.value <= 0 then
+        return
+    end
+    local text = v.complete and L["Disenchant: ~%s"]:format(money(v.value))
+        or L["Disenchant: %s"]:format(L["≥ %s (?)"]:format(money(v.value)))
+    local colour = v.complete and not v.thin and WHITE or GREY
+    tooltip:AddLine(text, colour[1], colour[2], colour[3], false)
+end
+
+-- The item tooltip post-call: adds the upgrade, recipe, price and disenchant lines for an item on GameTooltip or
+-- ItemRefTooltip, the upgrade judged from the tooltip's hyperlink when it has one; anything else, or anything in
 -- combat, is left alone without a word.
 function Tooltip.OnItem(tooltip, data)
     if InCombatLockdown and InCombatLockdown() then
@@ -278,6 +292,7 @@ function Tooltip.OnItem(tooltip, data)
     end
     pcall(addRecipes, tooltip, id)
     pcall(addPrices, tooltip, id)
+    pcall(addDisenchant, tooltip, id)
 end
 
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType

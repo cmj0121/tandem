@@ -50,6 +50,8 @@ ManaProbe.lua
 CraftProbe.lua
 AuctionProbe.lua
 AuctionPrices.lua
+Data\Disenchant.lua
+Disenchant.lua
 VendorFlip.lua
 Maelstrom.lua
 RangeText.lua
