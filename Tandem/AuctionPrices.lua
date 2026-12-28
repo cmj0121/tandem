@@ -44,6 +44,10 @@ local nameless = {}
 local heldAt, heldUntil
 local button
 local listeners = {}
+-- The legacy list (AuctionPrices.OwnList): the item last asked for and the one before it, both nil once anyone else
+-- queried; whether QueryAuctionItems is hooked to tell, whether our own query is being sent, and the answer.
+local lastAsked, askedBefore
+local hooked, sending, ownList = false, false, false
 
 local function log(what)
     ns.Debug.Record("auction", "auction: " .. what, LOG_MAX)
@@ -93,7 +97,20 @@ end
 function legacy.send(_, name)
     call(_G.SortAuctionClearSort, "list")
     call(_G.SortAuctionItems, "list", "buyout")
+    sending = true
     call(_G.QueryAuctionItems, name, nil, nil, 0, nil, nil, false, true)
+    sending = false
+end
+
+-- Notices every legacy query that is not the scan's: the player's search, a further page or Scan all.
+local function hookQueries()
+    if not hooked then
+        hooked = pcall(_G.hooksecurefunc, "QueryAuctionItems", function()
+            if not sending then
+                lastAsked, askedBefore = nil, nil
+            end
+        end)
+    end
 end
 
 -- The unit prices of the waited item's rows on AUCTION_ITEM_LIST_UPDATE, the rows read and the units they list; nil for
@@ -115,6 +132,24 @@ function legacy.result(event, item)
         return nil
     end
     return units, n, listed
+end
+
+-- Whether the list of this event answers a query of the scan: it holds an item it asked for, or nothing. A list may
+-- come late or fire again, even after the next query went out. Unhooked, only the waited query counts.
+local function isOwnList(event)
+    if backend ~= legacy then
+        return false
+    elseif not hooked then
+        return waiting ~= nil and legacy.result(event, waiting.item) ~= nil
+    end
+    return lastAsked ~= nil and legacy.result(event, lastAsked) ~= nil
+        or askedBefore ~= nil and legacy.result(event, askedBefore) ~= nil
+end
+
+-- AuctionPrices.OwnList() -> bool: whether the event being handled brought a legacy list the scan asked for, not the
+-- player. Set anew by each event AuctionPrices.OnEvent takes, so call it for the same event, after that.
+function AuctionPrices.OwnList()
+    return ownList
 end
 
 local modern = { name = "modern" }
@@ -407,6 +442,7 @@ function sendNext(path)
         if name then
             table.remove(queue, i)
             waiting = { item = item, sentAt = clock(), path = path }
+            lastAsked, askedBefore = item, lastAsked
             log(("send %d %s %s"):format(item, name, path))
             backend.send(item, name)
             updateButton()
@@ -461,7 +497,7 @@ end
 
 local function onShow()
     stopTicker()
-    heldAt, heldUntil = nil, nil
+    heldAt, heldUntil, lastAsked, askedBefore = nil, nil, nil, nil
     backend, waiting, timerDead, scanned = detect(), nil, false, 0
     queue = {}
     if not backend then
@@ -473,6 +509,9 @@ local function onShow()
         return
     end
     log("api " .. backend.name)
+    if backend == legacy then
+        hookQueries()
+    end
     queue, nameless = AuctionPrices.Queue(tonumber((call(_G.time))) or 0), {}
     -- Ask for every queued item now, so its name has loaded by its turn.
     for _, item in ipairs(queue) do
@@ -539,7 +578,9 @@ function AuctionPrices.OnEvent(event, ...)
         return
     end
     local args = { ... }
+    ownList = false
     guarded(function()
+        ownList = isOwnList(event)
         if event == "AUCTION_HOUSE_SHOW" then
             onShow()
         elseif event == "AUCTION_HOUSE_CLOSED" then

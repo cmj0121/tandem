@@ -19136,11 +19136,171 @@ do
         "0 The Auction House is busy: click again true")
     h.ctx.t = h.ctx.t + 3
     h.update()
-    check("find gear: the notice goes away", h.panel.summary.text, "1 pay off, best +21s 58c")
+    check("find gear: the notice goes away", h.panel.summary.text, "Reading 1 items...")
     h.ready = true
     h.ctx.env.C_AuctionHouse.SendBrowseQuery = function() error("boom") end
     check("find gear: a raising client is logged, not raised", dump({ pcall(VF.Find) }) .. " "
         .. tostring(h.log("flip: find error")) .. " " .. tostring(find.enabled), dump({ true, false }) .. " true true")
+end
+
+-- Find gear follows the AH window's search controls. win.text, low, high, ticked, classes and implicit are what the
+-- window's own methods return.
+local function filterWindow(win)
+    local list = { GetCategoryFilterData = function() return win.classes, win.implicit end }
+    return { name = "AuctionHouseFrame", SearchBar = {
+        SearchBox = { GetSearchString = function() return win.text end },
+        GetLevelFilterRange = function() return win.low, win.high end,
+        FilterButton = { CalculateFiltersArray = function() return win.ticked end },
+    }, GetCategoriesList = function() return list end }
+end
+
+local FILTERS = { AuctionHouseFilter = { UncollectedOnly = 1, UsableOnly = 2, PoorQuality = 6, CommonQuality = 7,
+    UncommonQuality = 8, RareQuality = 9, EpicQuality = 10, LegendaryQuality = 11, LegendaryCraftedItemOnly = 13 } }
+
+do
+    local cloth = { { classID = 4, subClassID = 1, inventoryType = 5 }, { classID = 4, subClassID = 1 } }
+    local win = { text = "robe", low = 20, high = 30, ticked = { 9 }, classes = cloth }
+    local h = loadPanel({ env = { AuctionHouseFrame = filterWindow(win), Enum = FILTERS } })
+    local tip = h.ctx.tip
+    h.open()
+    local find = h.panel.find
+    local owned = false
+    tip.IsOwned = function(_, w) return owned and w == find end
+    local function updated(...)
+        h.browse = { ... }
+        h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    end
+    local function title()
+        find.scripts.OnEnter(find)
+        return tip.title
+    end
+    h.click(find)
+    check("find filters: the window's text, levels, quality and category are sent", dump(h.query),
+        dump({ searchString = "robe", minLevel = 20, maxLevel = 30, sorts = {}, filters = { 9 },
+            itemClassFilters = cloth }))
+    check("find filters: the client's own category tables are not handed on", tostring(h.query.itemClassFilters
+        ~= cloth and h.query.itemClassFilters[1] ~= cloth[1]), "true")
+    check("find filters: the log names each part and its source", h.log("flip: find gear text=robe (box) "
+        .. "level=20-30 (bar) filters=9 (button) classes=4.1.-,4.1.5 (list)"), true)
+    updated(result(700, 1000))
+    win.classes = { cloth[2], cloth[1] }
+    h.click(find)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {})
+    check("find filters: unchanged, though in another order, a click asks for more", table.concat(h.sent, " "),
+        "gear more")
+
+    win.text = "vest"
+    updated(result(700, 1000))
+    win.text = "robe"
+    check("find filters: the player's own search with other filters ends Find more, though its list looks the same",
+        title(), "Find gear")
+    h.click(find)
+    updated(result(700, 1000))
+
+    -- Each control starts Find over; the tooltip under the mouse follows by itself.
+    for _, change in ipairs({ { "text", "vest" }, { "low", 21 }, { "high", 31 }, { "ticked", { 9, 10 } },
+        { "classes", { { classID = 2 } } }, { "implicit", 13 } }) do
+        local before = title()
+        owned = true
+        win[change[1]] = change[2]
+        h.update()
+        local after = tip.title
+        owned = false
+        local n = #h.sent
+        h.click(find)
+        check("find filters: a change of " .. change[1] .. " starts over at page one", before .. " > " .. after .. " "
+            .. h.sent[n + 1], "Find more > Find gear gear")
+        updated(result(700, 1000))
+    end
+    check("find filters: the category's implicit filter is sent too", table.concat(h.query.filters, ","), "9,10,13")
+
+    local function sentFilters(ticked)
+        win.ticked, win.implicit = ticked, nil
+        h.click(find)
+        updated(result(700, 1000))
+        return table.concat(h.query.filters, ",")
+    end
+    check("find filters: qualities that cannot be disenchanted are dropped, other filters kept",
+        sentFilters({ 13, 11, 8, 7, 6, 2 }), "2,8,13")
+    check("find filters: no quality ticked asks for all three", sentFilters({ 2 }), "2,8,9,10")
+    win.classes = { { classID = 7 }, { classID = 4, subClassID = 2 }, { classID = 2 } }
+    h.click(find)
+    check("find filters: of a mixed category only weapons and armour are sent", dump(h.query.itemClassFilters),
+        dump({ { classID = 4, subClassID = 2 }, { classID = 2 } }))
+    updated(result(700, 1000))
+
+    -- Filters without gear that can be disenchanted.
+    local NOTHING = "Your filters leave out gear that can be disenchanted"
+    local n = #h.sent
+    win.ticked = { 7, 2 }
+    h.click(find)
+    check("find filters: only other qualities ticked sends nothing and says so", (#h.sent - n) .. " "
+        .. h.panel.summary.text .. " " .. tostring(find.enabled) .. " " .. tostring(h.log("flip: find nothing text=")),
+        "0 " .. NOTHING .. " true true")
+    title()
+    check("find filters: so does the icon's tooltip", tip.lines[1].text, NOTHING)
+    win.ticked = {}
+    h.update()
+    check("find filters: the notice goes once the filters change", h.panel.summary.text ~= NOTHING, true)
+    win.classes = { { classID = 7 } }
+    h.click(find)
+    check("find filters: a category without gear sends nothing either", (#h.sent - n) .. " " .. h.panel.summary.text,
+        "0 " .. NOTHING)
+    win.classes = nil
+    h.click(find)
+    check("find filters: no category asks for all weapons and armour", dump(h.query.itemClassFilters),
+        dump({ { classID = 2 }, { classID = 4 } }))
+end
+
+-- The window's controls missing or raising: the global filters, the frame's list, then the defaults.
+do
+    local function raise() error("boom") end
+    local h = loadPanel({ env = { Enum = FILTERS, g_auctionHouseFilters = { minLevel = 10, maxLevel = 0,
+        filters = { [7] = true, [9] = true, [10] = false } }, AuctionHouseFrame = { name = "AuctionHouseFrame",
+        GetCategoriesList = raise, CategoriesList = { GetCategoryFilterData = function()
+            return { { classID = 2, subClassID = 7 } }
+        end } } } })
+    h.open()
+    h.click(h.panel.find)
+    check("find filters: the global filters and the frame's list stand in", dump(h.query),
+        dump({ searchString = "", minLevel = 10, sorts = {}, filters = { 9 },
+            itemClassFilters = { { classID = 2, subClassID = 7 } } }))
+    check("find filters: and the log says so", h.log("text= (default) level=10-0 (global) filters=9 (global) "
+        .. "classes=2.7.- (list)"), true)
+
+    local bad = { GetSearchString = raise, GetLevelFilterRange = raise, CalculateFiltersArray = raise,
+        GetCategoryFilterData = raise }
+    bad.SearchBox, bad.FilterButton = bad, bad
+    h = loadPanel({ env = { Enum = FILTERS, g_auctionHouseFilters = 5, AuctionHouseFrame = {
+        name = "AuctionHouseFrame", SearchBar = bad, GetCategoriesList = function() return bad end,
+        CategoriesList = bad } } })
+    h.open()
+    h.click(h.panel.find)
+    check("find filters: with none readable it asks for all green to epic weapons and armour", dump(h.query),
+        dump({ searchString = "", sorts = {}, filters = { 8, 9, 10 },
+            itemClassFilters = { { classID = 2 }, { classID = 4 } } }))
+    check("find filters: from the defaults, raising nothing", tostring(h.log("text= (default) level=0-0 (default) "
+        .. "filters=8,9,10 (default) classes=2.-.-,4.-.- (default)")) .. " " .. tostring(h.log("flip: error")),
+        "true false")
+end
+
+-- A fresh list replaces the gear listed before, even one with the same first and last result; ADDED joins it.
+do
+    local h = loadPanel()
+    h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 }, [702] = { 2, 60, 4 }, [703] = { 2, 60, 4 } }
+    h.open()
+    h.browse = { result(700, 1000), result(701, 2000), result(702, 3000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.browse = { result(700, 1000), result(703, 2500), result(702, 3000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel list: a fresh list drops the rows of the one before", h.rows(),
+        "Item700 +21s 58c | Item703 +6s 58c | Item702 +1s 58c")
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 2000) })
+    check("auction panel list: a further page adds to them", h.rows(),
+        "Item700 +21s 58c | Item701 +11s 58c | Item703 +6s 58c | Item702 +1s 58c")
+    h.browse = {}
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel list: an empty one leaves none", h.rows(), "")
 end
 
 -- Find gear against the price scan: held while the browse is unanswered, never the click path.
@@ -19295,7 +19455,7 @@ do
     h.browse[3] = result(702, 5)
     h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { h.browse[3] })
     check("auction panel values: a further page values only its own gear", valued .. " " .. trusted, "3 3")
-    h.browse = { result(16204, 10, 9) }
+    h.browse = { result(700, 1000), result(701, 1000), result(16204, 10, 9) }
     h.now = h.now + 3600
     h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
     check("auction panel values: a browsed material re-values the gear that yields it, reading only its price",
@@ -19403,12 +19563,89 @@ do
     h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
     check("auction panel legacy: gear in the list is valued at its lowest buyout", h.rows(),
         "Cloak of the Owl +22s 58c")
+    rows = { { 700, "Vest", 1, 1000 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction panel legacy: another list replaces it", h.rows(), "Vest +21s 58c")
     local probe
     for _, w in ipairs(h.ctx.ui.widgets) do
         if w.label == "Tandem probe" then probe = w end
     end
     check("auction panel: the probe icon is in the header, third from the right", tostring(probe.parent == h.panel)
         .. " " .. probe.points[1][1] .. " " .. probe.points[1][4], "true TOPRIGHT -70")
+end
+
+-- The price scan's own legacy lists leave the disenchant rows alone; every list the player asks for replaces them.
+for _, hook in ipairs({ true, false }) do
+    local rows, queries, ready = {}, 0, true
+    local env = { C_AuctionHouse = false, AuctionHouseFrame = false, AuctionFrame = { name = "AuctionFrame" },
+        QueryAuctionItems = function() queries = queries + 1 end,
+        CanSendAuctionQuery = function() return ready, false end,
+        GetNumAuctionItems = function() return #rows end,
+        GetAuctionItemInfo = function(_, i)
+            local r = rows[i]
+            local out = { r[2], "icon", 1 }
+            out[10], out[17] = r[3], r[1]
+            return unpack(out, 1, 17)
+        end }
+    env.hooksecurefunc = false
+    if hook then
+        env.hooksecurefunc = function(name, fn)
+            local original = env[name]
+            env[name] = function(...)
+                original(...)
+                fn(...)
+            end
+        end
+    end
+    local h = loadPanel({ env = env })
+    local name = hook and "auction panel legacy scan: " or "auction panel legacy scan, no hook: "
+    -- The names alone: the scan changes the profits.
+    local function names()
+        local out = {}
+        for _, r in ipairs(h.panel.rows) do
+            if r.shown then out[#out + 1] = r.label.text end
+        end
+        return table.concat(out, " ")
+    end
+    local function list(...)
+        rows = { ... }
+        h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+        return names()
+    end
+    env = h.ctx.env
+    h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 } }
+    h.queue = { 16204, 16203, 14344, 701 }
+    local KEPT = "Cloak"
+    h.open()
+    list({ 700, "Cloak", 1000 })
+    h.tick()
+    list({ 16204, "Dust", 1000 })
+    h.update()
+    check(name .. "a scanned material's list keeps the gear", queries .. " " .. names(), "1 " .. KEPT)
+    if hook then
+        check(name .. "so does the same list fired again", list({ 16204, "Dust", 1000 }), KEPT)
+        h.tick()
+        check(name .. "even after the next query went out", list({ 16204, "Dust", 1000 }), KEPT)
+        check(name .. "and that query's empty answer, fired twice", list() .. " / " .. list(), KEPT .. " / " .. KEPT)
+        h.tick()
+        h.tick(5)
+        check(name .. "and an answer after its timeout", tostring(h.log("timeout 14344")) .. " "
+            .. list({ 14344, "Shard", 20000 }), "true " .. KEPT)
+        env.QueryAuctionItems("Dust")
+        check(name .. "the player's own search for the same item replaces it", list({ 14344, "Shard", 20000 }), "")
+        list({ 700, "Cloak", 1000 })
+        env.QueryAuctionItems("Nothing")
+        check(name .. "and so does the player's empty one", list(), "")
+    else
+        h.tick()
+        list()
+        check(name .. "so does an empty answer", names(), KEPT)
+        check(name .. "a later list does not count as the scan's", list({ 16203, "Essence", 4000 }), "")
+    end
+    ready = false
+    list({ 700, "Cloak", 1000 })
+    check(name .. "a list of other items is the player's", list({ 701, "Vest", 2000 }), "Vest")
+    check(name .. "nothing raised", h.log("error"), false)
 end
 
 -- zhTW: every text of the panel is translated.

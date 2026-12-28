@@ -3,14 +3,17 @@ local _, ns = ...
 -- The Auction House panel (craft icons D1, D4): beside the AH frame, three icon tabs over one list of ROWS icon rows.
 -- Disenchant: gear whose expected materials (Disenchant.Value) sell for more than its lowest buyout. Craft: the cached
 -- recipes that pay off (CraftProfit.List). Vendor: listings bought out for less than a vendor pays for the stack.
--- Best profit first; rows resting on few listings are grey, those missing a price grey with a "?" and below the rest.
--- Gear and flips come from every list the client shows while the AH is open: the player's own browsing, a "Scan all"
--- when the server allows one, and "Find gear", which on C_AuctionHouse sends one browse request per click (a hardware
--- event) and holds the price scan meanwhile. Each browse result's lowest unit price is also added to the price
--- history. Item info and prices that arrive late re-value the rows, redrawn at most every REDRAW seconds. A click on a
--- vendor row buys it at its buyout from the legacy list after checking the row still holds the same listing; with
--- C_AuctionHouse nothing is bought from here. The header also carries Tandem's other AH controls (AddButton). Every
--- step goes to TandemDebug.auction as "flip: ...", the recorder on or off.
+-- Best profit first; rows resting on a thin price (AuctionPrices.Trusted) are grey, those missing one grey with a "?"
+-- and below the rest. Gear and flips come from the list the client shows while the AH is open, a new list replacing the
+-- one before and a further page joining it (the price scan's own legacy lists leave the gear as it is): the player's
+-- own browsing, a "Scan all" when the server allows one, and "Find gear", which on C_AuctionHouse sends one browse
+-- request per click (a hardware event) and holds the price scan meanwhile. Find gear asks for weapons and armour that
+-- can be disenchanted, within the AH window's search text, levels, filters and category; it reads these controls and
+-- never changes them, and starts over at the first page once one changed. Each browse result's lowest unit price is
+-- also added to the price history. Item info and prices that arrive late re-value the rows, redrawn at most every
+-- REDRAW seconds. A click on a vendor row buys it at its buyout from the legacy list after checking the row still holds
+-- the same listing; with C_AuctionHouse nothing is bought from here. The header also carries Tandem's other AH controls
+-- (AddButton). Every step goes to TandemDebug.auction as "flip: ...", the recorder on or off.
 local VendorFlip = {}
 ns.VendorFlip = VendorFlip
 
@@ -22,6 +25,8 @@ local REDRAW, FIND_LIMIT, BUSY_HOLD = 0.2, 10, 3
 -- Gear whose info does not arrive is asked for again every RETRY seconds, RETRIES times, then counts as worthless.
 local RETRY, RETRIES = 3, 5
 local WEAPON, ARMOR = 2, 4
+-- The Enum.AuctionHouseFilter names of the qualities that can be disenchanted.
+local GEAR_QUALITY = { UncommonQuality = true, RareQuality = true, EpicQuality = true }
 local GREEN, GREY, WHITE = { 0.1, 1, 0.1 }, { 0.62, 0.62, 0.62 }, { 1, 1, 1 }
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 VendorFlip.ROWS, VendorFlip.REDRAW, VendorFlip.FIND_LIMIT = ROWS, REDRAW, FIND_LIMIT
@@ -52,7 +57,7 @@ local panel
 local shown, flipsStale = {}, false
 -- How many of GetBrowseResults were read, the first and last one's id, and per item { low, listed } over its keys.
 local readCount, firstId, lastId, totals = 0, nil, nil, {}
--- The visit's gear by item key: { item, buyout, listed, key|nil, name|nil }.
+-- The shown list's gear by item key: { item, buyout, listed, key|nil, name|nil }.
 local candidates = {}
 -- Disenchant.Value per item, LOADING until its info arrives, false when it cannot be disenchanted.
 local worth, LOADING = {}, {}
@@ -62,6 +67,9 @@ local trusted, tries, sinceRetry = {}, {}, 0
 local asked = {}
 -- The browse request waited for, { more, at }; whether the list shown is Find's own; until when to show "busy".
 local pending, found, busyUntil
+-- gearQuery's signatures: of the last first page sent, at the last redraw of the disenchant tab, and of the click that
+-- sent nothing because the window's filters leave out all gear, nil once that notice is over.
+local sentSignature, drawnSignature, leftOut
 -- Whether a redraw is due, the seconds since the last check, and the CraftProfit list drawn.
 local dirty, elapsed, craftList = false, 0, nil
 
@@ -141,8 +149,8 @@ local function byProfit(a, b)
     return (a.index or 0) < (b.index or 0)
 end
 
--- Reads the legacy "list" rows into flips and candidates; returns how many.
-local function readLegacy()
+-- Reads the legacy "list" rows into flips and, unless keepGear, candidates; returns how many.
+local function readLegacy(keepGear)
     local n = number((call(_G.GetNumAuctionItems, "list"))) or 0
     local out, gear = {}, {}
     for i = 1, n do
@@ -160,11 +168,11 @@ local function readLegacy()
             gear[id] = c
         end
     end
-    for id, c in pairs(gear) do
-        candidates[id] = c
-    end
     table.sort(out, byProfit)
     flips, flipsStale, shown = out, false, {}
+    if not keepGear then
+        candidates = gear
+    end
     return n
 end
 
@@ -228,7 +236,7 @@ local function buy(f)
     local row = { call(_G.GetAuctionItemInfo, "list", f.index) }
     if number(row[17]) ~= f.item or number(row[3]) ~= f.count or number(row[10]) ~= f.buyout then
         log(("stale %d row %d"):format(f.item, f.index))
-        readLegacy()
+        readLegacy(true)
         refresh()
         return
     end
@@ -403,7 +411,7 @@ local function addProfit(entry, add)
         add(L["A price is missing: the profit is not certain"], GREY)
     end
     if entry.thin then
-        add(L["Few listings or an old price"], GREY)
+        add(L["Few listings, an old price or one far below the usual"], GREY)
     end
 end
 
@@ -465,37 +473,190 @@ local function showRowTooltip(row)
     tip:Show()
 end
 
--- Whether a browse of Find's own has further pages to ask for.
-local function hasMore()
-    local ah = client()
-    return found and type(ah.RequestMoreBrowseResults) == "function" and call(ah.HasFullBrowseResults) ~= true
-end
-
 local function endFind()
     pending = nil
     ns.AuctionPrices.Release()
 end
 
--- The first request: green, blue and epic weapons and armour.
-local function gearQuery()
-    local qualities, filters = type(_G.Enum) == "table" and _G.Enum.AuctionHouseFilter, {}
-    for _, name in ipairs({ "UncommonQuality", "RareQuality", "EpicQuality" }) do
-        local value = type(qualities) == "table" and qualities[name]
-        if value then
-            filters[#filters + 1] = value
+-- The AH window's search text, and where it was read.
+local function windowText()
+    local text = call(function()
+        return _G.AuctionHouseFrame.SearchBar.SearchBox:GetSearchString()
+    end)
+    if type(text) == "string" then
+        return text, "box"
+    end
+    return "", "default"
+end
+
+-- The window's level range, 0 for no limit, and where it was read.
+local function windowLevels()
+    local low, high = call(function()
+        return _G.AuctionHouseFrame.SearchBar:GetLevelFilterRange()
+    end)
+    low, high = number(low), number(high)
+    if low or high then
+        return low or 0, high or 0, "bar"
+    end
+    low, high = call(function()
+        return _G.g_auctionHouseFilters.minLevel, _G.g_auctionHouseFilters.maxLevel
+    end)
+    low, high = number(low), number(high)
+    return low or 0, high or 0, (low or high) and "global" or "default"
+end
+
+-- The filters ticked in the window, Enum.AuctionHouseFilter values, and where they were read.
+local function windowFilters()
+    local out = {}
+    local ticked = call(function()
+        return _G.AuctionHouseFrame.SearchBar.FilterButton:CalculateFiltersArray()
+    end)
+    if type(ticked) == "table" then
+        for _, filter in ipairs(ticked) do
+            out[#out + 1] = number(filter)
+        end
+        return out, "button"
+    end
+    ticked = call(function()
+        return _G.g_auctionHouseFilters.filters
+    end)
+    if type(ticked) == "table" then
+        for filter, on in pairs(ticked) do
+            if Safe(on) == true then
+                out[#out + 1] = number(filter)
+            end
+        end
+        return out, "global"
+    end
+    return out, "default"
+end
+
+-- The window's category as the client's own class filters, nil for none, its implicit filter or nil, and where they
+-- were read.
+local function windowCategory()
+    local function read(list)
+        return true, list:GetCategoryFilterData()
+    end
+    local ok, classes, implicit = call(function()
+        return read(_G.AuctionHouseFrame:GetCategoriesList())
+    end)
+    if not ok then
+        ok, classes, implicit = call(function()
+            return read(_G.AuctionHouseFrame.CategoriesList)
+        end)
+    end
+    if ok and (classes == nil or type(classes) == "table") then
+        return classes, number(implicit), "list"
+    end
+    return nil, nil, "default"
+end
+
+-- The filters to send, sorted: of the qualities ticked those that can be disenchanted, all three when none is ticked,
+-- and every other filter as it is. Also whether the qualities ticked leave out all three.
+local function gearFilters(ticked, implicit)
+    local names = type(_G.Enum) == "table" and _G.Enum.AuctionHouseFilter
+    local quality, set, any, kept = {}, {}, false, false
+    if type(names) == "table" then
+        for name, value in pairs(names) do
+            if type(name) == "string" and name:find("Quality$") then
+                quality[value] = name
+            end
+        end
+    else
+        -- Without names a quality cannot be told from another filter.
+        ticked = {}
+    end
+    for _, filter in ipairs(ticked) do
+        local name = quality[filter]
+        if not name or GEAR_QUALITY[name] then
+            set[filter] = true
+        end
+        any, kept = any or name ~= nil, kept or GEAR_QUALITY[name] == true
+    end
+    if not any then
+        for value, name in pairs(quality) do
+            if GEAR_QUALITY[name] then
+                set[value] = true
+            end
         end
     end
-    return { searchString = "", sorts = {}, filters = filters,
-        itemClassFilters = { { classID = WEAPON }, { classID = ARMOR } } }
+    if implicit then
+        set[implicit] = true
+    end
+    local out = {}
+    for filter in pairs(set) do
+        out[#out + 1] = filter
+    end
+    table.sort(out)
+    return out, any and not kept
+end
+
+-- The weapon and armour entries of the category's class filters, copied; both classes whole without a category.
+local function gearClasses(classes)
+    if not classes then
+        return { { classID = WEAPON }, { classID = ARMOR } }
+    end
+    local out = {}
+    for _, entry in ipairs(classes) do
+        local class = type(entry) == "table" and number(entry.classID)
+        if class == WEAPON or class == ARMOR then
+            out[#out + 1] = { classID = class, subClassID = number(entry.subClassID),
+                inventoryType = number(entry.inventoryType) }
+        end
+    end
+    return out
+end
+
+-- What Find gear asks for with the window's controls as they are: { query, signature, empty, line }. The signature is
+-- equal for equal requests, empty says that the controls leave out all gear that can be disenchanted, and line tells
+-- the log each part and where it was read.
+local function gearQuery()
+    local text, textFrom = windowText()
+    local low, high, levelFrom = windowLevels()
+    local ticked, filtersFrom = windowFilters()
+    local category, implicit, classesFrom = windowCategory()
+    local filters, noQuality = gearFilters(ticked, implicit)
+    local classes = gearClasses(category)
+    local names = {}
+    for i, c in ipairs(classes) do
+        names[i] = ("%s.%s.%s"):format(c.classID, c.subClassID or "-", c.inventoryType or "-")
+    end
+    table.sort(names)
+    local level = ("%s-%s"):format(low, high)
+    local filterList, classList = table.concat(filters, ","), table.concat(names, ",")
+    return {
+        query = { searchString = text, minLevel = low > 0 and low or nil, maxLevel = high > 0 and high or nil,
+            sorts = {}, filters = filters, itemClassFilters = classes },
+        signature = table.concat({ text, level, filterList, classList }, "\n"),
+        empty = noQuality or #classes == 0,
+        line = ("text=%s (%s) level=%s (%s) filters=%s (%s) classes=%s (%s)"):format(text, textFrom, level, levelFrom,
+            filterList, filtersFrom, classList, classesFrom),
+    }
+end
+
+-- Whether a browse of Find's own, asked for with the window's controls as they are now, has further pages.
+local function hasMore()
+    local ah = client()
+    return found and type(ah.RequestMoreBrowseResults) == "function" and call(ah.HasFullBrowseResults) ~= true
+        and gearQuery().signature == sentSignature
 end
 
 -- VendorFlip.Find() -> sent: sends one browse request, for the click that called it: the first page of gear, then
--- further pages until the client has them all, then the first again. The price scan is held until the answer or
--- FIND_LIMIT seconds. Nothing is sent while a request is unanswered or the client's throttle is not ready; the scan
--- then pauses for BUSY_HOLD seconds, so that the next click gets through. Never raises.
+-- further pages until the client has them all or the window's controls ask for something else, then the first again.
+-- The price scan is held until the answer or FIND_LIMIT seconds. Nothing is sent, and the summary says so, while the
+-- window's filters leave out all gear that can be disenchanted. Nothing is sent while a request is unanswered or the
+-- client's throttle is not ready; the scan then pauses for BUSY_HOLD seconds, so that the next click gets through.
+-- Never raises.
 function VendorFlip.Find()
     local ah = client()
     if not open or pending or type(ah.SendBrowseQuery) ~= "function" then
+        return false
+    end
+    local gear = gearQuery()
+    if gear.empty then
+        log("find nothing " .. gear.line)
+        leftOut, busyUntil = gear.signature, nil
+        guarded(refresh)
         return false
     end
     local ready = ah.IsThrottledMessageSystemReady
@@ -507,7 +668,7 @@ function VendorFlip.Find()
         return false
     end
     local more = hasMore() or false
-    log(more and "find more" or "find gear")
+    log(more and "find more" or "find gear " .. gear.line)
     busyUntil = nil
     pending = { more = more, at = clock() }
     ns.AuctionPrices.Hold(FIND_LIMIT)
@@ -515,7 +676,8 @@ function VendorFlip.Find()
     if more then
         ok, err = pcall(ah.RequestMoreBrowseResults)
     else
-        ok, err = pcall(ah.SendBrowseQuery, gearQuery())
+        found, sentSignature = false, gear.signature
+        ok, err = pcall(ah.SendBrowseQuery, gear.query)
     end
     if not ok then
         log("find error " .. tostring(err))
@@ -612,7 +774,10 @@ local function getPanel()
             if type(client().SendBrowseQuery) ~= "function" then
                 return ns.L["Not offered by this Auction House"]
             end
-            return ns.L["Each click asks for one page of green or better weapons and armour"]
+            if gearQuery().empty then
+                return ns.L["Your filters leave out gear that can be disenchanted"]
+            end
+            return ns.L["Each click asks for one page of weapons and armour, following this window's filters"]
         end,
         onClick = function()
             guarded(VendorFlip.Find)
@@ -690,8 +855,16 @@ function refresh()
     panel.scan:SetShown(tab == "vendor")
     panel.scan:SetIconEnabled(canScanAll())
     local rows, summary = LIST[tab]()
+    if tab == "disenchant" then
+        drawnSignature = gearQuery().signature
+        if leftOut ~= drawnSignature then
+            leftOut = nil
+        end
+    end
     if tab == "disenchant" and pending then
         summary = L["Searching..."]
+    elseif tab == "disenchant" and leftOut then
+        summary = L["Your filters leave out gear that can be disenchanted"]
     elseif tab == "disenchant" and busyUntil then
         summary = L["The Auction House is busy: click again"]
     end
@@ -702,10 +875,16 @@ function refresh()
         drawRow(row, rows[i])
     end
     panel:SetHeight(ROWS_TOP + math.max(math.min(#rows, ROWS), 1) * ROW_HEIGHT + 8)
+    local tip = GameTooltip
+    if tab == "disenchant" and type(tip) == "table" and call(tip.IsOwned, tip, panel.find) == true then
+        -- Find gear, Find more and the note may have changed under the mouse.
+        call(panel.find:GetScript("OnEnter"), panel.find)
+    end
 end
 
 -- The panel's OnUpdate while it shows: times out a browse request, asks again for item info that did not arrive,
--- notices a Scan all that became ready and a craft list rebuilt, and redraws when due.
+-- notices a Scan all that became ready, a craft list rebuilt and changed search controls of the AH window, and redraws
+-- when due.
 local function onUpdate(_, seconds)
     elapsed = elapsed + (number(seconds) or 0)
     if elapsed < REDRAW then
@@ -727,6 +906,8 @@ local function onUpdate(_, seconds)
     if tab == "vendor" then
         panel.scan:SetIconEnabled(canScanAll())
     elseif tab == "craft" and ns.CraftProfit.List() ~= craftList then
+        dirty = true
+    elseif tab == "disenchant" and gearQuery().signature ~= drawnSignature then
         dirty = true
     end
     if dirty then
@@ -752,6 +933,7 @@ local function forget()
     readCount, firstId, lastId, totals = 0, nil, nil, {}
     candidates, worth, asked, trusted, tries, sinceRetry = {}, {}, {}, {}, {}, 0
     pending, found, busyUntil = nil, false, nil
+    sentSignature, drawnSignature, leftOut = nil, nil, nil
 end
 
 -- Brings up a panel the AH frame came too late for, the Scan next icon with it.
@@ -791,7 +973,7 @@ local function redraw(kind, n)
 end
 
 local function onList()
-    redraw("list", readLegacy())
+    redraw("list", readLegacy(ns.AuctionPrices.OwnList()))
 end
 
 -- Whether results is the list read before, perhaps grown: the same first result, and the same one where it ended.
@@ -804,7 +986,8 @@ end
 
 -- A list (UPDATED) or a further page of it (ADDED, its results in added). It answers Find's request, or is the
 -- player's own browsing, whose new list starts Find over. The same list again does not: a client may fire UPDATED twice
--- for one search, or for a further page, which then answers the request when the list grew.
+-- for one search, or for a further page, which then answers the request when the list grew. Whichever it is, a list
+-- replaces the gear listed before, as the same first and last result say nothing of those between.
 local function onBrowse(fresh, added)
     if type(added) == "table" and #added > 0 and resultId(added[#added]) == lastId then
         -- UPDATED brought this page already.
@@ -822,16 +1005,16 @@ local function onBrowse(fresh, added)
         log("find answered")
         found = true
         endFind()
-    elseif not same then
+    elseif not same or fresh and not pending and gearQuery().signature ~= sentSignature then
         found = false
         if pending then
             endFind()
         end
     end
+    leftOut = nil
     local first, last = 1, #results
     if fresh then
-        -- Read whole: a repeated search may have new prices.
-        shown, totals, firstId = {}, {}, nil
+        candidates, shown, totals, firstId = {}, {}, {}, nil
     elseif results == added then
         last = readCount + #added
     else

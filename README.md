@@ -539,11 +539,18 @@ most. Hover a row for the prices behind the profit and, for gear, the expected m
 - A grey row rests on an [uncertain price](#disenchant-value). A grey row whose profit ends in `?` misses a price,
   so its profit is not certain; these stand below the others. A `~` before a craft's profit means the number it makes
   is unknown and counts as one.
-- `Disenchant` and `Vendor flip` judge the lists the AH window shows, your own searches included; `Disenchant`
-  remembers the gear seen until you close the AH.
-- `Find gear`, the spyglass at the top right of `Disenchant`, asks the AH for one page of green or better weapons and
-  armor per click. It reads `Find more` while there are further pages; repeating the same search keeps it so, and only
-  a different list turns it back to `Find gear`. The price scan waits meanwhile. When the summary says
+- `Disenchant` and `Vendor flip` judge the list the AH window shows, your own searches included. A new list replaces
+  the rows; a further page of the same list adds to them. On the classic list, the price scan's own searches leave the
+  `Disenchant` rows as they are.
+- `Find gear`, the spyglass at the top right of `Disenchant`, asks the AH for one page of weapons and armor per click.
+  It follows the AH window: the search text, the level range, the filters and the category. Of the qualities you tick
+  it asks for green, blue and epic, for all three when you tick none; without a category it asks for all weapons and
+  armor. It never changes the window's controls.
+- When your filters or category leave out all such gear, a click sends nothing and the summary says
+  `Your filters leave out gear that can be disenchanted`.
+- The icon reads `Find more` while there are further pages; repeating the same search keeps it so. A different list, or
+  a change to the window's text, levels, filters or category, turns it back to `Find gear`, which starts at the first
+  page. The price scan waits while a request is out. When the summary says
   `The Auction House is busy: click again`, do so. It needs the newer AH; on the classic list the icon is grey, so
   search for weapons and armor yourself.
 - `Scan all`, the spyglass of `Vendor flip`, reads every listing at once on the classic list, which the server allows
@@ -1076,7 +1083,7 @@ The [auction price](#auction-prices) scan and the [Auction House panel](#auction
 `auction`, the last 400 lines, written whether recording is on or off: the AH API used, whether queries go out on a
 timer or by click, each item asked about, each result with its row count and lowest price, each timeout, the end of
 the scan and any action the client blocked for Tandem; and, in lines starting with `flip:`, each list the panel read,
-each `Find gear` and `Scan all`, and each purchase.
+each `Find gear` with what it asked for and where each part was read, each `Scan all`, and each purchase.
 
 ## Saved data
 
