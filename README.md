@@ -548,21 +548,34 @@ other free casts still show the icon.
 ## Swing timer
 
 In combat, every class sees a silver bar, in the game's own tooltip border and casting bar style with its spark, under
-the hint row and above the target distance line. Out of combat it shows only while auto attack is on or a cast, a
-channel or the global cooldown runs.
+the hint row and above the target distance line. Out of combat it shows only while auto attack or a wand's Shoot is on
+or a cast, a channel or the global cooldown runs.
 
 With auto attack on, it counts your swings: full at each main-hand swing, it drains to empty at the next one, with the
-seconds left on its right. It turns gold shortly before the swing: a fifth of your swing time, at least 0.45 and at
-most 0.9 seconds, so a slow weapon warns you earlier to face your target. It is empty and blank until the first swing
-of a fight, once a swing is due, and while auto attack is off.
+seconds left centred inside the bar. It turns gold shortly before the swing: a fifth of your swing time, at least 0.45
+and at most 0.9 seconds, so a slow weapon warns you earlier to face your target. The seconds turn gold with it, and a
+faint gold band at the bar's left end shows where the gold starts. Once a swing is due and none has come, and while
+auto attack is off, the bar is empty and blank.
+
+From the moment you start auto attack until the fight's first swing, the bar counts down on your weapon speed as a
+guess: the fill dimmed and the seconds grey, never gold, with no gold band. The first swing seen replaces it.
+
+A cast with a cast time that finishes while auto attack is on restarts the swing: the bar fills again as the cast ends.
+Instant spells and the off hand are left alone. When you parry an attack, your next swing comes sooner: the bar drops
+by two fifths of your swing time, but always keeps at least a fifth of it.
+
+With a wand, Shoot counts down to your next shot on the same bar, in violet, turning gold shortly before the shot, so
+Priests, Mages and Warlocks get a shot timer too. Before the first shot it counts on your wand speed as a guess, dimmed
+like the first swing. The client hides your wand speed in combat, so Tandem reads it out of combat and, in combat,
+times the bar from the gap between your last two shots.
 
 A thin white marker on the bar is the global cooldown. It travels from right to left and reaches the left end when the
-cooldown is ready, so a marker left of the fill's edge means you can cast again before the next swing.
+cooldown is ready, so a marker left of the fill's edge means you can cast again before the next swing or shot.
 
 With no swing to count (auto attack off, or no main-hand swing seen lately), the bar shows your cast instead: the time
-left drains to empty in the casting bar's gold, a channel in green, with the seconds left on its right and the spell's
-icon left of the bar. While you swing and cast at once, the bar stays the swing's and a thin blue marker stands where
-the cast ends: left of the fill's edge, the cast ends before the next swing.
+left drains to empty in the casting bar's gold, a channel in green, with the seconds left centred inside the bar and
+the spell's icon left of the bar. While you swing and cast at once, the bar stays the swing's and a thin blue marker
+stands where the cast ends: left of the fill's edge, the cast ends before the next swing.
 
 With two weapons, a dark groove runs along the bottom of the bar, and once the off hand has swung in the fight a thin
 light line in it drains to the left as the off hand's next swing nears. It never turns gold.
@@ -579,8 +592,8 @@ gives each swing to the hand whose next swing was due nearest and leaves out one
 can be wrong, most of all with Windfury. The client hides cooldowns in combat, so the global cooldown is timed from the
 spells you press, with each spell's length read when the client gives it and 1.5 seconds until then. A cast's times
 come from the client's casting bar, else from the spell's cast time; when a cast is pushed back and the new end cannot
-be read, the bar stays empty and blank until the cast ends. Whether a cast delays your swing is not known, so the swing
-keeps counting through one.
+be read, the bar stays empty and blank until the cast ends. With `/tandem debug on`, each decided swing, cast restart,
+parry and wand shot is traced into `TandemDebug.swing`, the last 400 lines. Not yet verified in game.
 
 ## Layout
 

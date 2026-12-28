@@ -2,25 +2,50 @@ local _, ns = ...
 
 -- The swing timer: for every class, a silver bar between the hint row and the distance text, shown while the player
 -- is in combat, auto attack is on, or a cast, channel or global cooldown runs, hidden otherwise. With auto attack on
--- (swing mode) it counts down: full at a main-hand swing, it drains to empty at the next one, with the seconds left,
--- turning gold just before it, in Blizzard's tooltip border and casting bar art. With auto attack off (idle mode) it
--- stays empty and blank.
+-- (swing mode) it counts down: full at a main-hand swing, it drains to empty at the next one, turning gold just before
+-- it, in Blizzard's tooltip border and casting bar art. With auto attack off (idle mode) it stays empty and blank.
+-- Before the fight's first main-hand swing (none anchored yet) the countdown is provisional: it runs from the moment
+-- auto attack started on the kept speed, its fill faded to PROVISIONAL_ALPHA and its seconds grey, never gold; at 0
+-- it stays empty and blank, and the first swing seen (the live guess) replaces it at once.
+-- The seconds left sit inside the bar, centred, in white (grey while provisional, gold while the fill is gold), one
+-- decimal, blank at 0 or with no countdown; a cast's seconds use the same label. A faint gold band on the track at the
+-- bar's left end, Swing.Warning(length) of the period wide, shows where the fill turns gold; it shows in swing and
+-- shoot modes only, not while provisional, and lies under the fill, so it shows once the fill drains into it.
+-- With a wand's Shoot auto-repeating (shoot mode) the bar counts down to the next wand shot instead, in WAND_VIOLET,
+-- turning gold within Swing.Warning of the shot period; the bar shows while shooting. Shooting turns on and off with
+-- START_AUTOREPEAT_SPELL and STOP_AUTOREPEAT_SPELL, and once either has arrived a shot with shooting off (one in
+-- flight as Shoot stopped) is ignored. While neither has arrived this session (the client may reject them) a shot
+-- turns it on, and it goes off once no shot came for LATEST of the shot period, or as combat ends. A shot is the
+-- player's UNIT_SPELLCAST_SUCCEEDED for Shoot (SHOOT, or a spell of the same name), never a target event. The wand
+-- speed (UnitRangedDamage) is read out of combat and kept like the weapon speed (DEFAULT_WAND before any plain
+-- read); a gap between shots within SOONEST..LATEST of it is the shot period, else the kept wand speed. Before the
+-- first shot after shooting starts the countdown is provisional from that start on the kept wand speed, as in swing
+-- mode. Shoot is never a cast: a Shoot that Cast reports under way takes no fill and makes no cast mode. Shoot mode
+-- has no off-hand lane and no cast-end marker.
 -- A cast or channel with no live swing (cast mode) takes the fill over: the time left of the cast drains to empty in
--- the casting bar's gold, a channel in green, with the seconds left and the spell's icon left of the bar; once the
--- cast's end has passed unseen (a pushback whose new times are secret) it stays empty and blank until the cast ends.
+-- the casting bar's gold, a channel in green, with its seconds in the centred label and the spell's icon left of the
+-- bar; once the cast's end has passed unseen (a pushback whose new times are secret) it stays empty and blank until
+-- the cast ends.
 -- A swing is live when auto attack is on and a main-hand swing was seen this fight within LATEST of the period; the
 -- choice is made as the cast starts and holds until it ends, save that auto attack going off hands the fill to the
 -- cast. With a live swing the fill stays the swing's, and a thin blue marker stands where the cast ends: left of the
--- fill's edge, the cast ends before the next swing. Whether a cast delays the swing on Forever is not known, so the
--- fill drains on regardless, and every swing whose gap from the last one held part of a cast-time cast is logged
--- (`swing: straddle`) with the gap, the period it was expected on and the cast's length; a cast is known there by
--- its start and end events, so one whose times could not be read counts too, with the length measured between them.
+-- fill's edge, the cast ends before the next swing. With CAST_RESETS on, a cast-time cast (one that had a START, not
+-- a channel) that finishes while auto attack is on restarts the main-hand swing at the cast's end: the bar fills
+-- again there and the next gap is measured from it, the period and counts unchanged; instant casts and the off-hand
+-- are left alone. With it off the fill drains on through the cast. Either way every swing whose gap from the last one
+-- (or from the reset) held part of a cast-time cast is logged (`swing: straddle`) with the gap, the period it was
+-- expected on and the cast's length; a cast is known there by its start and end events, so one whose times could not
+-- be read counts too, with the length measured between them.
+-- Parry haste: an incoming attack the player parries (UNIT_COMBAT on the player, action PARRY, seen on a second frame
+-- of its own) while auto attack is on moves the main hand's last swing back by PARRY_CUT of the period, but never so
+-- far that less than PARRY_FLOOR of the period is left, and not at all when that little is left already.
 -- The bar is a time axis, and a thin white marker on it is the global cooldown (Cast works it and the cast out from
 -- the player's cast events, which this module's frame receives and forwards): it travels right to left and reaches
 -- the left end when the cooldown is ready, on the fill's own scale, so a marker left of the fill's edge means the
 -- cooldown is ready before the next swing or the cast's end. The scale is the swing period in swing mode (the kept
--- speed before the fight's first swing), the cast's length in cast mode and the cooldown's own length in idle mode,
--- so the markers may jump when the mode or the period changes.
+-- speed before the fight's first swing), the shot period in shoot mode (the kept wand speed before the second shot),
+-- the cast's length in cast mode and the cooldown's own length in idle mode, so the markers may jump when the mode or
+-- the period changes.
 -- Forever gives addons no combat log, so swings come from UNIT_COMBAT on the target (seen in game: every swing
 -- arrives as a physical WOUND, MISS, DODGE or PARRY with a readable school, the amount secret), and every attacker's
 -- hits on the target arrive there alike. While auto attack is on, Swing keeps each target UNIT_COMBAT in a queue and
@@ -61,6 +86,17 @@ local _, ns = ...
 -- left as its next swing nears, never gold. Timing alone tells the hands, Windfury and other attackers apart, so a
 -- foreign swing nearer a due time than the player's own still takes it. The fight's line (`swing: fight`) counts the
 -- main and off-hand swings, the ones neither hand took (skipped) and of those the foreign ones.
+-- The trace: while debug is on, TandemDebug.swing keeps the last 400 lines, each the event's GetTime then:
+-- - `ev <kind> act=<action> due=<seconds from the due time|-> k=<k|-> anchor=<anchor|->` for every decided target
+--   event;
+-- - `reset cast=<cast length>` when a finished cast restarts the swing;
+-- - `parry cut=<seconds>` for every parry while auto attack is on, 0.00 when it moved nothing;
+-- - `shot gap=<seconds from the last shot, or from shooting's start, 0.00 with neither> period=<shot period>` for
+--   every wand shot;
+-- - `jump from=<GetTime> to=<GetTime>` when a target event moves the drawn last swing by more than 0.05 s other than
+--   by a plain step forward onto it (a later swing nearer the due time took the window, or the drawn one went to
+--   another hand or attacker);
+-- - the `swing: straddle` and `swing: fight` lines, as also logged to TandemDebug.log.
 -- Display only, no advice.
 local Swing = {}
 ns.Swing = Swing
@@ -89,15 +125,31 @@ local ANCHOR = 0.4
 -- A comb: COMB successive physical swings whose gaps agree within AGREE of the latest one and lie within
 -- COMB_MIN..COMB_MAX of the kept speed; tried with no main swing for LOST periods.
 local COMB, AGREE, COMB_MIN, COMB_MAX, LOST = 3, 0.05, 0.65, 1.1, 3
+-- A finished cast-time cast restarts the main-hand swing at its end.
+local CAST_RESETS = true
+-- Fractions of the period: a parry moves the last swing back by PARRY_CUT, leaving at least PARRY_FLOOR of it.
+local PARRY_CUT, PARRY_FLOOR = 0.4, 0.2
+-- The trace channel's lines kept, and how far a target event may move the drawn last swing unlogged.
+local TRACE_MAX, JUMP = 400, 0.05
 -- The speed used before any plain read.
 local DEFAULT_SPEED = 2.5
+-- The wand's Shoot, by id (a spell of the same name counts too), and the wand speed used before any plain read.
+local SHOOT, DEFAULT_WAND = 5019, 1.5
 -- The theme, Blizzard's own art: the tooltip's silver rounded border round a casting-bar black track, the default
 -- status bar texture in silver with the casting bar's spark at its edge; the fill turns WoW's gold before the next
 -- swing, for SOON of the period kept within SOON_MIN..SOON_MAX seconds (a slow weapon gets more warning).
 local SILVER, WARNING_GOLD = { 0.75, 0.75, 0.75 }, { 1, 0.82, 0 }
 -- The fill of a cast, the casting bar's own gold, and of a channel.
 local CAST_GOLD, CHANNEL_GREEN = { 1, 0.7, 0 }, { 0, 1, 0 }
+-- The fill of the wand countdown.
+local WAND_VIOLET = { 0.64, 0.42, 1 }
 local SOON, SOON_MIN, SOON_MAX = 0.2, 0.45, 0.9
+-- The provisional countdown's fill alpha; the seconds' colours: plain and provisional (gold is WARNING_GOLD).
+local PROVISIONAL_ALPHA = 0.45
+local TEXT_WHITE, TEXT_GREY = { 1, 1, 1 }, { 0.7, 0.7, 0.7 }
+local TEXT_SIZE = 14
+-- The warning band on the track.
+local ZONE = { 1, 0.82, 0, 0.18 }
 local BORDER = { edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
     insets = { left = 3, right = 3, top = 3, bottom = 3 } }
 local INSET = 3
@@ -117,11 +169,11 @@ local CAST_EVENTS = { UNIT_SPELLCAST_SENT = true, UNIT_SPELLCAST_START = true, U
     UNIT_SPELLCAST_DELAYED = true, UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_CHANNEL_UPDATE = true,
     UNIT_SPELLCAST_CHANNEL_STOP = true }
 local EVENTS = { "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT", "PLAYER_REGEN_DISABLED",
-    "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED" }
+    "PLAYER_REGEN_ENABLED", "PLAYER_EQUIPMENT_CHANGED", "START_AUTOREPEAT_SPELL", "STOP_AUTOREPEAT_SPELL" }
 
 local call, Safe = ns.Store.Call, ns.Store.Safe
 local Cast = ns.Cast
-local frame, bar, label, spark, marker, castMarker, groove, offLine, icon, events
+local frame, bar, label, spark, marker, castMarker, groove, offLine, icon, zone, events
 -- Auto attack is on; the player is in combat.
 local attacking, inCombat
 -- The kept weapon speed; what the bar draws: the main hand's period and last swing's GetTime, the off-hand's (its
@@ -136,12 +188,26 @@ local castFill
 -- The last cast-time cast: GetTime of its start and of its end (nil while it runs), and its length (nil while it
 -- runs with unreadable times).
 local castFrom, castTo, castLength
-local colour, iconTexture
+-- The cast that started last is Shoot.
+local shootCast
+-- Shoot is auto-repeating; an auto-repeat event arrived this session; the kept wand speed; GetTime of shooting's start
+-- (nil when a shot turned it on) and of the last shot; the shot period (nil before the second shot).
+local shooting, repeatSeen, wand, shootFrom, lastShot, shotPeriod
+local colour, alpha, textColour, iconTexture
 
-local function tint(c)
-    if c ~= colour then
-        colour = c
-        call(bar.SetStatusBarColor, bar, c[1], c[2], c[3])
+-- Colours the fill, at alpha (1 with none).
+local function tint(c, a)
+    a = a or 1
+    if c ~= colour or a ~= alpha then
+        colour, alpha = c, a
+        call(bar.SetStatusBarColor, bar, c[1], c[2], c[3], a)
+    end
+end
+
+local function tintText(c)
+    if c ~= textColour then
+        textColour = c
+        call(label.SetTextColor, label, c[1], c[2], c[3])
     end
 end
 local lastCast = -math.huge
@@ -153,9 +219,19 @@ local function now()
     return type(t) == "number" and t or 0
 end
 
--- Keeps each hand's speed when it reads plainly (out of combat); a secret or missing read keeps the last one, save
--- that with changed set (the equipment changed) a plain main-hand read with no off-hand speed drops the off-hand.
+-- Writes a line for t to the trace channel.
+local function trace(t, what)
+    ns.Debug.LogTo("swing", ("%.2f "):format(t) .. what, TRACE_MAX)
+end
+
+-- Keeps each hand's speed and the wand's when they read plainly (out of combat); a secret or missing read keeps the
+-- last one, save that with changed set (the equipment changed) a plain main-hand read with no off-hand speed drops the
+-- off-hand.
 local function readSpeed(changed)
+    local ranged = call(_G.UnitRangedDamage, "player")
+    if type(ranged) == "number" and ranged > 0 then
+        wand = ranged
+    end
     local main, off = call(_G.UnitAttackSpeed, "player")
     if type(main) ~= "number" or main <= 0 then
         return
@@ -175,6 +251,39 @@ local function kept()
     return speed or DEFAULT_SPEED
 end
 
+local function keptWand()
+    return wand or DEFAULT_WAND
+end
+
+local function spellName(id)
+    local spell = _G.C_Spell
+    local name = call(type(spell) == "table" and spell.GetSpellName or nil, id)
+    if name == nil then
+        name = call(_G.GetSpellInfo, id)
+    end
+    return type(name) == "string" and name or nil
+end
+
+-- The spell is the wand's Shoot: its id, or a spell of the same name.
+local function isShoot(id)
+    if type(id) ~= "number" then
+        return false
+    end
+    if id == SHOOT then
+        return true
+    end
+    local name = spellName(id)
+    return name ~= nil and name == spellName(SHOOT)
+end
+
+-- Cast.Casting(t), save that a Shoot under way is no cast.
+local function casting(t)
+    if shootCast then
+        return nil
+    end
+    return Cast.Casting(t)
+end
+
 -- Swing.Warning(length) -> seconds: how long before the next swing the bar turns yellow for a period of length.
 function Swing.Warning(length)
     return math.max(SOON_MIN, math.min(SOON_MAX, SOON * length))
@@ -185,13 +294,14 @@ local function live(t)
     return attacking and lastSwing ~= nil and t - lastSwing <= LATEST * (period or kept())
 end
 
--- Swing.Mode() -> "swing" | "cast" | "idle": what the fill shows: the cast or channel under way when no swing was
--- live as it started or auto attack is off, else the swing countdown while auto attack is on, else nothing.
+-- Swing.Mode() -> "cast" | "shoot" | "swing" | "idle": what the fill shows: the cast or channel under way when no
+-- swing was live as it started or neither auto attack nor Shoot is on, else the wand countdown while Shoot
+-- auto-repeats, else the swing countdown while auto attack is on, else nothing.
 function Swing.Mode()
-    if Cast.Casting(now()) and (castFill or not attacking) then
+    if casting(now()) and (castFill or not (attacking or shooting)) then
         return "cast"
     end
-    return attacking and "swing" or "idle"
+    return shooting and "shoot" or attacking and "swing" or "idle"
 end
 
 -- Puts a marker where left seconds fall on a bar that is scale seconds long, and hides it when left is nil.
@@ -217,10 +327,11 @@ local function showIcon(texture)
     call(icon.Show, icon)
 end
 
--- Fills the bar with left seconds of length in the colour, with the spark on the fill's edge and the seconds; empty
--- and blank when left is nil or none is left.
-local function fill(left, length, c)
-    tint(c)
+-- Fills the bar with left seconds of length in the colour at alpha, with the spark on the fill's edge and the seconds
+-- in the text colour; empty and blank when left is nil or none is left.
+local function fill(left, length, c, a, text)
+    tint(c, a)
+    tintText(text or TEXT_WHITE)
     local value = left and math.max(0, math.min(1, left / length)) or 0
     call(bar.SetValue, bar, value)
     if value > 0 and value < 1 then
@@ -251,31 +362,63 @@ local function showOff(t, mode)
     call(offLine.Show, offLine)
 end
 
--- Shows the mode's fill and the markers on its scale: the cast's time left with its icon in cast mode; in swing mode
--- the time left to the next swing against the period (empty before the first swing of a fight and once the swing is
--- due) and the cast's end; nothing but the global cooldown in idle mode.
+-- Shows the warning band for a countdown of length in the modes that have one, else hides it.
+local function showZone(mode, provisional, length)
+    if (mode ~= "swing" and mode ~= "shoot") or provisional then
+        call(zone.Hide, zone)
+        return
+    end
+    zone:SetWidth((WIDTH - 2 * INSET) * math.min(1, Swing.Warning(length) / length))
+    call(zone.Show, zone)
+end
+
+-- Fills a countdown of length in colour: provisional from start before its first anchor (faded, grey seconds, never
+-- gold), else from the anchor last, gold within the warning; empty with neither.
+local function countdown(t, last, start, length, c)
+    if not last and start then
+        fill(length - (t - start), length, c, PROVISIONAL_ALPHA, TEXT_GREY)
+        return
+    end
+    local left = last and length - (t - last) or nil
+    local gold = left and left > 0 and left <= Swing.Warning(length)
+    fill(left, length, gold and WARNING_GOLD or c, 1, gold and WARNING_GOLD or TEXT_WHITE)
+end
+
+-- Shows the mode's fill and the markers on its scale: the cast's time left with its icon in cast mode; in shoot mode
+-- the time left to the next shot against the shot period (provisional from shooting's start before the first shot);
+-- in swing mode the time left to the next swing against the period (provisional from auto attack's start before the
+-- fight's first swing, empty once the swing is due) and the cast's end; nothing but the global cooldown in idle mode.
 local function paint()
     if not bar then
         return
     end
     local t = now()
     local mode = Swing.Mode()
-    local castLeft, duration, texture, channel = Cast.Casting(t)
+    local castLeft, duration, texture, channel = casting(t)
     local gcdLeft, gcdLength = Cast.Gcd(t)
     showOff(t, mode)
     if mode == "cast" then
+        showZone(mode)
         mark(marker, gcdLeft, duration)
         mark(castMarker)
         showIcon(texture)
         fill(castLeft, duration, channel and CHANNEL_GREEN or CAST_GOLD)
         return
     end
+    showIcon(nil)
+    mark(castMarker, mode == "swing" and castLeft or nil, period or kept())
+    if mode == "shoot" then
+        local length = shotPeriod or keptWand()
+        mark(marker, gcdLeft, length)
+        showZone(mode, not lastShot and shootFrom ~= nil, length)
+        countdown(t, lastShot, shootFrom, length, WAND_VIOLET)
+        return
+    end
     local length = period or kept()
     mark(marker, gcdLeft, mode == "swing" and length or gcdLength)
-    mark(castMarker, mode == "swing" and castLeft or nil, length)
-    showIcon(nil)
-    local left = mode == "swing" and lastSwing and length - (t - lastSwing) or nil
-    fill(left, length, left and left > 0 and left <= Swing.Warning(length) and WARNING_GOLD or SILVER)
+    local swinging = mode == "swing"
+    showZone(mode, swinging and not lastSwing and decided ~= nil, length)
+    countdown(t, swinging and lastSwing or nil, swinging and decided and decided.enter or nil, length, SILVER)
 end
 
 local function create()
@@ -291,6 +434,11 @@ local function create()
     back:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET, -INSET)
     back:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -INSET, INSET)
     call(back.SetColorTexture, back, 0, 0, 0, 0.6)
+    zone = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+    call(zone.SetColorTexture, zone, ZONE[1], ZONE[2], ZONE[3], ZONE[4])
+    zone:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET, -INSET)
+    zone:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", INSET, INSET)
+    zone:Hide()
     bar = CreateFrame("StatusBar", nil, frame)
     bar:SetPoint("TOPLEFT", frame, "TOPLEFT", INSET, -INSET)
     bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -INSET, INSET)
@@ -321,10 +469,11 @@ local function create()
     call(marker.SetColorTexture, marker, WHITE[1], WHITE[2], WHITE[3], WHITE[4])
     marker:SetSize(MARKER, HEIGHT - 2 * INSET)
     marker:Hide()
-    label = frame:CreateFontString(nil, "OVERLAY")
-    call(label.SetFont, label, _G.STANDARD_TEXT_FONT or FALLBACK_FONT, 13, "OUTLINE")
-    call(label.SetTextColor, label, 1, 1, 1)
-    label:SetPoint("LEFT", frame, "RIGHT", 4, 0)
+    label = bar:CreateFontString(nil, "OVERLAY")
+    call(label.SetDrawLayer, label, "OVERLAY", 7)
+    call(label.SetFont, label, _G.STANDARD_TEXT_FONT or FALLBACK_FONT, TEXT_SIZE, "OUTLINE")
+    tintText(TEXT_WHITE)
+    label:SetPoint("CENTER", bar, "CENTER", 0, 0)
     icon = frame:CreateTexture(nil, "ARTWORK")
     icon:SetSize(HEIGHT, HEIGHT)
     icon:SetPoint("RIGHT", frame, "LEFT", -ICON_GAP, 0)
@@ -466,8 +615,10 @@ end
 local function straddle(t, last, expected)
     settle(now())
     if castFrom and castFrom < t and (not castTo or castTo >= last) then
-        ns.Debug.Log(("swing: straddle gap=%.2f period=%.2f cast=%.2f"):format(t - last, expected,
-            castLength or t - castFrom))
+        local line = ("swing: straddle gap=%.2f period=%.2f cast=%.2f"):format(t - last, expected,
+            castLength or t - castFrom)
+        ns.Debug.Log(line)
+        trace(t, line)
     end
 end
 
@@ -496,11 +647,36 @@ local function takeOff(s, t)
     s.off, s.own, s.offs = t, t, s.offs + 1
 end
 
+-- A parry at t moves the main hand's last swing back (see the header); returns the seconds moved.
+local function parry(s, t)
+    local left = s.last + s.period - t
+    if left <= PARRY_FLOOR * s.period then
+        return 0
+    end
+    local cut = math.min(PARRY_CUT * s.period, left - PARRY_FLOOR * s.period)
+    s.last = s.last - cut
+    return cut
+end
+
 -- Decides the queued list[i] on the state s and moves s on; returns its kind and info, no kind for an on-next-swing
--- cast. quiet: the bar's live guess, nothing logged.
+-- cast, a cast's reset or a parry. quiet: the bar's live guess, nothing logged.
 local function classify(s, list, i, quiet)
     local e = list[i]
-    if e.next then
+    if e.reset then
+        if s.last then
+            s.last = e.t
+        end
+        if not quiet then
+            trace(e.t, ("reset cast=%.2f"):format(e.length))
+        end
+        return nil
+    elseif e.parry then
+        local cut = s.last and parry(s, e.t) or 0
+        if not quiet then
+            trace(e.t, ("parry cut=%.2f"):format(cut))
+        end
+        return nil
+    elseif e.next then
         takeMain(s, e.t, quiet)
         s.seen = s.seen + 1
         return nil
@@ -558,8 +734,8 @@ local function guess()
     lastSwing, period, lastOff, offPeriod = s.last, s.period, s.off, s.offPeriod
 end
 
--- Decides every queued event held HOLD by t (all of them with no t) and hands each to the listeners; true when any
--- was decided.
+-- Decides every queued event held HOLD by t (all of them with no t), traces each target event and hands it to the
+-- listeners; true when any was decided.
 local function decide(t)
     local any
     while decided and queue[1] and (not t or queue[1].t + hold(decided) <= t) do
@@ -567,6 +743,8 @@ local function decide(t)
         local e = table.remove(queue, 1)
         any = true
         if kind then
+            trace(e.t, ("ev %s act=%s due=%s k=%s anchor=%s"):format(kind, tostring(e.action or "-"),
+                info.due and ("%+.2f"):format(info.due) or "-", tostring(info.k or "-"), info.anchor or "-"))
             for _, fn in ipairs(listeners) do
                 fn(e.t, kind, e.action, e.school, info)
             end
@@ -590,20 +768,31 @@ function Swing.Flush()
     end
 end
 
--- Queues an event at t, decides what is due and redraws the guess.
+-- Queues an event at t, decides what is due and redraws the guess. A target event that moves the drawn last swing by
+-- more than JUMP is traced as a jump, save a step forward onto it from a swing SOONEST of the period or more before.
 local function arrive(entry)
+    local shown, length = lastSwing, period or kept()
     queue[#queue + 1] = entry
     if not decide(entry.t) then
         guess()
+    end
+    if shown and lastSwing and not (entry.reset or entry.parry) and math.abs(lastSwing - shown) > JUMP
+        and not (lastSwing == entry.t and entry.t - shown >= SOONEST * length) then
+        trace(entry.t, ("jump from=%.2f to=%.2f"):format(shown, lastSwing))
     end
     if bar then
         paint()
     end
 end
 
--- Shows the bar in combat, with auto attack on or while a cast, channel or global cooldown runs, and hides it
+-- Shooting stops: no wand countdown.
+local function stopShooting()
+    shooting, shootFrom, lastShot, shotPeriod = nil, nil, nil, nil
+end
+
+-- Shows the bar in combat, with auto attack or Shoot on or while a cast, channel or global cooldown runs, and hides it
 -- otherwise; every frame while shown, so it hides itself when a cooldown ends out of combat. Decides the queued
--- events whose hold has passed.
+-- events whose hold has passed; with no auto-repeat events, ends shooting once no shot came for LATEST of its period.
 local function refresh()
     if not frame then
         return
@@ -613,7 +802,10 @@ local function refresh()
     if attacking then
         decide(t)
     end
-    if inCombat or attacking or Cast.Gcd(t) or Cast.Casting(t) then
+    if shooting and not repeatSeen and lastShot and t - lastShot > LATEST * (shotPeriod or keptWand()) then
+        stopShooting()
+    end
+    if inCombat or attacking or shooting or Cast.Gcd(t) or casting(t) then
         frame:Show()
         paint()
     else
@@ -633,8 +825,10 @@ local function stop()
     decide()
     if attacking then
         local s = decided
-        ns.Debug.Log(("swing: fight swings=%d skipped=%d off=%d period=%s speed=%s foreign=%d"):format(s.swings,
-            s.skipped, s.offs, s.period and ("%.2f"):format(s.period) or "nil", tostring(speed), s.foreign))
+        local line = ("swing: fight swings=%d skipped=%d off=%d period=%s speed=%s foreign=%d"):format(s.swings,
+            s.skipped, s.offs, s.period and ("%.2f"):format(s.period) or "nil", tostring(speed), s.foreign)
+        ns.Debug.Log(line)
+        trace(now(), line)
     end
     attacking, decided = nil, nil
     guess()
@@ -649,11 +843,14 @@ local function forward(event, unit, castGUID, spellID)
         return
     end
     local t = now()
-    local left, duration, _, channel = Cast.Casting(t)
+    if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" then
+        shootCast = isShoot(Safe(spellID))
+    end
+    local left, duration, _, channel = casting(t)
     if left and (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") then
         castFill = not live(t)
     end
-    if Cast.CastTime(t) then
+    if Cast.CastTime(t) and not shootCast then
         if event == "UNIT_SPELLCAST_START" then
             castFrom, castTo, castLength = t, nil, nil
         end
@@ -664,9 +861,24 @@ local function forward(event, unit, castGUID, spellID)
     settle(t)
 end
 
--- Swing.OnEvent(event, ...): auto attack on and off, combat entered and left, the target's UNIT_COMBAT, the player's
--- casts and the speed reads. Cast gets every cast event as (unit, castGUID, spellID): UNIT_SPELLCAST_SENT alone
--- arrives as (unit, target, castGUID, spellID), so its target is dropped here.
+-- A wand shot at t: turns shooting on while no auto-repeat event has arrived this session, takes the shot period and
+-- traces the shot; once one has, a shot with shooting off (one in flight as Shoot stopped) is ignored.
+local function shot(t)
+    if repeatSeen and not shooting then
+        return
+    end
+    shooting = true
+    local gap = t - (lastShot or shootFrom or t)
+    local base = keptWand()
+    shotPeriod = lastShot and gap >= SOONEST * base and gap <= LATEST * base and gap or base
+    lastShot = t
+    trace(t, ("shot gap=%.2f period=%.2f"):format(gap, shotPeriod))
+end
+
+-- Swing.OnEvent(event, ...): auto attack on and off, Shoot's auto-repeat on and off and its shots, combat entered and
+-- left, the target's UNIT_COMBAT, the player's (its parries only), the player's casts and the speed reads. Cast gets
+-- every cast event as (unit, castGUID, spellID): UNIT_SPELLCAST_SENT alone arrives as (unit, target, castGUID,
+-- spellID), so its target is dropped here.
 function Swing.OnEvent(event, a1, a2, a3, a4, a5)
     if CAST_EVENTS[event] then
         if event == "UNIT_SPELLCAST_SENT" then
@@ -676,7 +888,16 @@ function Swing.OnEvent(event, a1, a2, a3, a4, a5)
         end
         refresh()
     end
-    if event == "PLAYER_ENTER_COMBAT" then
+    if event == "START_AUTOREPEAT_SPELL" then
+        repeatSeen = true
+        stopShooting()
+        shooting, shootFrom = true, now()
+        refresh()
+    elseif event == "STOP_AUTOREPEAT_SPELL" then
+        repeatSeen = true
+        stopShooting()
+        refresh()
+    elseif event == "PLAYER_ENTER_COMBAT" then
         start()
     elseif event == "PLAYER_LEAVE_COMBAT" then
         stop()
@@ -685,6 +906,9 @@ function Swing.OnEvent(event, a1, a2, a3, a4, a5)
         refresh()
     elseif event == "PLAYER_REGEN_ENABLED" then
         inCombat = false
+        if not repeatSeen then
+            stopShooting()
+        end
         readSpeed()
         refresh()
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
@@ -694,14 +918,24 @@ function Swing.OnEvent(event, a1, a2, a3, a4, a5)
             return
         end
         local id = Safe(a3)
-        if attacking and Cast.NextSwing(id) then
+        if isShoot(id) then
+            shot(now())
+            refresh()
+        elseif attacking and Cast.NextSwing(id) then
             lastNext = now()
             arrive({ t = lastNext, next = true })
         else
             lastCast = now()
+            if CAST_RESETS and attacking and castFrom and castTo == lastCast then
+                arrive({ t = lastCast, reset = true, length = castLength })
+            end
         end
     elseif event == "UNIT_COMBAT" then
-        if not attacking or Safe(a1) ~= "target" then
+        local unit = Safe(a1)
+        if attacking and unit == "player" and Safe(a2) == "PARRY" then
+            arrive({ t = now(), parry = true })
+        end
+        if not attacking or unit ~= "target" then
             return
         end
         local action, school = Safe(a2), Safe(a5)
@@ -716,8 +950,8 @@ local function onEvent(_, event, ...)
     Swing.OnEvent(event, ...)
 end
 
--- PLAYER_LOGIN: makes the bar and its own event frame and reads the speed, once; the bar is hidden unless the player
--- is already in combat.
+-- PLAYER_LOGIN: makes the bar, its own event frame and the parry frame (UNIT_COMBAT takes one unit per frame) and
+-- reads the speed, once; the bar is hidden unless the player is already in combat.
 function Swing.OnLogin()
     if events or type(CreateFrame) ~= "function" then
         return false
@@ -733,6 +967,9 @@ function Swing.OnLogin()
         ns.Store.RegisterUnitEvent(events, event, "player")
     end
     events:SetScript("OnEvent", onEvent)
+    local parryEvents = CreateFrame("Frame", "TandemSwingParry")
+    ns.Store.RegisterUnitEvent(parryEvents, "UNIT_COMBAT", "player")
+    parryEvents:SetScript("OnEvent", onEvent)
     readSpeed()
     inCombat = Safe(call(_G.InCombatLockdown)) == true or Safe(call(_G.UnitAffectingCombat, "player")) == true
     refresh()
