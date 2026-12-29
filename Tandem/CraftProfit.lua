@@ -1,7 +1,8 @@
 local _, ns = ...
 
 -- Craft profit (craft icons D3, D5): what a cached recipe costs to make, its reagents bought at the lowest current
--- auction or vendor price, and the known recipes whose item sells for more than that after the auction house's 5% cut.
+-- auction or vendor price, and the known recipes whose item sells for more than that after the auction house's 5% cut,
+-- those of a profession the character does not have (Crafts.KnownProfessions) left out.
 -- Vendor prices are read from every merchant the player opens, unlimited stock sold for money only, and saved; until
 -- one is seen the seed in VendorItems counts. A price seen may carry a reputation discount: the last one seen is kept.
 local CraftProfit = {}
@@ -10,12 +11,14 @@ ns.CraftProfit = CraftProfit
 local call, Safe = ns.Store.Call, ns.Store.Safe
 
 local KEEP = 0.95
--- List() is rebuilt after a price changes, or once it is MAX_AGE seconds old: recipes and price medians change unheard.
+-- List() is rebuilt after a price or the known professions change, or once it is MAX_AGE seconds old: recipes and price
+-- medians change unheard.
 local MAX_AGE = 10
 CraftProfit.EVENTS = { "MERCHANT_SHOW", "MERCHANT_UPDATE" }
 
--- The last list and when it was built (GetTime); nil once a price changed.
-local cached, cachedAt
+-- The last list, when it was built (GetTime), its known professions and whether they hid every recipe; the list is nil
+-- once a price changed.
+local cached, cachedAt, cachedKnown, cachedHidden
 
 -- CraftProfit.VendorPrice(item) -> copper|nil: what a vendor charges for one, as last seen at a merchant, else the
 -- seed's price.
@@ -93,14 +96,21 @@ local function better(a, b)
     return a.item < b.item
 end
 
-local function build()
+-- Returns the rows, and whether every recipe was hidden as of a profession not in known (nil hides nothing).
+local function build(known)
     local rows, prices = {}, {}
+    local shown, hidden = false, false
     for _, item in ipairs(ns.Crafts.PriceItems()) do
         local best, made
         for _, r in ipairs(ns.Crafts.RecipesMaking(item)) do
-            local c = cost(r, prices)
-            if not c.perCraft and (c.complete or c.cost > 0) and (best == nil or CraftProfit.Cheaper(c, best)) then
-                best, made = c, r
+            if known and r.profession and not known[r.profession] then
+                hidden = true
+            else
+                shown = true
+                local c = cost(r, prices)
+                if not c.perCraft and (c.complete or c.cost > 0) and (not best or CraftProfit.Cheaper(c, best)) then
+                    best, made = c, r
+                end
             end
         end
         local price, thin
@@ -117,26 +127,28 @@ local function build()
         end
     end
     table.sort(rows, better)
-    return rows
+    return rows, hidden and not shown
 end
 
--- CraftProfit.List() -> { { item, recipe, name, profession, cost, sale, profit, thin, complete, yieldUnknown }, ... }:
--- one row per item a cached recipe makes, by its cheapest recipe, that sells for more than it costs; sale is
+-- CraftProfit.List() -> { { item, recipe, name, profession, cost, sale, profit, thin, complete, yieldUnknown }, ... },
+-- hidden: one row per item a cached recipe makes, by its cheapest recipe, that sells for more than it costs; sale is
 -- AuctionPrices.Trusted after the cut, thin as it says, yieldUnknown as Cost says. Best profit first; below them the
 -- incomplete rows, a reagent of theirs unpriced, so their cost is a lower bound and their profit an upper one. Recipes
--- with a varying yield or no priced reagent and items without a sale price are left out. The same table is returned
+-- with a varying yield or no priced reagent, items without a sale price and the recipes of a profession the character
+-- does not have are left out; hidden is true when that last rule left out every recipe. The same table is returned
 -- until it is rebuilt: do not change it. Never raises.
 function CraftProfit.List()
     local now = tonumber((call(_G.GetTime)))
-    if cached and now and now - cachedAt < MAX_AGE then
-        return cached
+    local known = ns.Crafts.KnownProfessions()
+    if cached and now and now - cachedAt < MAX_AGE and known == cachedKnown then
+        return cached, cachedHidden
     end
-    local ok, rows = pcall(build)
+    local ok, rows, hidden = pcall(build, known)
     if not ok then
         return {}
     end
-    cached, cachedAt = now and rows or nil, now
-    return rows
+    cached, cachedAt, cachedKnown, cachedHidden = now and rows or nil, now, known, hidden
+    return rows, hidden
 end
 
 local function forget()

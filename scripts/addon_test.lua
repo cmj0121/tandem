@@ -17703,7 +17703,7 @@ end
 
 -- Auction prices (auction U1, D1, D2, D4): opening the AH queues the craft items with no or a stale price, unpriced
 -- first, then oldest; a ticker sends one query at a time as the throttle allows and a result saves the lowest and
--- second-lowest buyout per unit, the listings and the time per realm. A timer query with no result in TIMEOUT kills
+-- second-lowest buyout per unit, the units listed and the time per realm. A timer query with no result in TIMEOUT kills
 -- the timer path and shows "Scan next (N)", whose click sends the next one. Closing stops the scan; the next open
 -- resumes from the saved ages. Every step is recorded to TandemDebug.auction with the recorder off.
 do
@@ -17816,8 +17816,8 @@ do
     check("auction prices: one query at a time", #a.queries, 1)
     a.rows = { { 2, 5, 600 }, { 9, 1, 10 }, { 2, 1, 130 }, { 2, 2, 0 }, { 2, 0, 50 } }
     ctx.fire("AUCTION_ITEM_LIST_UPDATE")
-    check("auction prices: a result saves the lowest and second unit buyout, listings and time; other items ignored",
-        ctx.price(2), "120/130/2/" .. EPOCH)
+    check("auction prices: a result saves the lowest and second unit buyout, units and time; other items ignored",
+        ctx.price(2), "120/130/6/" .. EPOCH)
     check("auction prices: the result is logged", ctx.logged("result 2 rows 5 price 120"), true)
     check("auction prices: the price is saved under the realm", Store.Price("Realm", 2).price, 120)
     check("history: a scan result adds a sample", Store.History("Realm", 2)[1].price .. " "
@@ -17983,7 +17983,8 @@ do
     ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 9)
     check("auction prices: a commodity result for another item is ignored", ctx.price(2), "nil")
     ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2)
-    check("auction prices: a commodity result saves its unit prices", ctx.price(2), "250/300/2/" .. EPOCH)
+    check("auction prices: a commodity result saves its unit prices and quantities summed", ctx.price(2),
+        "250/300/5/" .. EPOCH)
     ctx.tick()
     check("auction prices: a nameless item waits for its name on the modern API (Forever never answers it)",
         #a.searches .. " " .. tostring(ctx.logged("send 7")), "1 false")
@@ -17994,9 +17995,11 @@ do
     ctx.tick()
     check("auction prices: once named it is sent", tostring(ctx.logged("send 7 Silk Cloth timer")) .. " "
         .. #a.searches, "true 2")
-    a.rows = { { buyoutAmount = 1000, quantity = 4 }, { buyoutAmount = 900, quantity = 2 } }
+    a.rows = { { buyoutAmount = 1000, quantity = 4 }, { buyoutAmount = 900, quantity = 2 },
+        { buyoutAmount = 700 }, { quantity = 5 } }
     ctx.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 7 })
-    check("auction prices: an item search result saves buyout per unit", ctx.price(7), "250/450/2/" .. EPOCH)
+    check("auction prices: an item search result saves buyout per unit and units, one for a row without a quantity",
+        ctx.price(7), "250/450/7/" .. EPOCH)
 
     -- Neither API: logged once, no scan, no button.
     ctx = aload({ QueryAuctionItems = false })
@@ -18390,16 +18393,67 @@ do
     sample(2, 300, 5)
     sample(2, 300, 3)
     check("trusted price: a median below the current price is used", trusted(2), "300 false")
-    ctx.price(2, 200)
-    check("trusted price: a current price below the median is used", trusted(2), "200 false")
-    ctx.price(2, 200, 2)
-    check("trusted price: fewer than 3 listings are thin", trusted(2), "200 true")
-    ctx.price(2, 200, 3, 86400)
-    check("trusted price: 3 listings read 24 h ago are not", trusted(2), "200 false")
-    ctx.price(2, 200, 3, 86401)
-    check("trusted price: a price over 24 h old is thin", trusted(2), "200 true")
+    ctx.price(2, 225)
+    check("trusted price: a current price at 75% of the median is not thin", trusted(2), "225 false")
+    ctx.price(2, 224)
+    check("trusted price: a current price under 75% of the median is used, thin", trusted(2), "224 true")
+    ctx.price(2, 250, 2)
+    check("trusted price: fewer than 3 units are thin", trusted(2), "250 true")
+    ctx.price(2, 250, 3, 86400)
+    check("trusted price: 3 units read 24 h ago are not", trusted(2), "250 false")
+    ctx.price(2, 250, 3, 86401)
+    check("trusted price: a price over 24 h old is thin", trusted(2), "250 true")
     S.SetPrice("Realm", 2, { count = 0, at = ctx.now })
     check("trusted price: none listed now leaves the median, thin", trusted(2), "300 true")
+
+    local function current(item, price, second, count)
+        S.SetPrice("Realm", item, { price = price, second = second, count = count or 5, at = ctx.now })
+    end
+    for _, hoursAgo in ipairs({ 48, 24, 0 }) do sample(3, 200, hoursAgo) end
+    current(3, 100, 105)
+    check("trusted price: a steady history follows a fall two offers share, thin", trusted(3), "105 true")
+    current(3, 100, 210)
+    check("trusted price: a steady history passes over one cheap offer, thin", trusted(3), "200 true")
+    current(3, 180, 190)
+    check("trusted price: the second price below the median is used", trusted(3), "190 false")
+    current(3, 180)
+    check("trusted price: a price alone stands for the second", trusted(3), "180 false")
+    for _, hoursAgo in ipairs({ 24, 12, 0 }) do sample(4, 200, hoursAgo) end
+    current(4, 180, 190)
+    check("trusted price: samples 24 h apart are steady", trusted(4), "190 false")
+    for _, hoursAgo in ipairs({ 23, 12, 0 }) do sample(5, 200, hoursAgo) end
+    current(5, 180, 190)
+    check("trusted price: samples under 24 h apart leave the lowest price", trusted(5), "180 false")
+    for _, hoursAgo in ipairs({ 48, 0 }) do sample(6, 200, hoursAgo) end
+    current(6, 180, 190)
+    check("trusted price: two samples leave the lowest price", trusted(6), "180 false")
+    for _, hoursAgo in ipairs({ 169, 24, 0 }) do sample(7, 200, hoursAgo) end
+    current(7, 180, 190)
+    check("trusted price: a sample over 7 days old does not count", trusted(7), "180 false")
+
+    sample(8, 150, 1)
+    check("trusted price: one sample and no record gives its price, thin", trusted(8), "150 true")
+    S.SetPrice("Realm", 8, { count = 0, at = ctx.now })
+    check("trusted price: one sample and none listed gives its price, thin", trusted(8), "150 true")
+    current(8, 180)
+    check("trusted price: one sample below the current price is used", trusted(8), "150 false")
+    sample(9, 100, 240)
+    sample(9, 130, 200)
+    check("trusted price: with no sample in 7 days the newest stored one is used, thin", trusted(9), "130 true")
+
+    local stack = 20
+    ctx.env.C_Item.GetItemInfo = function() return "Dust", nil, 1, 1, 1, "t", "s", stack end
+    current(10, 100, nil, 19)
+    check("trusted price: fewer than 20 units of an item that stacks are thin", trusted(10), "100 true")
+    current(10, 100, nil, 20)
+    check("trusted price: 20 units are not", trusted(10), "100 false")
+    stack = 1
+    current(10, 100, nil, 3)
+    check("trusted price: 3 units of an item that does not stack are not thin", trusted(10), "100 false")
+    ctx.env.C_Item.GetItemInfo = function() error("boom") end
+    check("trusted price: an unreadable stack size counts as one that does not stack", trusted(10), "100 false")
+    ctx.env.time = function() error("boom") end
+    check("trusted price: an unreadable time is thin", trusted(10), "100 true")
     check("trusted price: never raises", dump({ pcall(AP.Trusted, {}) }), dump({ true, nil, true }))
 end
 
@@ -18427,6 +18481,13 @@ do
     ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 10938)
     check("disenchant scan: a saved price reaches the listeners, past one that raises", table.concat(heard, " "),
         "10938:70")
+    ctx.env.C_Item.GetItemInfo = function() return "Dust", nil, 1, 1, 1, "t", "s", 20 end
+    ctx.tickers[base + 1].fn()
+    rows = { { unitPrice = 80, quantity = 1481 } }
+    ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", sent[2])
+    check("disenchant scan: one row of many units counts them all and is not thin",
+        AP.Price(sent[2]).count .. " " .. ctx.addon.Store.History("Realm", sent[2])[1].count .. " "
+        .. dump({ AP.Trusted(sent[2]) }), "1481 1481 " .. dump({ 80, false }))
     ctx.addon.Crafts.PriceItems = function() return { 5, 10940, 30000 } end
     local items = AP.Items()
     check("disenchant scan: recipe items and materials are listed once, lowest first",
@@ -18945,6 +19006,147 @@ do
         "Item40002")
 end
 
+-- The Craft tab lists only the professions the character has (D5): two enchanting recipes (one makes no item), an
+-- engineering one and one without a profession name, all cached, each item made of 30001. p.known[id] answers
+-- IsPlayerSpell; p.cooking caches that many cooking recipes too, from 601 on; env overrides the lookups.
+do
+    local function saved(item, profession)
+        return { name = "Recipe" .. item, item = item, profession = profession, yield = { min = 1, max = 1 },
+            reagents = { { item = 30001, count = 1 } } }
+    end
+    local function load(p, env)
+        local full = {
+            GetRealmName = function() return "Realm" end,
+            UnitName = function() return "Jaina" end,
+            TandemDebug = { on = true },
+            IsPlayerSpell = function(id) return p.known[id] == true end,
+            C_TradeSkillUI = {
+                GetAllRecipeIDs = function() return { 503 } end,
+                GetRecipeInfo = function() return { learned = p.learned, name = "Recipe40003" } end,
+                GetRecipeSchematic = function() return { outputItemID = 40003, quantityMin = 1, quantityMax = 1 } end,
+                GetBaseProfessionInfo = function() return { professionName = "Engineering" } end,
+                GetTradeSkillLineForRecipe = function() return 1, "Engineering" end,
+            },
+        }
+        for k, v in pairs(env or {}) do full[k] = v end
+        local ctx = loadShaman({ env = full })
+        local S = ctx.addon.Store
+        for item = 40001, 40004 do
+            S.SetPrice("Realm", item, { price = 1000, count = 5, at = 1 })
+        end
+        S.SetPrice("Realm", 30001, { price = 100, count = 5, at = 1 })
+        S.SetCraftRecipe("Jaina", 501, saved(40001, "Enchanting"))
+        S.SetCraftRecipe("Jaina", 502, { name = "Enchant", profession = "Enchanting" })
+        S.SetCraftRecipe("Jaina", 503, saved(40003, "Engineering"))
+        if p.nameless then
+            S.SetCraftRecipe("Jaina", 504, saved(40004))
+        end
+        for i = 1, p.cooking or 0 do
+            S.SetCraftRecipe("Jaina", 600 + i, saved(40004, "Cooking"))
+        end
+        ctx.fire("PLAYER_LOGIN")
+        return ctx
+    end
+    local function names(ctx)
+        local out = {}
+        for _, r in ipairs(ctx.addon.CraftProfit.List()) do out[#out + 1] = r.item end
+        table.sort(out)
+        return table.concat(out, " ")
+    end
+    local function cached(ctx)
+        local out = {}
+        for id in pairs(ctx.env.TandemDB.crafts.Jaina.recipes) do out[#out + 1] = id end
+        table.sort(out)
+        return table.concat(out, " ")
+    end
+    local function logs(ctx)
+        local out = {}
+        for _, line in ipairs(ctx.env.TandemDebug.crafts or {}) do
+            out[#out + 1] = line:match("crafts: professions (.*)")
+        end
+        return table.concat(out, " / ")
+    end
+    local function window(ctx)
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.name == "TandemCraftsEvents" then w.scripts.OnEvent(w, "TRADE_SKILL_SHOW") end
+        end
+    end
+
+    local p = { known = { [501] = true, [502] = true }, learned = true, nameless = true }
+    local ctx = load(p)
+    check("craft professions: one without a known recipe is not listed, a nameless recipe is", names(ctx),
+        "40001 40004")
+    check("craft professions: its recipes stay cached", cached(ctx), "501 502 503 504")
+    check("craft professions: the price scan and the tooltips keep them", table.concat(ctx.addon.Crafts.PriceItems(),
+        " ") .. " " .. #ctx.addon.Crafts.RecipesMaking(40003), "30001 40001 40003 40004 1")
+    check("craft professions: the counts and the verdict are logged", logs(ctx),
+        "Enchanting 2/2 listed, Engineering 0/1 hidden")
+    local list, known = ctx.addon.CraftProfit.List(), ctx.addon.Crafts.KnownProfessions()
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: no change keeps the table and the list and logs nothing",
+        tostring(ctx.addon.Crafts.KnownProfessions() == known) .. " " .. tostring(ctx.addon.CraftProfit.List() == list)
+        .. " " .. logs(ctx), "true true Enchanting 2/2 listed, Engineering 0/1 hidden")
+    window(ctx)
+    check("craft professions: opening the profession's window lists it at once", names(ctx), "40001 40003 40004")
+    check("craft professions: the window is logged as the reason", logs(ctx),
+        "Enchanting 2/2 listed, Engineering 0/1 hidden / Enchanting 2/2 listed, Engineering 0/1 listed (window)")
+
+    p = { known = { [501] = true, [502] = true, [503] = true }, nameless = true }
+    ctx = load(p)
+    check("craft professions: every known one is listed", names(ctx), "40001 40003 40004")
+    p.known[503] = nil
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: one dropped leaves the list at SPELLS_CHANGED", names(ctx), "40001 40004")
+    p.known = {}
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: no recipe known as a spell hides nothing", names(ctx) .. " "
+        .. tostring(ctx.addon.Crafts.KnownProfessions()), "40001 40003 40004 nil")
+
+    local function boom() error("boom") end
+    for what, env in pairs({
+        missing = { IsPlayerSpell = false, IsSpellKnown = false },
+        raising = { IsPlayerSpell = boom, IsSpellKnown = boom },
+    }) do
+        check("craft professions: " .. what .. " lookups hide nothing", names(load({ known = {}, nameless = true },
+            env)), "40001 40003 40004")
+    end
+    ctx = load({ known = {} }, { IsPlayerSpell = false, IsSpellKnown = function(id) return id < 503 end })
+    check("craft professions: IsSpellKnown counts too", names(ctx), "40001")
+
+    -- Four cooking recipes cached besides: one known may be an ordinary spell (Basic Campfire), two are proof.
+    p = { known = { [601] = true }, cooking = 4 }
+    ctx = load(p)
+    check("craft professions: 1 of 4 known is no proof and hides nothing", names(ctx) .. " " .. logs(ctx),
+        "40001 40003 40004 Cooking 1/4 untold, Enchanting 0/2 untold, Engineering 0/1 untold")
+    p.known[602] = true
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: 2 of 4 known is proof and hides the others", names(ctx), "40004")
+    ctx = load({ known = p.known, cooking = 5 })
+    check("craft professions: 2 of 5 known, under half, is no proof", names(ctx), "40001 40003 40004")
+    ctx = load({ known = { [501] = true, [502] = true } })
+    ctx.addon.Store.Crafts = boom
+    check("craft professions: KnownProfessions never raises", (pcall(ctx.addon.Crafts.KnownProfessions)), true)
+end
+
+-- The Craft tab's empty line when every recipe that makes an item is hidden.
+do
+    local h = loadPanel()
+    h.making = { [40001] = { { recipe = 1, name = "Bomb", profession = "Engineering", yield = { min = 1, max = 1 },
+        reagents = { { item = 30001, count = 1 } } } } }
+    h.recipes = { 40001 }
+    h.price(30001, 100)
+    h.price(40001, 1000)
+    local known = { Enchanting = true }
+    h.ctx.addon.Crafts.KnownProfessions = function() return known end
+    h.open()
+    h.click(h.panel.tabs.craft)
+    check("craft professions: all hidden asks for the profession windows", h.rows() .. h.panel.summary.text,
+        "Open each profession window once to read your recipes")
+    known = { Engineering = true }
+    h.update()
+    check("craft professions: the open tab follows a change", h.rows(), "Bomb +8s 50c")
+end
+
 -- Item info, prices and further pages that arrive late.
 do
     local h = loadPanel()
@@ -19075,11 +19277,171 @@ do
         "0 The Auction House is busy: click again true")
     h.ctx.t = h.ctx.t + 3
     h.update()
-    check("find gear: the notice goes away", h.panel.summary.text, "1 pay off, best +21s 58c")
+    check("find gear: the notice goes away", h.panel.summary.text, "Reading 1 items...")
     h.ready = true
     h.ctx.env.C_AuctionHouse.SendBrowseQuery = function() error("boom") end
     check("find gear: a raising client is logged, not raised", dump({ pcall(VF.Find) }) .. " "
         .. tostring(h.log("flip: find error")) .. " " .. tostring(find.enabled), dump({ true, false }) .. " true true")
+end
+
+-- Find gear follows the AH window's search controls. win.text, low, high, ticked, classes and implicit are what the
+-- window's own methods return.
+local function filterWindow(win)
+    local list = { GetCategoryFilterData = function() return win.classes, win.implicit end }
+    return { name = "AuctionHouseFrame", SearchBar = {
+        SearchBox = { GetSearchString = function() return win.text end },
+        GetLevelFilterRange = function() return win.low, win.high end,
+        FilterButton = { CalculateFiltersArray = function() return win.ticked end },
+    }, GetCategoriesList = function() return list end }
+end
+
+local FILTERS = { AuctionHouseFilter = { UncollectedOnly = 1, UsableOnly = 2, PoorQuality = 6, CommonQuality = 7,
+    UncommonQuality = 8, RareQuality = 9, EpicQuality = 10, LegendaryQuality = 11, LegendaryCraftedItemOnly = 13 } }
+
+do
+    local cloth = { { classID = 4, subClassID = 1, inventoryType = 5 }, { classID = 4, subClassID = 1 } }
+    local win = { text = "robe", low = 20, high = 30, ticked = { 9 }, classes = cloth }
+    local h = loadPanel({ env = { AuctionHouseFrame = filterWindow(win), Enum = FILTERS } })
+    local tip = h.ctx.tip
+    h.open()
+    local find = h.panel.find
+    local owned = false
+    tip.IsOwned = function(_, w) return owned and w == find end
+    local function updated(...)
+        h.browse = { ... }
+        h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    end
+    local function title()
+        find.scripts.OnEnter(find)
+        return tip.title
+    end
+    h.click(find)
+    check("find filters: the window's text, levels, quality and category are sent", dump(h.query),
+        dump({ searchString = "robe", minLevel = 20, maxLevel = 30, sorts = {}, filters = { 9 },
+            itemClassFilters = cloth }))
+    check("find filters: the client's own category tables are not handed on", tostring(h.query.itemClassFilters
+        ~= cloth and h.query.itemClassFilters[1] ~= cloth[1]), "true")
+    check("find filters: the log names each part and its source", h.log("flip: find gear text=robe (box) "
+        .. "level=20-30 (bar) filters=9 (button) classes=4.1.-,4.1.5 (list)"), true)
+    updated(result(700, 1000))
+    win.classes = { cloth[2], cloth[1] }
+    h.click(find)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {})
+    check("find filters: unchanged, though in another order, a click asks for more", table.concat(h.sent, " "),
+        "gear more")
+
+    win.text = "vest"
+    updated(result(700, 1000))
+    win.text = "robe"
+    check("find filters: the player's own search with other filters ends Find more, though its list looks the same",
+        title(), "Find gear")
+    h.click(find)
+    updated(result(700, 1000))
+
+    -- Each control starts Find over; the tooltip under the mouse follows by itself.
+    for _, change in ipairs({ { "text", "vest" }, { "low", 21 }, { "high", 31 }, { "ticked", { 9, 10 } },
+        { "classes", { { classID = 2 } } }, { "implicit", 13 } }) do
+        local before = title()
+        owned = true
+        win[change[1]] = change[2]
+        h.update()
+        local after = tip.title
+        owned = false
+        local n = #h.sent
+        h.click(find)
+        check("find filters: a change of " .. change[1] .. " starts over at page one", before .. " > " .. after .. " "
+            .. h.sent[n + 1], "Find more > Find gear gear")
+        updated(result(700, 1000))
+    end
+    check("find filters: the category's implicit filter is sent too", table.concat(h.query.filters, ","), "9,10,13")
+
+    local function sentFilters(ticked)
+        win.ticked, win.implicit = ticked, nil
+        h.click(find)
+        updated(result(700, 1000))
+        return table.concat(h.query.filters, ",")
+    end
+    check("find filters: qualities that cannot be disenchanted are dropped, other filters kept",
+        sentFilters({ 13, 11, 8, 7, 6, 2 }), "2,8,13")
+    check("find filters: no quality ticked asks for all three", sentFilters({ 2 }), "2,8,9,10")
+    win.classes = { { classID = 7 }, { classID = 4, subClassID = 2 }, { classID = 2 } }
+    h.click(find)
+    check("find filters: of a mixed category only weapons and armour are sent", dump(h.query.itemClassFilters),
+        dump({ { classID = 4, subClassID = 2 }, { classID = 2 } }))
+    updated(result(700, 1000))
+
+    -- Filters without gear that can be disenchanted.
+    local NOTHING = "Your filters leave out gear that can be disenchanted"
+    local n = #h.sent
+    win.ticked = { 7, 2 }
+    h.click(find)
+    check("find filters: only other qualities ticked sends nothing and says so", (#h.sent - n) .. " "
+        .. h.panel.summary.text .. " " .. tostring(find.enabled) .. " " .. tostring(h.log("flip: find nothing text=")),
+        "0 " .. NOTHING .. " true true")
+    title()
+    check("find filters: so does the icon's tooltip", tip.lines[1].text, NOTHING)
+    win.ticked = {}
+    h.update()
+    check("find filters: the notice goes once the filters change", h.panel.summary.text ~= NOTHING, true)
+    win.classes = { { classID = 7 } }
+    h.click(find)
+    check("find filters: a category without gear sends nothing either", (#h.sent - n) .. " " .. h.panel.summary.text,
+        "0 " .. NOTHING)
+    win.classes = nil
+    h.click(find)
+    check("find filters: no category asks for all weapons and armour", dump(h.query.itemClassFilters),
+        dump({ { classID = 2 }, { classID = 4 } }))
+end
+
+-- The window's controls missing or raising: the global filters, the frame's list, then the defaults.
+do
+    local function raise() error("boom") end
+    local h = loadPanel({ env = { Enum = FILTERS, g_auctionHouseFilters = { minLevel = 10, maxLevel = 0,
+        filters = { [7] = true, [9] = true, [10] = false } }, AuctionHouseFrame = { name = "AuctionHouseFrame",
+        GetCategoriesList = raise, CategoriesList = { GetCategoryFilterData = function()
+            return { { classID = 2, subClassID = 7 } }
+        end } } } })
+    h.open()
+    h.click(h.panel.find)
+    check("find filters: the global filters and the frame's list stand in", dump(h.query),
+        dump({ searchString = "", minLevel = 10, sorts = {}, filters = { 9 },
+            itemClassFilters = { { classID = 2, subClassID = 7 } } }))
+    check("find filters: and the log says so", h.log("text= (default) level=10-0 (global) filters=9 (global) "
+        .. "classes=2.7.- (list)"), true)
+
+    local bad = { GetSearchString = raise, GetLevelFilterRange = raise, CalculateFiltersArray = raise,
+        GetCategoryFilterData = raise }
+    bad.SearchBox, bad.FilterButton = bad, bad
+    h = loadPanel({ env = { Enum = FILTERS, g_auctionHouseFilters = 5, AuctionHouseFrame = {
+        name = "AuctionHouseFrame", SearchBar = bad, GetCategoriesList = function() return bad end,
+        CategoriesList = bad } } })
+    h.open()
+    h.click(h.panel.find)
+    check("find filters: with none readable it asks for all green to epic weapons and armour", dump(h.query),
+        dump({ searchString = "", sorts = {}, filters = { 8, 9, 10 },
+            itemClassFilters = { { classID = 2 }, { classID = 4 } } }))
+    check("find filters: from the defaults, raising nothing", tostring(h.log("text= (default) level=0-0 (default) "
+        .. "filters=8,9,10 (default) classes=2.-.-,4.-.- (default)")) .. " " .. tostring(h.log("flip: error")),
+        "true false")
+end
+
+-- A fresh list replaces the gear listed before, even one with the same first and last result; ADDED joins it.
+do
+    local h = loadPanel()
+    h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 }, [702] = { 2, 60, 4 }, [703] = { 2, 60, 4 } }
+    h.open()
+    h.browse = { result(700, 1000), result(701, 2000), result(702, 3000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    h.browse = { result(700, 1000), result(703, 2500), result(702, 3000) }
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel list: a fresh list drops the rows of the one before", h.rows(),
+        "Item700 +21s 58c | Item703 +6s 58c | Item702 +1s 58c")
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 2000) })
+    check("auction panel list: a further page adds to them", h.rows(),
+        "Item700 +21s 58c | Item701 +11s 58c | Item703 +6s 58c | Item702 +1s 58c")
+    h.browse = {}
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    check("auction panel list: an empty one leaves none", h.rows(), "")
 end
 
 -- Find gear against the price scan: held while the browse is unanswered, never the click path.
@@ -19234,7 +19596,7 @@ do
     h.browse[3] = result(702, 5)
     h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { h.browse[3] })
     check("auction panel values: a further page values only its own gear", valued .. " " .. trusted, "3 3")
-    h.browse = { result(16204, 10, 9) }
+    h.browse = { result(700, 1000), result(701, 1000), result(16204, 10, 9) }
     h.now = h.now + 3600
     h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
     check("auction panel values: a browsed material re-values the gear that yields it, reading only its price",
@@ -19342,12 +19704,435 @@ do
     h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
     check("auction panel legacy: gear in the list is valued at its lowest buyout", h.rows(),
         "Cloak of the Owl +22s 58c")
+    rows = { { 700, "Vest", 1, 1000 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("auction panel legacy: another list replaces it", h.rows(), "Vest +21s 58c")
     local probe
     for _, w in ipairs(h.ctx.ui.widgets) do
         if w.label == "Tandem probe" then probe = w end
     end
     check("auction panel: the probe icon is in the header, third from the right", tostring(probe.parent == h.panel)
         .. " " .. probe.points[1][1] .. " " .. probe.points[1][4], "true TOPRIGHT -70")
+end
+
+-- The price scan's own legacy lists leave the disenchant rows alone; every list the player asks for replaces them.
+for _, hook in ipairs({ true, false }) do
+    local rows, queries, ready = {}, 0, true
+    local env = { C_AuctionHouse = false, AuctionHouseFrame = false, AuctionFrame = { name = "AuctionFrame" },
+        QueryAuctionItems = function() queries = queries + 1 end,
+        CanSendAuctionQuery = function() return ready, false end,
+        GetNumAuctionItems = function() return #rows end,
+        GetAuctionItemInfo = function(_, i)
+            local r = rows[i]
+            local out = { r[2], "icon", 1 }
+            out[10], out[17] = r[3], r[1]
+            return unpack(out, 1, 17)
+        end }
+    env.hooksecurefunc = false
+    if hook then
+        env.hooksecurefunc = function(name, fn)
+            local original = env[name]
+            env[name] = function(...)
+                original(...)
+                fn(...)
+            end
+        end
+    end
+    local h = loadPanel({ env = env })
+    local name = hook and "auction panel legacy scan: " or "auction panel legacy scan, no hook: "
+    -- The names alone: the scan changes the profits.
+    local function names()
+        local out = {}
+        for _, r in ipairs(h.panel.rows) do
+            if r.shown then out[#out + 1] = r.label.text end
+        end
+        return table.concat(out, " ")
+    end
+    local function list(...)
+        rows = { ... }
+        h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+        return names()
+    end
+    env = h.ctx.env
+    h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 } }
+    h.queue = { 16204, 16203, 14344, 701 }
+    local KEPT = "Cloak"
+    h.open()
+    list({ 700, "Cloak", 1000 })
+    h.tick()
+    list({ 16204, "Dust", 1000 })
+    h.update()
+    check(name .. "a scanned material's list keeps the gear", queries .. " " .. names(), "1 " .. KEPT)
+    if hook then
+        check(name .. "so does the same list fired again", list({ 16204, "Dust", 1000 }), KEPT)
+        h.tick()
+        check(name .. "even after the next query went out", list({ 16204, "Dust", 1000 }), KEPT)
+        check(name .. "and that query's empty answer, fired twice", list() .. " / " .. list(), KEPT .. " / " .. KEPT)
+        h.tick()
+        h.tick(5)
+        check(name .. "and an answer after its timeout", tostring(h.log("timeout 14344")) .. " "
+            .. list({ 14344, "Shard", 20000 }), "true " .. KEPT)
+        env.QueryAuctionItems("Dust")
+        check(name .. "the player's own search for the same item replaces it", list({ 14344, "Shard", 20000 }), "")
+        list({ 700, "Cloak", 1000 })
+        env.QueryAuctionItems("Nothing")
+        check(name .. "and so does the player's empty one", list(), "")
+    else
+        h.tick()
+        list()
+        check(name .. "so does an empty answer", names(), KEPT)
+        check(name .. "a later list does not count as the scan's", list({ 16203, "Essence", 4000 }), "")
+    end
+    ready = false
+    list({ 700, "Cloak", 1000 })
+    check(name .. "a list of other items is the player's", list({ 701, "Vest", 2000 }), "Vest")
+    check(name .. "nothing raised", h.log("error"), false)
+end
+
+-- A click on a disenchant row opens the item in the AH window and buys nothing.
+do
+    local BUSY, RELOAD = "The Auction House is busy: click again", "Type /reload before you buy"
+    -- h.opened holds the results handed to SelectBrowseResult, h.page the item buy page, h.bought the purchases.
+    local function loadOpen(select, ah)
+        local opened, page, bought = {}, { shown = false }, {}
+        function page.IsShown() return page.shown end
+        local function buys() bought[#bought + 1] = true end
+        ah = ah or {}
+        ah.GetItemKeyInfo = ah.GetItemKeyInfo or function() return { itemName = "Suffixed" } end
+        ah.PlaceBid, ah.StartCommoditiesPurchase, ah.ConfirmCommoditiesPurchase = buys, buys, buys
+        local h = loadPanel({ ah = ah, env = { PlaceAuctionBid = buys, AuctionHouseFrame = {
+            name = "AuctionHouseFrame", ItemBuyFrame = page,
+            SelectBrowseResult = select or function(_, r)
+                opened[#opened + 1] = r
+                page.shown = true
+            end } } })
+        h.opened, h.page, h.bought = opened, page, bought
+        h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 } }
+        h.open()
+        function h.updated(...)
+            h.browse = { ... }
+            h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        end
+        h.updated(result(700, 1000), result(701, 2000))
+        h.kept = h.rows()
+        return h
+    end
+
+    local h = loadOpen()
+    local row, key = h.panel.rows[2], h.browse[2].itemKey
+    row.scripts.OnEnter(row)
+    check("open row: the tooltip ends with what a click does", h.ctx.tip.lines[#h.ctx.tip.lines].text,
+        "Click to open it in the Auction House")
+    h.click(row)
+    check("open row: SelectBrowseResult gets the row's own item key and price", #h.opened .. " "
+        .. tostring(h.opened[1].itemKey == key) .. " " .. h.opened[1].minPrice, "1 true 2000")
+    check("open row: it buys and searches nothing and keeps the list", #h.bought .. " " .. #h.sent .. " "
+        .. tostring(h.rows() == h.kept) .. " " .. tostring(h.log("flip: open 701 direct shown=true")),
+        "0 0 true true")
+
+    -- The scan's hold lasts as long as the buy page, and not into the next visit.
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.page.shown = false
+    h.queue = { 16203, 16204 }
+    h.open()
+    h.updated(result(700, 1000), result(701, 2000))
+    h.click(h.panel.rows[1])
+    for _ = 1, 30 do
+        h.tick(1)
+        h.update()
+    end
+    check("open row: the scan waits while the buy page shows", #h.sent, 0)
+    h.click(h.panel.find)
+    h.page.shown = false
+    h.update()
+    h.tick()
+    check("open row: the page hiding does not end the hold Find needs", table.concat(h.sent, " "), "gear")
+    h.updated(result(700, 1000), result(701, 2000))
+    h.tick()
+    check("open row: then the scan goes on", table.concat(h.sent, " "), "gear scan16203")
+    h.ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 16203)
+    h.click(h.panel.rows[1])
+    h.update()
+    h.page.shown = false
+    h.update()
+    h.tick()
+    check("open row: the page hiding ends its own hold", h.sent[3], "scan16204")
+    h.click(h.panel.rows[1])
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    h.tick()
+    check("open row: closing the AH ends it too", h.sent[4], "scan16203")
+
+    -- A page that never shows holds the scan only briefly.
+    h = loadOpen(function() end)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    h.updated(result(700, 1000))
+    h.click(h.panel.rows[1])
+    h.tick(2)
+    h.update()
+    local early = #h.sent
+    h.tick(2)
+    check("open row: without a page the hold runs out", early .. " " .. #h.sent .. " "
+        .. tostring(h.log("open 700 direct shown=false")), "0 1 true")
+
+    -- An item key the client has not loaded.
+    local info
+    h = loadOpen(nil, { GetItemKeyInfo = function() return info end })
+    h.click(h.panel.rows[1])
+    check("open row: an unloaded key opens nothing and says so", #h.opened .. " " .. #h.sent .. " "
+        .. h.panel.summary.text .. " " .. tostring(h.log("open 700 loading shown=false")),
+        "0 0 Loading: click again true")
+    info = { itemName = "Suffixed" }
+    h.click(h.panel.rows[1])
+    check("open row: the next click opens it", #h.opened .. " " .. h.panel.summary.text, "1 2 pay off, best +21s 58c")
+
+    -- A raising client, or one without the method, searches for the name.
+    for name, select in pairs({ raising = function() error("boom") end, missing = false }) do
+        h = loadOpen(select)
+        h.ctx.env.AuctionHouseFrame.SelectBrowseResult = select or nil
+        local ok = pcall(h.click, h.panel.rows[1])
+        check("open row, " .. name .. ": a search for the name alone, nothing raised", tostring(ok) .. " "
+            .. table.concat(h.sent, " ") .. " " .. dump(h.query) .. " " .. tostring(h.log("open 700 search")),
+            "true gear " .. dump({ searchString = "Item700", sorts = {}, filters = {} }) .. " true")
+        h.updated(result(700, 900))
+        check("open row, " .. name .. ": its answer keeps the list", h.rows() .. " " .. #h.bought, h.kept .. " 0")
+        h.updated(result(701, 2000))
+        check("open row, " .. name .. ": the next list replaces it", h.rows(), "Suffixed +11s 58c")
+        h.click(h.panel.rows[1])
+        h.ctx.t = h.ctx.t + h.ctx.addon.VendorFlip.FIND_LIMIT
+        h.update()
+        h.updated(result(700, 1000))
+        check("open row, " .. name .. ": a list after the time limit is the player's", h.rows(), "Suffixed +21s 58c")
+        h.ctx.env.C_AuctionHouse.SendBrowseQuery = function() error("boom") end
+        ok = pcall(h.click, h.panel.rows[1])
+        check("open row, " .. name .. ": a raising search is logged, not raised", tostring(ok) .. " "
+            .. tostring(h.log("flip: search error")) .. " " .. tostring(h.panel.find.enabled), "true true true")
+    end
+
+    -- The client fires one list several times, seconds apart.
+    h = loadOpen(function() error("boom") end)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    local before = { result(700, 1000), result(701, 2000) }
+    h.click(h.panel.find)
+    h.updated(unpack(before))
+    h.click(h.panel.rows[1])
+    h.updated(unpack(before))
+    h.tick(3)
+    check("open row repeats: Find's list again is not the answer, the scan still waits", table.concat(h.sent, " ")
+        .. " " .. h.panel.summary.text .. " " .. tostring(h.rows() == h.kept), "gear gear Searching... true")
+    h.updated(result(700, 900))
+    check("open row repeats: the real answer keeps the rows and ends the wait", h.rows() .. " "
+        .. tostring(h.panel.find.enabled), h.kept .. " true")
+    h.updated(result(700, 900))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 5) })
+    h.updated(result(700, 900))
+    check("open row repeats: the answer again, a page of it between, keeps them too", h.rows(), h.kept)
+    h.tick()
+    check("open row repeats: then the scan goes on", h.sent[3], "scan16203")
+    h.click(h.panel.rows[1])
+    local waits = h.panel.summary.text
+    h.updated(unpack(before))
+    waits = waits .. " " .. h.panel.summary.text
+    h.updated(result(700, 900))
+    check("open row repeats: the same row clicked again is answered by the same list", waits .. " "
+        .. tostring(h.panel.find.enabled) .. " " .. tostring(h.rows() == h.kept), "Searching... Searching... true true")
+    h.click(h.panel.rows[2])
+    h.updated(result(700, 900))
+    waits = h.panel.summary.text
+    h.updated(unpack(before))
+    waits = waits .. " " .. h.panel.summary.text
+    h.updated(result(701, 1900))
+    check("open row repeats: another row's search is not answered by the first one's list, nor the rows changed", waits
+        .. " " .. h.query.searchString .. " " .. tostring(h.panel.find.enabled) .. " " .. tostring(h.rows() == h.kept),
+        "Searching... Searching... Item701 true true")
+    h.updated(result(700, 1000), result(701, 1000))
+    h.updated(result(701, 2000))
+    check("open row repeats: the player's own search then replaces the rows", h.rows(), "Suffixed +11s 58c")
+    h.updated(result(700, 900))
+    check("open row repeats: the mark is gone with it", h.rows(), "Suffixed +22s 58c")
+    h.click(h.panel.rows[1])
+    h.updated()
+    h.updated()
+    check("open row repeats: an empty answer, fired twice, keeps them", h.rows(), "Suffixed +22s 58c")
+    h.click(h.panel.find)
+    h.updated()
+    check("open row repeats: nor is the search's list, fired again, Find's answer", h.rows() .. " "
+        .. h.panel.summary.text, "Suffixed +22s 58c Searching...")
+    h.ctx.t = h.ctx.t + h.ctx.addon.VendorFlip.FIND_LIMIT
+    h.update()
+    check("open row repeats: that wait ends at the time limit", tostring(h.panel.find.enabled) .. " " .. h.rows(),
+        "true Suffixed +22s 58c")
+
+    h = loadOpen(function() error("boom") end)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    h.updated(unpack(before))
+    h.click(h.panel.rows[1])
+    h.updated(result(700, 900))
+    h.click(h.panel.find)
+    h.updated(result(700, 900))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 5) })
+    h.tick(3)
+    check("open row repeats: Find waits on through the search's list, rows and scan as they were",
+        table.concat(h.sent, " ") .. " " .. h.panel.summary.text .. " " .. tostring(h.rows() == h.kept),
+        "gear gear Searching... true")
+    h.updated(result(701, 1000), result(700, 1500))
+    h.panel.find.scripts.OnEnter(h.panel.find)
+    check("open row repeats: the real page one answers it", h.ctx.tip.title .. " " .. h.rows(),
+        "Find more Suffixed +21s 58c | Suffixed +16s 58c")
+    h.click(h.panel.find)
+    check("open row repeats: and the next click asks for page two", table.concat(h.sent, " "), "gear gear more")
+
+    -- One browse request at a time.
+    h = loadOpen(function() error("boom") end)
+    local VF, find = h.ctx.addon.VendorFlip, h.panel.find
+    local rows = h.panel.rows
+    h.click(find)
+    h.click(rows[1])
+    check("one request: a name search waits for Find", table.concat(h.sent, " ") .. " " .. h.panel.summary.text,
+        "gear " .. BUSY)
+    h.updated(result(700, 1000), result(701, 2000))
+    find.scripts.OnEnter(find)
+    local title = h.ctx.tip.title
+    h.click(rows[1])
+    h.click(rows[2])
+    check("one request: and for another name search", title .. " " .. #h.sent .. " " .. h.panel.summary.text,
+        "Find more 2 " .. BUSY)
+    check("one request: Find waits for it too", tostring(VF.Find()) .. " " .. #h.sent .. " " .. h.panel.summary.text,
+        "false 2 " .. BUSY)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 5) })
+    h.updated(result(700, 900))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 6) })
+    check("one request: further pages around the search leave the list", h.rows(), h.kept)
+    h.click(find)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 7) })
+    check("one request: Find then asks for page one, a page before its answer ignored", table.concat(h.sent, " ")
+        .. " " .. dump(h.query.itemClassFilters) .. " " .. tostring(h.rows() == h.kept),
+        "gear gear gear " .. dump({ { classID = 2 }, { classID = 4 } }) .. " true")
+    h.updated(result(700, 1000))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 2000) })
+    check("one request: after its answer pages join again", h.rows(), h.kept)
+    h.ready = false
+    h.click(rows[1])
+    check("one request: nor is one sent while the throttle is not ready", #h.sent .. " " .. h.panel.summary.text,
+        "3 " .. BUSY)
+
+    -- The client blocks an action for Tandem.
+    h = loadOpen()
+    h.ctx.fire("ADDON_ACTION_BLOCKED", "Tandem", "Early()")
+    h.click(h.panel.rows[1])
+    check("blocked open: one before any open changes nothing", #h.opened, 1)
+    h.ctx.fire("ADDON_ACTION_FORBIDDEN", "Other", "PlaceBid()")
+    h.click(h.panel.rows[1])
+    check("blocked open: nor does another addon's", #h.opened, 2)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.ctx.fire("ADDON_ACTION_BLOCKED", "Tandem", "Closed()")
+    h.page.shown = false
+    h.open()
+    h.updated(result(700, 1000), result(701, 2000))
+    h.click(h.panel.rows[1])
+    check("blocked open: nor one while the AH is closed", #h.opened, 3)
+    h.ctx.fire("ADDON_ACTION_FORBIDDEN", "Tandem", "PlaceBid()")
+    check("blocked open: one after an open says to reload and is logged", h.panel.summary.text .. " "
+        .. tostring(h.log("flip: blocked PlaceBid()")), RELOAD .. " true")
+    h.click(h.panel.rows[1])
+    h.updated(result(700, 900))
+    check("blocked open: from then on a click searches", #h.opened .. " " .. table.concat(h.sent, " ") .. " "
+        .. tostring(h.rows() == h.kept) .. " " .. h.panel.summary.text, "3 gear true " .. RELOAD)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.open()
+    h.updated(result(700, 1000))
+    h.click(h.panel.rows[1])
+    check("blocked open: at the next visit too", #h.opened .. " " .. #h.sent, "3 2")
+end
+
+-- On the legacy list a click on a disenchant row searches for the name.
+do
+    local list, asked, bids, ready = { { 700, "Cloak of the Owl", 1000 } }, {}, 0, true
+    local h = loadPanel({ env = { C_AuctionHouse = false, AuctionHouseFrame = false,
+        AuctionFrame = { name = "AuctionFrame" }, CanSendAuctionQuery = function() return ready end,
+        PlaceAuctionBid = function() bids = bids + 1 end,
+        QueryAuctionItems = function(...) asked[#asked + 1] = { n = select("#", ...), ... } end,
+        GetNumAuctionItems = function() return #list end,
+        GetAuctionItemInfo = function(_, i)
+            local out = { list[i][2], "icon", 1 }
+            out[10], out[17] = list[i][3], list[i][1]
+            return unpack(out, 1, 17)
+        end } })
+    h.gear = { [700] = { 2, 60, 4, 5000 }, [701] = { 2, 60, 4 } }
+    h.open()
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    local kept = h.rows()
+    h.click(h.panel.rows[1])
+    check("open row legacy: an exact search for the row's name, no bid", #asked .. " " .. asked[1][1] .. " "
+        .. tostring(asked[1][8]) .. " " .. bids, "1 Cloak of the Owl true 0")
+    list = { { 700, "Cloak of the Owl", 900 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: its answer keeps the list", h.rows(), kept)
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: so does the same answer again", h.rows(), kept)
+    h.click(h.panel.rows[1])
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the same row clicked again is answered by the same list", #asked .. " "
+        .. h.panel.summary.text .. " " .. h.rows(), "2 1 pay off, best +21s 58c " .. kept)
+    list = { { 701, "Vest", 1000 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the next list replaces it", h.rows(), "Vest +21s 58c")
+    h.click(h.panel.rows[1])
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the list from before the search is not the answer", h.panel.summary.text, "Searching...")
+    local held = 0
+    local AP = h.ctx.addon.AuctionPrices
+    local release = AP.Release
+    AP.Release = function() held = held + 1; release() end
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    local early = held
+    list = { { 701, "Vest", 900 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the hold ends with the real answer, which keeps the list", early .. " "
+        .. tostring(held > 0) .. " " .. h.rows(), "0 true Vest +21s 58c")
+    ready = false
+    h.click(h.panel.rows[1])
+    check("open row legacy: too early, it says so", #asked .. " " .. h.panel.summary.text,
+        "3 The Auction House is busy: click again")
+end
+
+-- On the legacy list, a second row's search and a late repeat of the first one's list.
+do
+    local before = { { 700, "Cloak of the Owl", 1000 }, { 700, "Cloak of the Bear", 1500 } }
+    local list, asked = before, {}
+    local h = loadPanel({ env = { C_AuctionHouse = false, AuctionHouseFrame = false,
+        AuctionFrame = { name = "AuctionFrame" }, CanSendAuctionQuery = function() return true end,
+        QueryAuctionItems = function(name) asked[#asked + 1] = name end,
+        GetNumAuctionItems = function() return #list end,
+        GetAuctionItemInfo = function(_, i)
+            local out = { list[i][2], "icon", 1 }
+            out[10], out[17] = list[i][3], list[i][1]
+            return unpack(out, 1, 17)
+        end } })
+    h.gear = { [700] = { 2, 60, 4 } }
+    local function updated(rows)
+        list = rows
+        h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+        return h.panel.summary.text
+    end
+    h.open()
+    updated(before)
+    local kept = h.rows()
+    h.click(h.panel.rows[1])
+    updated({ before[1] })
+    h.click(h.panel.rows[2])
+    local waits = updated({ before[1] })
+    local done = updated({ before[2] })
+    check("open row legacy: another row's search is not answered by the first one's list, nor the rows changed",
+        table.concat(asked, ", ") .. " " .. waits .. " " .. tostring(done ~= waits) .. " "
+        .. tostring(h.rows() == kept), "Cloak of the Owl, Cloak of the Bear Searching... true true")
 end
 
 -- zhTW: every text of the panel is translated.

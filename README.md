@@ -460,8 +460,8 @@ Craft cost: 45s 0c each
 Net after the 5% cut: 69s 0c each
 ```
 
-- `Sale` is the lowest buyout per item on the AH, the second lowest after `next`, the number of listings seen and how
-  long ago they were read (`min`, `h` or `d`). An item with no listing reads `none listed (<age> ago)`.
+- `Sale` is the lowest buyout per item on the AH, the second lowest after `next`, how many of the item are listed
+  and how long ago they were read (`min`, `h` or `d`). An item with no listing reads `none listed (<age> ago)`.
 - `Craft cost` is what the reagents of your cheapest recipe for the item cost, divided by the number of items one
   craft makes. Each reagent is priced at its lowest buyout, at another quality's or at the [vendor's
   price](#vendor-prices), whichever is lowest. When a reagent has no price yet the amount is a lower bound,
@@ -504,12 +504,15 @@ Disenchant: ~12s 50c
 ```
 
 It is what the materials are expected to sell for: each material's chance times its average count times its price,
-added up, less the AH's 5% cut. A material's price is its lowest buyout or its median of the last 7 days, whichever is
-lower, so one dear listing does not raise the value.
+added up, less the AH's 5% cut. A material's price is the lower of its median of the last 7 days and the second-lowest
+buyout now, so one dear or one very cheap listing does not move the value. Until there are 3 past prices at least a day
+apart from first to last, the lowest buyout counts instead of the second. With none listed the price is the median, or
+the last price seen.
 
 - `Disenchant: ≥ <amount> (?)` is a lower bound: a material with a chance of 15% or more has no price yet.
-- The line is grey when it is a lower bound, or when at least 15% of the value rests on prices from fewer than 3
-  listings or read more than a day ago. It does not show while no material has a price.
+- The line is grey when it is a lower bound, or when at least 15% of the value rests on uncertain prices: fewer
+  than 20 of the material listed (3 for one that does not stack), read more than a day ago, or a lowest buyout under
+  75% of the median. It does not show while no material has a price.
 - The chances and counts are the classic (1.12) ones, by quality, weapon or armor, and item level. The client does not
   tell them, so they are a fixed table, and WoW Forever's own may differ.
 - It is an average: a single item can yield less.
@@ -530,17 +533,27 @@ list; the name of the one shown stands below them, with a summary such as `3 pay
 Each row shows the item's icon in a border of its quality's color, its name and the profit, the best first, 12 rows at
 most. Hover a row for the prices behind the profit and, for gear, the expected materials.
 
-- The profit of `Disenchant` and `Craft` is after the AH's 5% cut. `Craft` takes the lower of the lowest buyout and
-  the 7-day median as the sale price, and what the reagents cost now as the cost. A recipe that makes a varying number
+- The profit of `Disenchant` and `Craft` is after the AH's 5% cut. `Craft` works out the sale price as for a
+  [material](#disenchant-value), and takes what the reagents cost now as the cost. A recipe that makes a varying number
   of items is left out.
-- A grey row rests on few listings or an old price. A grey row whose profit ends in `?` misses a price, so its profit
-  is not certain; these stand below the others. A `~` before a craft's profit means the number it makes is unknown and
-  counts as one.
-- `Disenchant` and `Vendor flip` judge the lists the AH window shows, your own searches included; `Disenchant`
-  remembers the gear seen until you close the AH.
-- `Find gear`, the spyglass at the top right of `Disenchant`, asks the AH for one page of green or better weapons and
-  armor per click. It reads `Find more` while there are further pages; repeating the same search keeps it so, and only
-  a different list turns it back to `Find gear`. The price scan waits meanwhile. When the summary says
+- `Craft` leaves out the recipes of a profession you no longer have, one none of whose recipes the client counts among
+  your spells. They stay saved, and opening that profession's window lists them again. Until the client counts
+  at least two recipes of one profession, and at least half of those saved, among your spells, every recipe is listed.
+- A grey row rests on an [uncertain price](#disenchant-value). A grey row whose profit ends in `?` misses a price,
+  so its profit is not certain; these stand below the others. A `~` before a craft's profit means the number it makes
+  is unknown and counts as one.
+- `Disenchant` and `Vendor flip` judge the list the AH window shows, your own searches included. A new list replaces
+  the rows; a further page of the same list adds to them. On the classic list, the price scan's own searches leave the
+  `Disenchant` rows as they are.
+- `Find gear`, the spyglass at the top right of `Disenchant`, asks the AH for one page of weapons and armor per click.
+  It follows the AH window: the search text, the level range, the filters and the category. Of the qualities you tick
+  it asks for green, blue and epic, for all three when you tick none; without a category it asks for all weapons and
+  armor. It never changes the window's controls.
+- When your filters or category leave out all such gear, a click sends nothing and the summary says
+  `Your filters leave out gear that can be disenchanted`.
+- The icon reads `Find more` while there are further pages; repeating the same search keeps it so. A different list, or
+  a change to the window's text, levels, filters or category, turns it back to `Find gear`, which starts at the first
+  page. The price scan waits while a request is out. Only one request goes out at a time. When the summary says
   `The Auction House is busy: click again`, do so. It needs the newer AH; on the classic list the icon is grey, so
   search for weapons and armor yourself.
 - `Scan all`, the spyglass of `Vendor flip`, reads every listing at once on the classic list, which the server allows
@@ -552,9 +565,18 @@ An empty list says what to do or why it is empty: `Press Find gear to look for w
 not sent the info of some gear yet: Tandem asks for it again every 3 seconds, 5 times, then gives up, and with nothing
 else to list the line becomes `None of the <n> items seen pays off`. Info that arrives later still counts.
 
-On the newer AH (`C_AuctionHouse`) the panel never buys: a click on a row does nothing, so buy the item in the Auction
-House list. On the classic list a click on a `Vendor flip` row buys that listing at its buyout at once, without asking
-again, if the listing is still there; rows of the other two tabs do nothing.
+A click on a `Disenchant` row opens that item in the AH window, where you buy it yourself; the rows stay as they are:
+
+- On the newer AH it opens the item's buy page, and the price scan waits while that page shows. When the summary says
+  `Loading: click again`, do so.
+- If the page cannot be opened, and on the classic list, the click searches the AH for the item's name instead, without
+  touching the search box. `Find gear` then starts at the first page again.
+- When the client blocks an action of Tandem's after a buy page was opened this way, the summary says
+  `Type /reload before you buy`, and until you do, clicks only search.
+
+On the newer AH (`C_AuctionHouse`) the panel never buys: a click on a `Vendor flip` row does nothing, so buy the item in
+the Auction House list. On the classic list it buys that listing at its buyout at once, without asking again, if the
+listing is still there. `Craft` rows do nothing.
 
 While the [debug log](#debug-log) records, the header also has a `Tandem probe` icon, a developer's tool that sends a
 test query now and another 3 seconds later. The panel needs the same `Auction prices` line as the scan. Not yet
@@ -1073,7 +1095,8 @@ The [auction price](#auction-prices) scan and the [Auction House panel](#auction
 `auction`, the last 400 lines, written whether recording is on or off: the AH API used, whether queries go out on a
 timer or by click, each item asked about, each result with its row count and lowest price, each timeout, the end of
 the scan and any action the client blocked for Tandem; and, in lines starting with `flip:`, each list the panel read,
-each `Find gear` and `Scan all`, and each purchase.
+each `Find gear` with what it asked for and where each part was read, each `Scan all`, each item
+opened from a row and how, and each purchase.
 
 ## Saved data
 
@@ -1089,7 +1112,7 @@ Tandem saves one account-wide table, `TandemDB`, as
 | `picks`         | Per character (`Name`): the [class macro](#bag-row) entry picked, such as `cure` or `stormstrike`          |
 | `crafts`        | Per character (`Name`): [craft button](#bag-row) spell-to-item `pairs`, `recipes`, `made` times and `pick` |
 | `itemCooldowns` | Per character (`Name`): per item ID, the time its [long cooldown](#item-ready) ends, as a Unix time        |
-| `prices`        | Per realm: per item ID, its [auction price](#auction-prices) `price`, `second`, listing `count` and `at`   |
+| `prices`        | Per realm: per item ID, its [auction price](#auction-prices) `price`, `second`, `count` listed and `at`    |
 | `history`       | Per realm: per item ID, up to 48 past prices of the last 14 days, each `at`, `price` and `count`           |
 | `vendorPrices`  | Per item ID: what a [vendor](#vendor-prices) charges for one, in copper, as last seen at a merchant        |
 
@@ -1114,7 +1137,7 @@ Tandem saves one account-wide table, `TandemDB`, as
 - An `itemCooldowns` entry that is not a table is dropped on load, as is each item ID or time inside it that is not a
   whole number. An item's time is cleared once it is announced or the item has left your bags.
 - `prices` is keyed by the realm's name, `?` when the client gives none. `price` and `second` are the lowest and
-  second-lowest buyout per item in copper, absent when no listing has them; `count` is the listings seen and `at` the
+  second-lowest buyout per item in copper, absent when no listing has them; `count` is how many are listed and `at` the
   Unix time they were read. An invalid realm or record is dropped on load.
 - `history` gets a sample from each scanned price and each item in the lists you browse on the newer AH, one per item
   and hour, the newest kept. For a browsed item, `price` is the lowest over all its variants in the current list, such

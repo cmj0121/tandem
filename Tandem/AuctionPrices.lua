@@ -5,11 +5,11 @@ local _, ns = ...
 -- oldest first, and asks the AH for one item at a time as its throttle allows, from a TICK ticker. The API is chosen
 -- at each open: the legacy QueryAuctionItems list, or C_AuctionHouse's item search; with neither nothing is scanned. A
 -- result saves, per realm (GetRealmName, "?" when unreadable), the lowest and second-lowest buyout per unit among at
--- most PER_ITEM_ROWS rows, the listings seen and the time. A timer query with no result within TIMEOUT marks the timer
--- path dead for the visit and shows a "Scan next" icon, the items left on it, each click sending the next query. Hold
--- pauses all sending for the panel's own browse, and a query it overlapped never kills the timer path. Closing the AH
--- stops the scan; the next open resumes from the saved ages. Reads and queries only: nothing is bid on, bought or
--- posted. Every step (api, path, sends, results, timeouts, done, blocked actions naming Tandem) is recorded
+-- most PER_ITEM_ROWS rows, the units those rows list and the time. A timer query with no result within TIMEOUT marks
+-- the timer path dead for the visit and shows a "Scan next" icon, the items left on it, each click sending the next
+-- query. Hold pauses all sending for the panel's own browse, and a query it overlapped never kills the timer path.
+-- Closing the AH stops the scan; the next open resumes from the saved ages. Reads and queries only: nothing is bid on,
+-- bought or posted. Every step (api, path, sends, results, timeouts, done, blocked actions naming Tandem) is recorded
 -- to TandemDebug.auction (the last LOG_MAX lines) whether the debug recorder is on or off.
 local AuctionPrices = {}
 ns.AuctionPrices = AuctionPrices
@@ -17,8 +17,12 @@ ns.AuctionPrices = AuctionPrices
 local FRESH, TICK, TIMEOUT, PER_ITEM_ROWS, LOG_MAX, NAME_WAIT = 3600, 0.5, 5, 50, 400, 10
 -- The days of history the tooltip's median covers.
 local HISTORY_WINDOW = 7
--- A trusted price is thin with fewer listings than this, or read longer ago than this many seconds.
-local THIN_LISTINGS, THIN_AGE = 3, 86400
+-- A trusted price is thin with fewer units listed than this, for an item that stacks and for one that does not, when
+-- read longer ago than this many seconds, or when the lowest price is under this share of the median.
+local THIN_STACKED, THIN_SINGLE, THIN_AGE, THIN_DROP = 20, 3, 86400, 0.75
+-- The samples, and the seconds from the first to the last, that make a history steady enough to pass over the lowest
+-- price for the second-lowest.
+local STEADY_SAMPLES, STEADY_SPAN = 3, 86400
 AuctionPrices.HISTORY_WINDOW = HISTORY_WINDOW
 AuctionPrices.FRESH, AuctionPrices.TICK, AuctionPrices.TIMEOUT = FRESH, TICK, TIMEOUT
 AuctionPrices.PER_ITEM_ROWS, AuctionPrices.LOG_MAX, AuctionPrices.NAME_WAIT = PER_ITEM_ROWS, LOG_MAX, NAME_WAIT
@@ -40,6 +44,10 @@ local nameless = {}
 local heldAt, heldUntil
 local button
 local listeners = {}
+-- The legacy list (AuctionPrices.OwnList): the item last asked for and the one before it, both nil once anyone else
+-- queried; whether QueryAuctionItems is hooked to tell, whether our own query is being sent, and the answer.
+local lastAsked, askedBefore
+local hooked, sending, ownList = false, false, false
 
 local function log(what)
     ns.Debug.Record("auction", "auction: " .. what, LOG_MAX)
@@ -70,12 +78,14 @@ local function itemName(item)
     return type(name) == "string" and name ~= "" and name or nil
 end
 
--- Adds floor(buyout / count) to units when the row is a real listing.
+-- Adds floor(buyout / count) to units when the row is a real listing; returns the units it lists, else 0.
 local function addUnit(units, buyout, count)
     buyout, count = tonumber(Safe(buyout)), tonumber(Safe(count))
     if buyout and count and buyout > 0 and count > 0 then
         units[#units + 1] = floor(buyout / count)
+        return count
     end
+    return 0
 end
 
 local legacy = { name = "legacy", needsName = true }
@@ -87,28 +97,59 @@ end
 function legacy.send(_, name)
     call(_G.SortAuctionClearSort, "list")
     call(_G.SortAuctionItems, "list", "buyout")
+    sending = true
     call(_G.QueryAuctionItems, name, nil, nil, 0, nil, nil, false, true)
+    sending = false
 end
 
--- The units of the waited item's rows on AUCTION_ITEM_LIST_UPDATE and the rows read; nil for another event or a list
--- of other items only (the player's own browsing). An empty list is "none listed".
+-- Notices every legacy query that is not the scan's: the player's search, a further page or Scan all.
+local function hookQueries()
+    if not hooked then
+        hooked = pcall(_G.hooksecurefunc, "QueryAuctionItems", function()
+            if not sending then
+                lastAsked, askedBefore = nil, nil
+            end
+        end)
+    end
+end
+
+-- The unit prices of the waited item's rows on AUCTION_ITEM_LIST_UPDATE, the rows read and the units they list; nil for
+-- another event or a list of other items only (the player's own browsing). An empty list is "none listed".
 function legacy.result(event, item)
     if event ~= "AUCTION_ITEM_LIST_UPDATE" then
         return nil
     end
     local n = math.min(tonumber((call(_G.GetNumAuctionItems, "list"))) or 0, PER_ITEM_ROWS)
-    local units, mine = {}, false
+    local units, listed, mine = {}, 0, false
     for i = 1, n do
         local row = { call(_G.GetAuctionItemInfo, "list", i) }
         if row[17] == item then
             mine = true
-            addUnit(units, row[10], row[3])
+            listed = listed + addUnit(units, row[10], row[3])
         end
     end
     if n > 0 and not mine then
         return nil
     end
-    return units, n
+    return units, n, listed
+end
+
+-- Whether the list of this event answers a query of the scan: it holds an item it asked for, or nothing. A list may
+-- come late or fire again, even after the next query went out. Unhooked, only the waited query counts.
+local function isOwnList(event)
+    if backend ~= legacy then
+        return false
+    elseif not hooked then
+        return waiting ~= nil and legacy.result(event, waiting.item) ~= nil
+    end
+    return lastAsked ~= nil and legacy.result(event, lastAsked) ~= nil
+        or askedBefore ~= nil and legacy.result(event, askedBefore) ~= nil
+end
+
+-- AuctionPrices.OwnList() -> bool: whether the event being handled brought a legacy list the scan asked for, not the
+-- player. Set anew by each event AuctionPrices.OnEvent takes, so call it for the same event, after that.
+function AuctionPrices.OwnList()
+    return ownList
 end
 
 local modern = { name = "modern" }
@@ -127,28 +168,29 @@ function modern.send(item)
     call(ah().SendSearchQuery, key, { { sortOrder = 0, reverseSort = false } }, true)
 end
 
--- The units of the waited item's commodity or item search results and the rows read, or nil for another event or item.
+-- The unit prices of the waited item's commodity or item search results, the rows read and the units they list, or nil
+-- for another event or item. An item row without a readable quantity is one unit.
 function modern.result(event, item, arg)
-    local units = {}
+    local units, listed = {}, 0
     if event == "COMMODITY_SEARCH_RESULTS_UPDATED" and Safe(arg) == item then
         local n = math.min(tonumber((call(ah().GetNumCommoditySearchResults, item))) or 0, PER_ITEM_ROWS)
         for i = 1, n do
             local r = call(ah().GetCommoditySearchResultInfo, item, i)
             local quantity = type(r) == "table" and tonumber(Safe(r.quantity))
             if quantity and quantity > 0 then
-                addUnit(units, r.unitPrice, 1)
+                listed = listed + quantity * addUnit(units, r.unitPrice, 1)
             end
         end
-        return units, n
+        return units, n, listed
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" and Safe(arg.itemID) == item then
         local n = math.min(tonumber((call(ah().GetNumItemSearchResults, arg))) or 0, PER_ITEM_ROWS)
         for i = 1, n do
             local r = call(ah().GetItemSearchResultInfo, arg, i)
             if type(r) == "table" then
-                addUnit(units, r.buyoutAmount, r.quantity)
+                listed = listed + addUnit(units, r.buyoutAmount, Safe(r.quantity) or 1)
             end
         end
-        return units, n
+        return units, n, listed
     end
     return nil
 end
@@ -162,13 +204,13 @@ local function detect()
 end
 
 -- AuctionPrices.Price(item) -> { price|nil, second|nil, count, at } | nil: the current realm's saved record (a copy);
--- price nil with count 0 means scanned with none listed. Never raises.
+-- count is the units listed; price nil with count 0 means scanned with none listed. Never raises.
 function AuctionPrices.Price(item)
     local ok, record = pcall(ns.Store.Price, realm(), Safe(item))
     return ok and record or nil
 end
 
--- AuctionPrices.Record(item, price, count): adds a history sample (lowest unit price, listings seen) at time() for
+-- AuctionPrices.Record(item, price, count): adds a history sample (lowest unit price, units listed) at time() for
 -- the current realm; false when it was not saved. Never raises.
 function AuctionPrices.Record(item, price, count)
     local at = tonumber((call(_G.time)))
@@ -177,40 +219,75 @@ function AuctionPrices.Record(item, price, count)
     return ok and saved == true
 end
 
--- AuctionPrices.History(item, now) -> { median, low, high, n } | nil: the current realm's samples of the last
--- HISTORY_WINDOW days before now (a time()), nil with fewer than two. Never raises.
-function AuctionPrices.History(item, now)
-    local ok, list = pcall(ns.Store.History, realm(), Safe(item))
-    if not ok or type(now) ~= "number" then
-        return nil
-    end
-    local prices = {}
-    for _, sample in ipairs(list) do
-        if now - sample.at <= HISTORY_WINDOW * 86400 then
-            prices[#prices + 1] = sample.price
+-- The current realm's samples of item from the last HISTORY_WINDOW days before now (none when now is unreadable) and
+-- all of them, both oldest first.
+local function samples(item, now)
+    local ok, all = pcall(ns.Store.History, realm(), Safe(item))
+    all = ok and all or {}
+    local recent = {}
+    for _, sample in ipairs(all) do
+        if now and now - sample.at <= HISTORY_WINDOW * 86400 then
+            recent[#recent + 1] = sample
         end
     end
-    if #prices < 2 then
+    return recent, all
+end
+
+-- The median, lowest and highest price of a list of samples; nil for an empty one.
+local function spread(list)
+    local prices = {}
+    for i, sample in ipairs(list) do
+        prices[i] = sample.price
+    end
+    if #prices == 0 then
         return nil
     end
     table.sort(prices)
     local n, mid = #prices, floor((#prices + 1) / 2)
     local median = n % 2 == 1 and prices[mid] or floor((prices[mid] + prices[mid + 1]) / 2)
-    return { median = median, low = prices[1], high = prices[n], n = n }
+    return median, prices[1], prices[n]
 end
 
--- AuctionPrices.Trusted(item) -> price|nil, thin: the unit price to expect when selling item, the lower of its saved
--- lowest price and its median of the last HISTORY_WINDOW days, or the one that is known; thin when it rests on fewer
--- than THIN_LISTINGS listings or was read over THIN_AGE seconds ago. Never raises.
+-- AuctionPrices.History(item, now) -> { median, low, high, n } | nil: the current realm's samples of the last
+-- HISTORY_WINDOW days before now (a time()), nil with fewer than two. Never raises.
+function AuctionPrices.History(item, now)
+    local recent = samples(item, type(now) == "number" and now or nil)
+    if #recent < 2 then
+        return nil
+    end
+    local median, low, high = spread(recent)
+    return { median = median, low = low, high = high, n = #recent }
+end
+
+-- The units listed below which item's price is thin: more for an item that stacks.
+local function thinUnits(item)
+    local c = type(_G.C_Item) == "table" and _G.C_Item or {}
+    local stack = tonumber((select(8, call(c.GetItemInfo or _G.GetItemInfo, item))))
+    return stack and stack > 1 and THIN_STACKED or THIN_SINGLE
+end
+
+-- AuctionPrices.Trusted(item) -> price|nil, thin: the unit price to expect when selling item. With STEADY_SAMPLES
+-- samples of the last HISTORY_WINDOW days, spread over STEADY_SPAN seconds, it is the lower of their median and the
+-- second-lowest price now (the lowest when alone), so one cheap offer is ignored and a real fall followed; with less
+-- history, the lower of the lowest price and the median of what there is. With none listed it is that median, else the
+-- newest sample's price. Thin when none is listed, when few units are (THIN_STACKED for an item that stacks, else
+-- THIN_SINGLE), when read over THIN_AGE seconds ago, or when the lowest price is under THIN_DROP of the median. Never
+-- raises.
 function AuctionPrices.Trusted(item)
     local now = tonumber((call(_G.time)))
-    local record = AuctionPrices.Price(item) or { count = 0 }
-    local history = AuctionPrices.History(item, now)
-    local price = record.price
-    if history and (not price or history.median < price) then
-        price = history.median
+    local record = AuctionPrices.Price(item)
+    local recent, all = samples(item, now)
+    local median = spread(recent)
+    if not record or not record.price then
+        return median or all[1] and all[#all].price or nil, true
     end
-    return price, record.count < THIN_LISTINGS or not now or now - record.at > THIN_AGE
+    local price = record.price
+    if median then
+        local steady = #recent >= STEADY_SAMPLES and recent[#recent].at - recent[1].at >= STEADY_SPAN
+        price = math.min(median, steady and record.second or price)
+    end
+    return price, not now or now - record.at > THIN_AGE or record.count < thinUnits(item)
+        or median ~= nil and record.price < THIN_DROP * median
 end
 
 -- AuctionPrices.Listen(fn): calls fn(item) after each price a scan result saves; an error in fn is logged.
@@ -365,6 +442,7 @@ function sendNext(path)
         if name then
             table.remove(queue, i)
             waiting = { item = item, sentAt = clock(), path = path }
+            lastAsked, askedBefore = item, lastAsked
             log(("send %d %s %s"):format(item, name, path))
             backend.send(item, name)
             updateButton()
@@ -419,7 +497,7 @@ end
 
 local function onShow()
     stopTicker()
-    heldAt, heldUntil = nil, nil
+    heldAt, heldUntil, lastAsked, askedBefore = nil, nil, nil, nil
     backend, waiting, timerDead, scanned = detect(), nil, false, 0
     queue = {}
     if not backend then
@@ -431,6 +509,9 @@ local function onShow()
         return
     end
     log("api " .. backend.name)
+    if backend == legacy then
+        hookQueries()
+    end
     queue, nameless = AuctionPrices.Queue(tonumber((call(_G.time))) or 0), {}
     -- Ask for every queued item now, so its name has loaded by its turn.
     for _, item in ipairs(queue) do
@@ -463,7 +544,7 @@ local function onClose()
 end
 
 local function onResult(event, arg)
-    local units, n = backend.result(event, waiting.item, arg)
+    local units, n, listed = backend.result(event, waiting.item, arg)
     if not units then
         return
     end
@@ -471,11 +552,11 @@ local function onResult(event, arg)
     waiting = nil
     table.sort(units)
     local at = tonumber((call(_G.time)))
-    if ns.Store.SetPrice(realm(), item, { price = units[1], second = units[2], count = #units,
+    if ns.Store.SetPrice(realm(), item, { price = units[1], second = units[2], count = listed,
         at = at and floor(at) }) then
         scanned = scanned + 1
         if units[1] then
-            AuctionPrices.Record(item, units[1], #units)
+            AuctionPrices.Record(item, units[1], listed)
         end
         log(("result %d rows %d price %s"):format(item, n, tostring(units[1])))
         for _, fn in ipairs(listeners) do
@@ -497,7 +578,9 @@ function AuctionPrices.OnEvent(event, ...)
         return
     end
     local args = { ... }
+    ownList = false
     guarded(function()
+        ownList = isOwnList(event)
         if event == "AUCTION_HOUSE_SHOW" then
             onShow()
         elseif event == "AUCTION_HOUSE_CLOSED" then
