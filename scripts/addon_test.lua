@@ -19648,6 +19648,352 @@ for _, hook in ipairs({ true, false }) do
     check(name .. "nothing raised", h.log("error"), false)
 end
 
+-- A click on a disenchant row opens the item in the AH window and buys nothing.
+do
+    local BUSY, RELOAD = "The Auction House is busy: click again", "Type /reload before you buy"
+    -- h.opened holds the results handed to SelectBrowseResult, h.page the item buy page, h.bought the purchases.
+    local function loadOpen(select, ah)
+        local opened, page, bought = {}, { shown = false }, {}
+        function page.IsShown() return page.shown end
+        local function buys() bought[#bought + 1] = true end
+        ah = ah or {}
+        ah.GetItemKeyInfo = ah.GetItemKeyInfo or function() return { itemName = "Suffixed" } end
+        ah.PlaceBid, ah.StartCommoditiesPurchase, ah.ConfirmCommoditiesPurchase = buys, buys, buys
+        local h = loadPanel({ ah = ah, env = { PlaceAuctionBid = buys, AuctionHouseFrame = {
+            name = "AuctionHouseFrame", ItemBuyFrame = page,
+            SelectBrowseResult = select or function(_, r)
+                opened[#opened + 1] = r
+                page.shown = true
+            end } } })
+        h.opened, h.page, h.bought = opened, page, bought
+        h.gear = { [700] = { 2, 60, 4 }, [701] = { 2, 60, 4 } }
+        h.open()
+        function h.updated(...)
+            h.browse = { ... }
+            h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        end
+        h.updated(result(700, 1000), result(701, 2000))
+        h.kept = h.rows()
+        return h
+    end
+
+    local h = loadOpen()
+    local row, key = h.panel.rows[2], h.browse[2].itemKey
+    row.scripts.OnEnter(row)
+    check("open row: the tooltip ends with what a click does", h.ctx.tip.lines[#h.ctx.tip.lines].text,
+        "Click to open it in the Auction House")
+    h.click(row)
+    check("open row: SelectBrowseResult gets the row's own item key and price", #h.opened .. " "
+        .. tostring(h.opened[1].itemKey == key) .. " " .. h.opened[1].minPrice, "1 true 2000")
+    check("open row: it buys and searches nothing and keeps the list", #h.bought .. " " .. #h.sent .. " "
+        .. tostring(h.rows() == h.kept) .. " " .. tostring(h.log("flip: open 701 direct shown=true")),
+        "0 0 true true")
+
+    -- The scan's hold lasts as long as the buy page, and not into the next visit.
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.page.shown = false
+    h.queue = { 16203, 16204 }
+    h.open()
+    h.updated(result(700, 1000), result(701, 2000))
+    h.click(h.panel.rows[1])
+    for _ = 1, 30 do
+        h.tick(1)
+        h.update()
+    end
+    check("open row: the scan waits while the buy page shows", #h.sent, 0)
+    h.click(h.panel.find)
+    h.page.shown = false
+    h.update()
+    h.tick()
+    check("open row: the page hiding does not end the hold Find needs", table.concat(h.sent, " "), "gear")
+    h.updated(result(700, 1000), result(701, 2000))
+    h.tick()
+    check("open row: then the scan goes on", table.concat(h.sent, " "), "gear scan16203")
+    h.ctx.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 16203)
+    h.click(h.panel.rows[1])
+    h.update()
+    h.page.shown = false
+    h.update()
+    h.tick()
+    check("open row: the page hiding ends its own hold", h.sent[3], "scan16204")
+    h.click(h.panel.rows[1])
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    h.tick()
+    check("open row: closing the AH ends it too", h.sent[4], "scan16203")
+
+    -- A page that never shows holds the scan only briefly.
+    h = loadOpen(function() end)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    h.updated(result(700, 1000))
+    h.click(h.panel.rows[1])
+    h.tick(2)
+    h.update()
+    local early = #h.sent
+    h.tick(2)
+    check("open row: without a page the hold runs out", early .. " " .. #h.sent .. " "
+        .. tostring(h.log("open 700 direct shown=false")), "0 1 true")
+
+    -- An item key the client has not loaded.
+    local info
+    h = loadOpen(nil, { GetItemKeyInfo = function() return info end })
+    h.click(h.panel.rows[1])
+    check("open row: an unloaded key opens nothing and says so", #h.opened .. " " .. #h.sent .. " "
+        .. h.panel.summary.text .. " " .. tostring(h.log("open 700 loading shown=false")),
+        "0 0 Loading: click again true")
+    info = { itemName = "Suffixed" }
+    h.click(h.panel.rows[1])
+    check("open row: the next click opens it", #h.opened .. " " .. h.panel.summary.text, "1 2 pay off, best +21s 58c")
+
+    -- A raising client, or one without the method, searches for the name.
+    for name, select in pairs({ raising = function() error("boom") end, missing = false }) do
+        h = loadOpen(select)
+        h.ctx.env.AuctionHouseFrame.SelectBrowseResult = select or nil
+        local ok = pcall(h.click, h.panel.rows[1])
+        check("open row, " .. name .. ": a search for the name alone, nothing raised", tostring(ok) .. " "
+            .. table.concat(h.sent, " ") .. " " .. dump(h.query) .. " " .. tostring(h.log("open 700 search")),
+            "true gear " .. dump({ searchString = "Item700", sorts = {}, filters = {} }) .. " true")
+        h.updated(result(700, 900))
+        check("open row, " .. name .. ": its answer keeps the list", h.rows() .. " " .. #h.bought, h.kept .. " 0")
+        h.updated(result(701, 2000))
+        check("open row, " .. name .. ": the next list replaces it", h.rows(), "Suffixed +11s 58c")
+        h.click(h.panel.rows[1])
+        h.ctx.t = h.ctx.t + h.ctx.addon.VendorFlip.FIND_LIMIT
+        h.update()
+        h.updated(result(700, 1000))
+        check("open row, " .. name .. ": a list after the time limit is the player's", h.rows(), "Suffixed +21s 58c")
+        h.ctx.env.C_AuctionHouse.SendBrowseQuery = function() error("boom") end
+        ok = pcall(h.click, h.panel.rows[1])
+        check("open row, " .. name .. ": a raising search is logged, not raised", tostring(ok) .. " "
+            .. tostring(h.log("flip: search error")) .. " " .. tostring(h.panel.find.enabled), "true true true")
+    end
+
+    -- The client fires one list several times, seconds apart.
+    h = loadOpen(function() error("boom") end)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    local before = { result(700, 1000), result(701, 2000) }
+    h.click(h.panel.find)
+    h.updated(unpack(before))
+    h.click(h.panel.rows[1])
+    h.updated(unpack(before))
+    h.tick(3)
+    check("open row repeats: Find's list again is not the answer, the scan still waits", table.concat(h.sent, " ")
+        .. " " .. h.panel.summary.text .. " " .. tostring(h.rows() == h.kept), "gear gear Searching... true")
+    h.updated(result(700, 900))
+    check("open row repeats: the real answer keeps the rows and ends the wait", h.rows() .. " "
+        .. tostring(h.panel.find.enabled), h.kept .. " true")
+    h.updated(result(700, 900))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 5) })
+    h.updated(result(700, 900))
+    check("open row repeats: the answer again, a page of it between, keeps them too", h.rows(), h.kept)
+    h.tick()
+    check("open row repeats: then the scan goes on", h.sent[3], "scan16203")
+    h.click(h.panel.rows[1])
+    local waits = h.panel.summary.text
+    h.updated(unpack(before))
+    waits = waits .. " " .. h.panel.summary.text
+    h.updated(result(700, 900))
+    check("open row repeats: the same row clicked again is answered by the same list", waits .. " "
+        .. tostring(h.panel.find.enabled) .. " " .. tostring(h.rows() == h.kept), "Searching... Searching... true true")
+    h.click(h.panel.rows[2])
+    h.updated(result(700, 900))
+    waits = h.panel.summary.text
+    h.updated(unpack(before))
+    waits = waits .. " " .. h.panel.summary.text
+    h.updated(result(701, 1900))
+    check("open row repeats: another row's search is not answered by the first one's list, nor the rows changed", waits
+        .. " " .. h.query.searchString .. " " .. tostring(h.panel.find.enabled) .. " " .. tostring(h.rows() == h.kept),
+        "Searching... Searching... Item701 true true")
+    h.updated(result(700, 1000), result(701, 1000))
+    h.updated(result(701, 2000))
+    check("open row repeats: the player's own search then replaces the rows", h.rows(), "Suffixed +11s 58c")
+    h.updated(result(700, 900))
+    check("open row repeats: the mark is gone with it", h.rows(), "Suffixed +22s 58c")
+    h.click(h.panel.rows[1])
+    h.updated()
+    h.updated()
+    check("open row repeats: an empty answer, fired twice, keeps them", h.rows(), "Suffixed +22s 58c")
+    h.click(h.panel.find)
+    h.updated()
+    check("open row repeats: nor is the search's list, fired again, Find's answer", h.rows() .. " "
+        .. h.panel.summary.text, "Suffixed +22s 58c Searching...")
+    h.ctx.t = h.ctx.t + h.ctx.addon.VendorFlip.FIND_LIMIT
+    h.update()
+    check("open row repeats: that wait ends at the time limit", tostring(h.panel.find.enabled) .. " " .. h.rows(),
+        "true Suffixed +22s 58c")
+
+    h = loadOpen(function() error("boom") end)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.queue = { 16203 }
+    h.open()
+    h.updated(unpack(before))
+    h.click(h.panel.rows[1])
+    h.updated(result(700, 900))
+    h.click(h.panel.find)
+    h.updated(result(700, 900))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 5) })
+    h.tick(3)
+    check("open row repeats: Find waits on through the search's list, rows and scan as they were",
+        table.concat(h.sent, " ") .. " " .. h.panel.summary.text .. " " .. tostring(h.rows() == h.kept),
+        "gear gear Searching... true")
+    h.updated(result(701, 1000), result(700, 1500))
+    h.panel.find.scripts.OnEnter(h.panel.find)
+    check("open row repeats: the real page one answers it", h.ctx.tip.title .. " " .. h.rows(),
+        "Find more Suffixed +21s 58c | Suffixed +16s 58c")
+    h.click(h.panel.find)
+    check("open row repeats: and the next click asks for page two", table.concat(h.sent, " "), "gear gear more")
+
+    -- One browse request at a time.
+    h = loadOpen(function() error("boom") end)
+    local VF, find = h.ctx.addon.VendorFlip, h.panel.find
+    local rows = h.panel.rows
+    h.click(find)
+    h.click(rows[1])
+    check("one request: a name search waits for Find", table.concat(h.sent, " ") .. " " .. h.panel.summary.text,
+        "gear " .. BUSY)
+    h.updated(result(700, 1000), result(701, 2000))
+    find.scripts.OnEnter(find)
+    local title = h.ctx.tip.title
+    h.click(rows[1])
+    h.click(rows[2])
+    check("one request: and for another name search", title .. " " .. #h.sent .. " " .. h.panel.summary.text,
+        "Find more 2 " .. BUSY)
+    check("one request: Find waits for it too", tostring(VF.Find()) .. " " .. #h.sent .. " " .. h.panel.summary.text,
+        "false 2 " .. BUSY)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 5) })
+    h.updated(result(700, 900))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 6) })
+    check("one request: further pages around the search leave the list", h.rows(), h.kept)
+    h.click(find)
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 100, 1, 7) })
+    check("one request: Find then asks for page one, a page before its answer ignored", table.concat(h.sent, " ")
+        .. " " .. dump(h.query.itemClassFilters) .. " " .. tostring(h.rows() == h.kept),
+        "gear gear gear " .. dump({ { classID = 2 }, { classID = 4 } }) .. " true")
+    h.updated(result(700, 1000))
+    h.ctx.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { result(701, 2000) })
+    check("one request: after its answer pages join again", h.rows(), h.kept)
+    h.ready = false
+    h.click(rows[1])
+    check("one request: nor is one sent while the throttle is not ready", #h.sent .. " " .. h.panel.summary.text,
+        "3 " .. BUSY)
+
+    -- The client blocks an action for Tandem.
+    h = loadOpen()
+    h.ctx.fire("ADDON_ACTION_BLOCKED", "Tandem", "Early()")
+    h.click(h.panel.rows[1])
+    check("blocked open: one before any open changes nothing", #h.opened, 1)
+    h.ctx.fire("ADDON_ACTION_FORBIDDEN", "Other", "PlaceBid()")
+    h.click(h.panel.rows[1])
+    check("blocked open: nor does another addon's", #h.opened, 2)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.ctx.fire("ADDON_ACTION_BLOCKED", "Tandem", "Closed()")
+    h.page.shown = false
+    h.open()
+    h.updated(result(700, 1000), result(701, 2000))
+    h.click(h.panel.rows[1])
+    check("blocked open: nor one while the AH is closed", #h.opened, 3)
+    h.ctx.fire("ADDON_ACTION_FORBIDDEN", "Tandem", "PlaceBid()")
+    check("blocked open: one after an open says to reload and is logged", h.panel.summary.text .. " "
+        .. tostring(h.log("flip: blocked PlaceBid()")), RELOAD .. " true")
+    h.click(h.panel.rows[1])
+    h.updated(result(700, 900))
+    check("blocked open: from then on a click searches", #h.opened .. " " .. table.concat(h.sent, " ") .. " "
+        .. tostring(h.rows() == h.kept) .. " " .. h.panel.summary.text, "3 gear true " .. RELOAD)
+    h.ctx.fire("AUCTION_HOUSE_CLOSED")
+    h.open()
+    h.updated(result(700, 1000))
+    h.click(h.panel.rows[1])
+    check("blocked open: at the next visit too", #h.opened .. " " .. #h.sent, "3 2")
+end
+
+-- On the legacy list a click on a disenchant row searches for the name.
+do
+    local list, asked, bids, ready = { { 700, "Cloak of the Owl", 1000 } }, {}, 0, true
+    local h = loadPanel({ env = { C_AuctionHouse = false, AuctionHouseFrame = false,
+        AuctionFrame = { name = "AuctionFrame" }, CanSendAuctionQuery = function() return ready end,
+        PlaceAuctionBid = function() bids = bids + 1 end,
+        QueryAuctionItems = function(...) asked[#asked + 1] = { n = select("#", ...), ... } end,
+        GetNumAuctionItems = function() return #list end,
+        GetAuctionItemInfo = function(_, i)
+            local out = { list[i][2], "icon", 1 }
+            out[10], out[17] = list[i][3], list[i][1]
+            return unpack(out, 1, 17)
+        end } })
+    h.gear = { [700] = { 2, 60, 4, 5000 }, [701] = { 2, 60, 4 } }
+    h.open()
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    local kept = h.rows()
+    h.click(h.panel.rows[1])
+    check("open row legacy: an exact search for the row's name, no bid", #asked .. " " .. asked[1][1] .. " "
+        .. tostring(asked[1][8]) .. " " .. bids, "1 Cloak of the Owl true 0")
+    list = { { 700, "Cloak of the Owl", 900 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: its answer keeps the list", h.rows(), kept)
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: so does the same answer again", h.rows(), kept)
+    h.click(h.panel.rows[1])
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the same row clicked again is answered by the same list", #asked .. " "
+        .. h.panel.summary.text .. " " .. h.rows(), "2 1 pay off, best +21s 58c " .. kept)
+    list = { { 701, "Vest", 1000 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the next list replaces it", h.rows(), "Vest +21s 58c")
+    h.click(h.panel.rows[1])
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the list from before the search is not the answer", h.panel.summary.text, "Searching...")
+    local held = 0
+    local AP = h.ctx.addon.AuctionPrices
+    local release = AP.Release
+    AP.Release = function() held = held + 1; release() end
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    local early = held
+    list = { { 701, "Vest", 900 } }
+    h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+    check("open row legacy: the hold ends with the real answer, which keeps the list", early .. " "
+        .. tostring(held > 0) .. " " .. h.rows(), "0 true Vest +21s 58c")
+    ready = false
+    h.click(h.panel.rows[1])
+    check("open row legacy: too early, it says so", #asked .. " " .. h.panel.summary.text,
+        "3 The Auction House is busy: click again")
+end
+
+-- On the legacy list, a second row's search and a late repeat of the first one's list.
+do
+    local before = { { 700, "Cloak of the Owl", 1000 }, { 700, "Cloak of the Bear", 1500 } }
+    local list, asked = before, {}
+    local h = loadPanel({ env = { C_AuctionHouse = false, AuctionHouseFrame = false,
+        AuctionFrame = { name = "AuctionFrame" }, CanSendAuctionQuery = function() return true end,
+        QueryAuctionItems = function(name) asked[#asked + 1] = name end,
+        GetNumAuctionItems = function() return #list end,
+        GetAuctionItemInfo = function(_, i)
+            local out = { list[i][2], "icon", 1 }
+            out[10], out[17] = list[i][3], list[i][1]
+            return unpack(out, 1, 17)
+        end } })
+    h.gear = { [700] = { 2, 60, 4 } }
+    local function updated(rows)
+        list = rows
+        h.ctx.fire("AUCTION_ITEM_LIST_UPDATE")
+        return h.panel.summary.text
+    end
+    h.open()
+    updated(before)
+    local kept = h.rows()
+    h.click(h.panel.rows[1])
+    updated({ before[1] })
+    h.click(h.panel.rows[2])
+    local waits = updated({ before[1] })
+    local done = updated({ before[2] })
+    check("open row legacy: another row's search is not answered by the first one's list, nor the rows changed",
+        table.concat(asked, ", ") .. " " .. waits .. " " .. tostring(done ~= waits) .. " "
+        .. tostring(h.rows() == kept), "Cloak of the Owl, Cloak of the Bear Searching... true true")
+end
+
 -- zhTW: every text of the panel is translated.
 do
     local h = loadPanel({ locale = "zhTW" })

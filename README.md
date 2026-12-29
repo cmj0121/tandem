@@ -550,7 +550,7 @@ most. Hover a row for the prices behind the profit and, for gear, the expected m
   `Your filters leave out gear that can be disenchanted`.
 - The icon reads `Find more` while there are further pages; repeating the same search keeps it so. A different list, or
   a change to the window's text, levels, filters or category, turns it back to `Find gear`, which starts at the first
-  page. The price scan waits while a request is out. When the summary says
+  page. The price scan waits while a request is out. Only one request goes out at a time. When the summary says
   `The Auction House is busy: click again`, do so. It needs the newer AH; on the classic list the icon is grey, so
   search for weapons and armor yourself.
 - `Scan all`, the spyglass of `Vendor flip`, reads every listing at once on the classic list, which the server allows
@@ -562,9 +562,18 @@ An empty list says what to do or why it is empty: `Press Find gear to look for w
 not sent the info of some gear yet: Tandem asks for it again every 3 seconds, 5 times, then gives up, and with nothing
 else to list the line becomes `None of the <n> items seen pays off`. Info that arrives later still counts.
 
-On the newer AH (`C_AuctionHouse`) the panel never buys: a click on a row does nothing, so buy the item in the Auction
-House list. On the classic list a click on a `Vendor flip` row buys that listing at its buyout at once, without asking
-again, if the listing is still there; rows of the other two tabs do nothing.
+A click on a `Disenchant` row opens that item in the AH window, where you buy it yourself; the rows stay as they are:
+
+- On the newer AH it opens the item's buy page, and the price scan waits while that page shows. When the summary says
+  `Loading: click again`, do so.
+- If the page cannot be opened, and on the classic list, the click searches the AH for the item's name instead, without
+  touching the search box. `Find gear` then starts at the first page again.
+- When the client blocks an action of Tandem's after a buy page was opened this way, the summary says
+  `Type /reload before you buy`, and until you do, clicks only search.
+
+On the newer AH (`C_AuctionHouse`) the panel never buys: a click on a `Vendor flip` row does nothing, so buy the item in
+the Auction House list. On the classic list it buys that listing at its buyout at once, without asking again, if the
+listing is still there. `Craft` rows do nothing.
 
 While the [debug log](#debug-log) records, the header also has a `Tandem probe` icon, a developer's tool that sends a
 test query now and another 3 seconds later. The panel needs the same `Auction prices` line as the scan. Not yet
@@ -1083,7 +1092,8 @@ The [auction price](#auction-prices) scan and the [Auction House panel](#auction
 `auction`, the last 400 lines, written whether recording is on or off: the AH API used, whether queries go out on a
 timer or by click, each item asked about, each result with its row count and lowest price, each timeout, the end of
 the scan and any action the client blocked for Tandem; and, in lines starting with `flip:`, each list the panel read,
-each `Find gear` with what it asked for and where each part was read, each `Scan all`, and each purchase.
+each `Find gear` with what it asked for and where each part was read, each `Scan all`, each item
+opened from a row and how, and each purchase.
 
 ## Saved data
 
