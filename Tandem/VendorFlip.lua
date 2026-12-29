@@ -388,14 +388,15 @@ end
 function LIST.craft()
     local L = ns.L
     local rows = {}
-    craftList = ns.CraftProfit.List()
+    local hidden
+    craftList, hidden = ns.CraftProfit.List()
     for i, r in ipairs(craftList) do
         rows[i] = { item = r.item, name = itemInfo(r.item)[1] or r.name, recipe = r.name, cost = r.cost, sale = r.sale,
             profit = r.profit, complete = r.complete, thin = r.thin, yieldUnknown = r.yieldUnknown }
     end
     if #rows > 0 then
         return rows, payOff(rows)
-    elseif #ns.Crafts.PriceItems() == 0 then
+    elseif hidden or #ns.Crafts.PriceItems() == 0 then
         return rows, L["Open each profession window once to read your recipes"]
     end
     return rows, L["No recipe pays off at the prices known now"]

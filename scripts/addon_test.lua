@@ -19006,6 +19006,147 @@ do
         "Item40002")
 end
 
+-- The Craft tab lists only the professions the character has (D5): two enchanting recipes (one makes no item), an
+-- engineering one and one without a profession name, all cached, each item made of 30001. p.known[id] answers
+-- IsPlayerSpell; p.cooking caches that many cooking recipes too, from 601 on; env overrides the lookups.
+do
+    local function saved(item, profession)
+        return { name = "Recipe" .. item, item = item, profession = profession, yield = { min = 1, max = 1 },
+            reagents = { { item = 30001, count = 1 } } }
+    end
+    local function load(p, env)
+        local full = {
+            GetRealmName = function() return "Realm" end,
+            UnitName = function() return "Jaina" end,
+            TandemDebug = { on = true },
+            IsPlayerSpell = function(id) return p.known[id] == true end,
+            C_TradeSkillUI = {
+                GetAllRecipeIDs = function() return { 503 } end,
+                GetRecipeInfo = function() return { learned = p.learned, name = "Recipe40003" } end,
+                GetRecipeSchematic = function() return { outputItemID = 40003, quantityMin = 1, quantityMax = 1 } end,
+                GetBaseProfessionInfo = function() return { professionName = "Engineering" } end,
+                GetTradeSkillLineForRecipe = function() return 1, "Engineering" end,
+            },
+        }
+        for k, v in pairs(env or {}) do full[k] = v end
+        local ctx = loadShaman({ env = full })
+        local S = ctx.addon.Store
+        for item = 40001, 40004 do
+            S.SetPrice("Realm", item, { price = 1000, count = 5, at = 1 })
+        end
+        S.SetPrice("Realm", 30001, { price = 100, count = 5, at = 1 })
+        S.SetCraftRecipe("Jaina", 501, saved(40001, "Enchanting"))
+        S.SetCraftRecipe("Jaina", 502, { name = "Enchant", profession = "Enchanting" })
+        S.SetCraftRecipe("Jaina", 503, saved(40003, "Engineering"))
+        if p.nameless then
+            S.SetCraftRecipe("Jaina", 504, saved(40004))
+        end
+        for i = 1, p.cooking or 0 do
+            S.SetCraftRecipe("Jaina", 600 + i, saved(40004, "Cooking"))
+        end
+        ctx.fire("PLAYER_LOGIN")
+        return ctx
+    end
+    local function names(ctx)
+        local out = {}
+        for _, r in ipairs(ctx.addon.CraftProfit.List()) do out[#out + 1] = r.item end
+        table.sort(out)
+        return table.concat(out, " ")
+    end
+    local function cached(ctx)
+        local out = {}
+        for id in pairs(ctx.env.TandemDB.crafts.Jaina.recipes) do out[#out + 1] = id end
+        table.sort(out)
+        return table.concat(out, " ")
+    end
+    local function logs(ctx)
+        local out = {}
+        for _, line in ipairs(ctx.env.TandemDebug.crafts or {}) do
+            out[#out + 1] = line:match("crafts: professions (.*)")
+        end
+        return table.concat(out, " / ")
+    end
+    local function window(ctx)
+        for _, w in ipairs(ctx.ui.widgets) do
+            if w.name == "TandemCraftsEvents" then w.scripts.OnEvent(w, "TRADE_SKILL_SHOW") end
+        end
+    end
+
+    local p = { known = { [501] = true, [502] = true }, learned = true, nameless = true }
+    local ctx = load(p)
+    check("craft professions: one without a known recipe is not listed, a nameless recipe is", names(ctx),
+        "40001 40004")
+    check("craft professions: its recipes stay cached", cached(ctx), "501 502 503 504")
+    check("craft professions: the price scan and the tooltips keep them", table.concat(ctx.addon.Crafts.PriceItems(),
+        " ") .. " " .. #ctx.addon.Crafts.RecipesMaking(40003), "30001 40001 40003 40004 1")
+    check("craft professions: the counts and the verdict are logged", logs(ctx),
+        "Enchanting 2/2 listed, Engineering 0/1 hidden")
+    local list, known = ctx.addon.CraftProfit.List(), ctx.addon.Crafts.KnownProfessions()
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: no change keeps the table and the list and logs nothing",
+        tostring(ctx.addon.Crafts.KnownProfessions() == known) .. " " .. tostring(ctx.addon.CraftProfit.List() == list)
+        .. " " .. logs(ctx), "true true Enchanting 2/2 listed, Engineering 0/1 hidden")
+    window(ctx)
+    check("craft professions: opening the profession's window lists it at once", names(ctx), "40001 40003 40004")
+    check("craft professions: the window is logged as the reason", logs(ctx),
+        "Enchanting 2/2 listed, Engineering 0/1 hidden / Enchanting 2/2 listed, Engineering 0/1 listed (window)")
+
+    p = { known = { [501] = true, [502] = true, [503] = true }, nameless = true }
+    ctx = load(p)
+    check("craft professions: every known one is listed", names(ctx), "40001 40003 40004")
+    p.known[503] = nil
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: one dropped leaves the list at SPELLS_CHANGED", names(ctx), "40001 40004")
+    p.known = {}
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: no recipe known as a spell hides nothing", names(ctx) .. " "
+        .. tostring(ctx.addon.Crafts.KnownProfessions()), "40001 40003 40004 nil")
+
+    local function boom() error("boom") end
+    for what, env in pairs({
+        missing = { IsPlayerSpell = false, IsSpellKnown = false },
+        raising = { IsPlayerSpell = boom, IsSpellKnown = boom },
+    }) do
+        check("craft professions: " .. what .. " lookups hide nothing", names(load({ known = {}, nameless = true },
+            env)), "40001 40003 40004")
+    end
+    ctx = load({ known = {} }, { IsPlayerSpell = false, IsSpellKnown = function(id) return id < 503 end })
+    check("craft professions: IsSpellKnown counts too", names(ctx), "40001")
+
+    -- Four cooking recipes cached besides: one known may be an ordinary spell (Basic Campfire), two are proof.
+    p = { known = { [601] = true }, cooking = 4 }
+    ctx = load(p)
+    check("craft professions: 1 of 4 known is no proof and hides nothing", names(ctx) .. " " .. logs(ctx),
+        "40001 40003 40004 Cooking 1/4 untold, Enchanting 0/2 untold, Engineering 0/1 untold")
+    p.known[602] = true
+    ctx.fire("SPELLS_CHANGED")
+    check("craft professions: 2 of 4 known is proof and hides the others", names(ctx), "40004")
+    ctx = load({ known = p.known, cooking = 5 })
+    check("craft professions: 2 of 5 known, under half, is no proof", names(ctx), "40001 40003 40004")
+    ctx = load({ known = { [501] = true, [502] = true } })
+    ctx.addon.Store.Crafts = boom
+    check("craft professions: KnownProfessions never raises", (pcall(ctx.addon.Crafts.KnownProfessions)), true)
+end
+
+-- The Craft tab's empty line when every recipe that makes an item is hidden.
+do
+    local h = loadPanel()
+    h.making = { [40001] = { { recipe = 1, name = "Bomb", profession = "Engineering", yield = { min = 1, max = 1 },
+        reagents = { { item = 30001, count = 1 } } } } }
+    h.recipes = { 40001 }
+    h.price(30001, 100)
+    h.price(40001, 1000)
+    local known = { Enchanting = true }
+    h.ctx.addon.Crafts.KnownProfessions = function() return known end
+    h.open()
+    h.click(h.panel.tabs.craft)
+    check("craft professions: all hidden asks for the profession windows", h.rows() .. h.panel.summary.text,
+        "Open each profession window once to read your recipes")
+    known = { Engineering = true }
+    h.update()
+    check("craft professions: the open tab follows a change", h.rows(), "Bomb +8s 50c")
+end
+
 -- Item info, prices and further pages that arrive late.
 do
     local h = loadPanel()

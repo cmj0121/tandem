@@ -536,6 +536,9 @@ most. Hover a row for the prices behind the profit and, for gear, the expected m
 - The profit of `Disenchant` and `Craft` is after the AH's 5% cut. `Craft` works out the sale price as for a
   [material](#disenchant-value), and takes what the reagents cost now as the cost. A recipe that makes a varying number
   of items is left out.
+- `Craft` leaves out the recipes of a profession you no longer have, one none of whose recipes the client counts among
+  your spells. They stay saved, and opening that profession's window lists them again. Until the client counts
+  at least two recipes of one profession, and at least half of those saved, among your spells, every recipe is listed.
 - A grey row rests on an [uncertain price](#disenchant-value). A grey row whose profit ends in `?` misses a price,
   so its profit is not certain; these stand below the others. A `~` before a craft's profit means the number it makes
   is unknown and counts as one.

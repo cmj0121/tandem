@@ -7,6 +7,8 @@ local _, ns = ...
 -- WATCH seconds of a player cast out of combat with no loot, mail, trade, merchant, quest or bank window open (nor a
 -- quest turned in); at most MAX_PAIRS are kept, the least recently made dropped first. Only the open profession window
 -- removes a recipe from the cache: one it reads back unlearned, or one missing from its profession's list.
+-- KnownProfessions tells which cached professions the character still has, for the auction panel's Craft tab to hide
+-- the others; it never touches the cache.
 -- Pairs, recipes, made times and the pick are saved per character through Store (in memory only while the character
 -- is unknown).
 -- Reads only: it never opens a profession window; TryCraft crafts only in a window the player opened. Its debug lines,
@@ -88,6 +90,11 @@ local logged = 0
 -- until the next build.
 local index
 local live = {}
+-- The professions whose window listed a learned recipe this session, by name; what KnownProfessions last found, its
+-- signature and log line, and whether it has to be worked out again.
+local proven = {}
+local professions, professionsSig, professionsLine
+local professionsStale = true
 
 -- Crafts.Log(what): while debugging, appends one line (time, combat, what) to TandemDebug.crafts, keeping the last
 -- LOG_LIMIT and at most LOG_LIMIT a session.
@@ -157,12 +164,75 @@ local function state()
         end
         mem = saved
         index = nil
+        professionsStale = true
     end
     return mem, loadedKey
 end
 
 local function isKnown(spell)
     return call(_G.IsPlayerSpell, spell) == true or call(_G.IsSpellKnown, spell) == true
+end
+
+-- Works out professions from the cached recipes: a learned recipe is a player spell, so a profession none of whose
+-- recipes is known as one is not the character's, unless its window proved it. The client counts as answering for
+-- recipes only once a profession has at least 2 of them known and at least half of its cached ones: a single one may be
+-- an ordinary spell too (Basic Campfire). Until then nothing is told. The table is replaced only when what it says
+-- changes.
+local function readProfessions(recipes)
+    local counts, names, answers = {}, {}, false
+    for recipe, r in pairs(recipes) do
+        local name = r.profession
+        if name then
+            if not counts[name] then
+                counts[name] = { known = 0, cached = 0 }
+                names[#names + 1] = name
+            end
+            counts[name].cached = counts[name].cached + 1
+            counts[name].known = counts[name].known + (isKnown(recipe) and 1 or 0)
+        end
+    end
+    for _, n in pairs(counts) do
+        answers = answers or n.known >= 2 and n.known * 2 >= n.cached
+    end
+    table.sort(names)
+    local out, has, parts = {}, {}, {}
+    for i, name in ipairs(names) do
+        local n = counts[name]
+        local verdict = not answers and "untold" or n.known > 0 and "listed" or proven[name] and "listed (window)"
+            or "hidden"
+        if verdict ~= "hidden" then
+            out[name] = true
+            has[#has + 1] = name
+        end
+        parts[i] = ("%s %d/%d %s"):format(name, n.known, n.cached, verdict)
+    end
+    local sig = answers and table.concat(has, "|") or nil
+    if sig ~= professionsSig then
+        professions, professionsSig = answers and out or nil, sig
+    end
+    local line = table.concat(parts, ", ")
+    if line ~= (professionsLine or "") then
+        professionsLine = line
+        log("professions " .. line)
+    end
+end
+
+-- Crafts.KnownProfessions() -> { [name] = true }|nil: the cached professions the character has; nil when the client
+-- does not tell. The same table is returned until what it says changes: do not change it. Never raises.
+function Crafts.KnownProfessions()
+    local ok = pcall(function()
+        local recipes = state().recipes
+        if professionsStale then
+            professionsStale = false
+            readProfessions(recipes)
+        end
+    end)
+    return ok and professions or nil
+end
+
+local function refreshProfessions()
+    professionsStale = true
+    Crafts.KnownProfessions()
 end
 
 local function spellInfo(spell)
@@ -656,6 +726,9 @@ function Crafts.ReadRecipes()
             local line = Safe((select(2, call(ui.GetTradeSkillLineForRecipe, recipe))))
             -- The recipe's own line first: while a window switches, the base info may still name the old profession.
             local profession = isText(line) and line or prof
+            if isText(profession) then
+                proven[profession] = true
+            end
             local schematic = call(ui.GetRecipeSchematic, recipe, false)
             if not shaped then
                 shaped = true
@@ -701,6 +774,7 @@ function Crafts.ReadRecipes()
     end
     log(("recipes %s: %d ids, %d learned, %d changed, %d slots, %d reagents"):format(tostring(prof), #ids, learned,
         changed, slots, kept))
+    refreshProfessions()
     if changed > 0 then
         notify()
     end
@@ -863,8 +937,9 @@ function Crafts.TryCraft(entry)
 end
 
 -- Crafts.OnSpellsChanged(): SPELLS_CHANGED, LEARNED_SPELL_IN_TAB and the like; a rank learned or
--- unlearned may change the list.
+-- unlearned may change the list, a profession learned or dropped the known ones.
 function Crafts.OnSpellsChanged()
+    refreshProfessions()
     notify()
 end
 
@@ -925,5 +1000,6 @@ function Crafts.OnLogin()
         Crafts.OnEvent(event, ...)
     end)
     log("login rejected=" .. (#rejected > 0 and table.concat(rejected, ",") or "none"))
+    refreshProfessions()
     notify()
 end
