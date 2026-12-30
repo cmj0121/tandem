@@ -110,8 +110,8 @@ Probe: LootFrame.ScrollBox missing
 一個就夠了。功能有 `Item tooltip`、`Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、
 `Trainer record`、`Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、
 `Fishing macro`、`Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、
-`Map info`、`Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices` 與
-`Incoming alert`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按
+`Map info`、`Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices`、
+`Incoming alert` 與 `Battleground tracker`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按
 鈕仍可使用，只是它們的清單只能在戰鬥外開啟與選擇。
 `Upgrade borders` 需要 `Upgrade alert` 的 API 以及預設背包按鈕 `ContainerFrame1Item1` 或
 `ContainerFrameCombinedBags`。物品屬性是從提示框讀取的，因此沒有 `Stat search` 時不會判斷任何物品。
@@ -421,6 +421,11 @@ Gank-Far  盜賊 60  x2  2026-11-18 21:04  暮色森林
 
 自己的聊天視窗出現 `Tandem：無法送出警報` 時，表示用戶端沒有提供地點名稱，隊友沒有收到這則警報。請自己打字警告隊友。英文
 用戶端顯示為 `Tandem: the alert could not be sent`。尚未在遊戲中驗證。
+
+## 戰場任務清單
+
+進入戰場時，Tandem 會把任務清單收合成只剩標題，離開後再展開。你自己展開後，它會保持展開直到下一場戰場；原本就收合的清單則
+維持原樣。戰鬥中會等到戰鬥結束才變更。尚未在遊戲中驗證。
 
 ## 拍賣價格
 
@@ -1026,12 +1031,12 @@ Schema 8 會在第一次載入時，把每個角色的項目從 `Name-Realm` 改
 物品提示框、任務獎勵建議、升級提醒與升級邊框，以及快捷列邊框，都使用尚未在 Forever 上驗證的 API。執行一次
 `/tandem check` 就能知道用戶端有哪些：
 
-1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十八行，分別是 `Item tooltip`、
+1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十九行，分別是 `Item tooltip`、
    `Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、`Trainer record`、
    `Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、`Fishing macro`、
    `Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、`Map info`、
-   `Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices` 與
-   `Incoming alert`，每行後面接著 `ok` 或 `missing` 以及它的 API。
+   `Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices`、
+   `Incoming alert` 與 `Battleground tracker`，每行後面接著 `ok` 或 `missing` 以及它的 API。
    之後是二十行 `Probe:`，各為 `present` 或 `missing`。
 2. 交一個可以選擇獎勵的任務，在獎勵視窗開著時再執行一次 `/tandem check`。記下 `Quest reward pick` 這行現在是否找到
    `QuestInfoRewardsFrame.RewardButtons`、`QuestInfoRewardsFrameQuestInfoItem1` 或 `QuestRewardItem1`：獎勵按鈕

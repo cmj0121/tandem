@@ -1421,7 +1421,7 @@ local function checkAPIs()
         GetCVar = fn, SetCVar = fn, UnitHealth = fn, UnitHealthMax = fn, UnitPowerType = fn, UnitPowerMax = fn,
         WorldMapFrame = { GetCanvas = fn, GetMapID = fn, OnMapChanged = fn }, hooksecurefunc = fn,
         C_Timer = { NewTicker = fn, After = fn },
-        IsInInstance = fn, SendChatMessage = fn, GetSubZoneText = fn,
+        IsInInstance = fn, GetSubZoneText = fn, ObjectiveTracker_Collapse = fn,
     }
 end
 
@@ -1451,7 +1451,7 @@ do
     local byName, out = runCheck(addon, printed)
     check("check: header", out[1], "Tandem API check:")
     check("check: one line per feature and probe", #out, 1 + #addon.Check.FEATURES + #addon.Check.PROBES)
-    check("check: twenty-eight features", #addon.Check.FEATURES, 28)
+    check("check: twenty-nine features", #addon.Check.FEATURES, 29)
     check("check: twenty probes", #addon.Check.PROBES, 20)
     check("check: tooltip missing without the API", byName["Item tooltip"],
         "Item tooltip: missing (TooltipDataProcessor.AddTooltipPostCall missing, Enum.TooltipDataType.Item missing)")
@@ -1463,7 +1463,7 @@ do
         "Talent spec", "Trainer record", "Action bar borders", "Upgrade borders", "Layout", "XP bar", "Bag button",
         "Fishing rod", "Fishing macro", "Class macro button", "Class macros", "Craft button", "Mute button",
         "Role button", "Map info", "Weapon procs", "Eat button", "Book pins", "Book alert", "Item ready alert",
-        "Auction prices", "Incoming alert" }) do
+        "Auction prices", "Incoming alert", "Battleground tracker" }) do
         check(("check: %s line present"):format(name), byName[name] ~= nil, true)
         check(("check: %s missing under bare stubs"):format(name),
             byName[name] and byName[name]:match("^[^:]*: (%a+)"), "missing")
@@ -1525,7 +1525,7 @@ do
         count = count + 1
         check(("check: Ready(%q) with every API"):format(name), addon.Check.Ready(name), true)
     end
-    check("check: kept code gates on twenty-six features", count, 26)
+    check("check: kept code gates on twenty-seven features", count, 27)
     check("check: an unknown feature is never ready", addon.Check.Ready("Map pins"), false)
 end
 
@@ -20320,6 +20320,73 @@ do
     s.move("")
     check("zhTW incoming: failure line", s.click(5), "|Tandem：無法送出警報")
     check("zhTW incoming: feature name", s.addon.L["Incoming alert"], "來襲警報")
+end
+
+-- The quest tracker: collapsed once per battleground visit, expanded on leaving when Tandem collapsed it.
+
+do
+    local function loadTracker(old)
+        local s = { kind = "none", collapsed = false, calls = 0 }
+        local function set(on)
+            if s.raises then
+                error("refused")
+            end
+            s.collapsed, s.calls = on, s.calls + 1
+        end
+        local env = {
+            IsInInstance = function() return s.kind ~= "none", s.kind end,
+            InCombatLockdown = function() return s.combat == true end,
+        }
+        if old then
+            env.ObjectiveTrackerFrame = setmetatable({}, { __index = function(_, k)
+                return k == "collapsed" and s.collapsed or nil
+            end })
+            env.ObjectiveTracker_Collapse = function() set(true) end
+            env.ObjectiveTracker_Expand = function() set(false) end
+        elseif old == nil then
+            env.ObjectiveTrackerFrame = { SetCollapsed = function(_, on) set(on) end,
+                IsCollapsed = function() return s.collapsed end }
+        end
+        local addon, _, _, _, fire = loadAddon("enUS", { env = env })
+        s.addon = addon
+        -- Goes to an instance kind and returns whether the tracker is collapsed, then the calls made so far.
+        function s.go(kind, event)
+            s.kind = kind
+            fire(event or "PLAYER_ENTERING_WORLD")
+            return tostring(s.collapsed) .. " " .. s.calls
+        end
+        return s
+    end
+    for name, old in pairs({ container = "new", ["global functions"] = "old" }) do
+        local s = loadTracker(old == "old" or nil)
+        check("tracker: untouched outside, " .. name, s.go("none"), "false 0")
+        check("tracker: entering a battleground collapses it, " .. name, s.go("pvp"), "true 1")
+        check("tracker: leaving expands it, " .. name, s.go("none"), "false 2")
+    end
+    local s = loadTracker()
+    s.go("pvp")
+    s.collapsed = false
+    check("tracker: one the player expanded stays open", s.go("pvp", "ZONE_CHANGED"), "false 1")
+    check("tracker: and leaving does nothing", s.go("none"), "false 1")
+    check("tracker: the next battleground collapses it again", s.go("pvp"), "true 2")
+    s = loadTracker()
+    s.collapsed = true
+    check("tracker: one already collapsed is left alone", s.go("pvp") .. " " .. s.go("none"), "true 0 true 0")
+    s = loadTracker()
+    s.combat = true
+    check("tracker: entering in combat waits", s.go("pvp"), "false 0")
+    s.combat = false
+    check("tracker: combat end collapses it", s.go("pvp", "PLAYER_REGEN_ENABLED"), "true 1")
+    s = loadTracker()
+    s.raises = true
+    check("tracker: a refused call raises nothing", s.go("pvp"), "false 0")
+    s.raises = false
+    check("tracker: and is tried again", s.go("pvp", "ZONE_CHANGED"), "true 1")
+    for _, kind in ipairs({ "arena", "party", "raid" }) do
+        check("tracker: untouched in " .. kind, loadTracker().go(kind), "false 0")
+    end
+    s = loadTracker(false)
+    check("tracker: no tracker API, no error", s.go("pvp"), "false 0")
 end
 
 if failures > 0 then

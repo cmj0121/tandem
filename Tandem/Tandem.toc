@@ -72,6 +72,7 @@ ItemBorders.lua
 StatSearch.lua
 Food.lua
 Incoming.lua
+Tracker.lua
 Commands.lua
 Tooltip.lua
 Tandem.lua

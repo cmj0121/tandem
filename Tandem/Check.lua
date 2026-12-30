@@ -128,6 +128,11 @@ Check.FEATURES = {
         { "IsInInstance" }, { "InCombatLockdown" },
         { "GetSubZoneText", "GetMinimapZoneText", "GetZoneText" },
     } },
+    -- The quest tracker collapsed in a battleground.
+    { name = "Battleground tracker", needs = {
+        { "IsInInstance" }, { "InCombatLockdown" },
+        { "ObjectiveTrackerFrame.SetCollapsed", "ObjectiveTracker_Collapse" },
+    } },
 }
 
 -- Client paths /tandem check reports for in-game diagnosis; they gate nothing.

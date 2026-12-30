@@ -37,11 +37,6 @@ local buttons = {}
 -- The place the macros name, or nil when there is none.
 local macroPlace
 
-local function inBattleground()
-    local _, kind = call(_G.IsInInstance)
-    return kind == "pvp"
-end
-
 local function inCombat()
     return call(_G.InCombatLockdown) == true
 end
@@ -123,7 +118,7 @@ end
 -- elsewhere. In combat it only refreshes the line above the row. Runs at login, on each zone or subzone change and when
 -- combat ends.
 function Incoming.Update()
-    local active = inBattleground() and ns.Check.Ready("Incoming alert")
+    local active = ns.Store.InBattleground() and ns.Check.Ready("Incoming alert")
     if inCombat() then
         if frame and active then
             showPlace(location())

@@ -259,6 +259,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
             end
             ns.BookAlert.Update()
             ns.Incoming.Update()
+            ns.Tracker.Update()
         end
         if event == "PLAYER_LEVEL_UP" then
             ns.XPBar.Update(...)
@@ -292,6 +293,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.BookAlert.OnCombatEnd()
         ns.ItemReady.OnCombatEnd()
         ns.Incoming.Update()
+        ns.Tracker.Update()
     elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE"
         or event == "CHARACTER_POINTS_CHANGED" then
         -- Talents changed: the C_Traits tab is walked again and the upgrade verdicts judged again (D4). Which event
@@ -321,6 +323,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.MapInfo.Update()
         ns.BookAlert.Update()
         ns.Incoming.Update()
+        ns.Tracker.Update()
     elseif event == "TIME_PLAYED_MSG" then
         ns.MapInfo.OnTimePlayed(...)
     elseif event == "UNIT_AURA" or event == "GROUP_ROSTER_UPDATE" then

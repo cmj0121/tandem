@@ -118,8 +118,9 @@ either of two APIs will do, both are listed and one found is enough. The feature
 `Quest reward pick`, `Upgrade alert`, `Item stats`, `Stat search`, `Talent spec`, `Trainer record`,
 `Action bar borders`, `Upgrade borders`, `Layout`, `XP bar`, `Bag button`, `Fishing rod`, `Fishing macro`,
 `Class macro button`, `Class macros`, `Craft button`, `Cure macro`, `Mute button`, `Role button`, `Map info`,
-`Weapon procs`, `Eat button`, `Book pins`, `Book alert`, `Item ready alert`, `Auction prices` and
-`Incoming alert`. A feature whose API is missing stays off instead of raising an error. Without `Class macros` the
+`Weapon procs`, `Eat button`, `Book pins`, `Book alert`, `Item ready alert`, `Auction prices`,
+`Incoming alert` and `Battleground tracker`. A feature whose API is missing stays off instead of
+raising an error. Without `Class macros` the
 [class macro button](#bag-row) and the craft button still work, but their lists open and pick only out of combat.
 `Upgrade borders` needs the `Upgrade alert` APIs and the default bag buttons, `ContainerFrame1Item1` or
 `ContainerFrameCombinedBags`. Item stats are read from the tooltip, so without `Stat search` no item is judged.
@@ -472,6 +473,12 @@ message, and nothing is sent without a click.
 
 `Tandem: the alert could not be sent` in your own chat window means the client gave no name for the place, and your team
 did not get that alert. Type the warning yourself. Not yet verified in game.
+
+## Battleground quest tracker
+
+On entering a battleground Tandem collapses the quest tracker to its header, and expands it again when you leave. Expand
+it yourself and it stays open until the next battleground; one you had already collapsed is left as it is. In combat
+the change waits for the fight to end. Not yet verified in game.
 
 ## Auction prices
 
@@ -1215,12 +1222,12 @@ If the line is missing, check that the addon is enabled and that no Lua error wa
 The tooltip, the quest reward pick, the upgrade alert and borders and the action bar borders use APIs that are not
 verified on Forever. One pass of `/tandem check` tells which of them the client has:
 
-1. Out of combat, run `/tandem check`. Chat shows `Tandem API check:` and twenty-eight lines, one each for
+1. Out of combat, run `/tandem check`. Chat shows `Tandem API check:` and twenty-nine lines, one each for
    `Item tooltip`, `Quest reward pick`, `Upgrade alert`, `Item stats`, `Stat search`, `Talent spec`, `Trainer record`,
    `Action bar borders`, `Upgrade borders`, `Layout`, `XP bar`, `Bag button`, `Fishing rod`, `Fishing macro`,
    `Class macro button`, `Class macros`, `Craft button`, `Cure macro`, `Mute button`, `Role button`, `Map info`,
-   `Weapon procs`, `Eat button`, `Book pins`, `Book alert`, `Item ready alert`, `Auction prices` and
-   `Incoming alert`, each followed by `ok` or `missing` and its APIs.
+   `Weapon procs`, `Eat button`, `Book pins`, `Book alert`, `Item ready alert`, `Auction prices`,
+   `Incoming alert` and `Battleground tracker`, each followed by `ok` or `missing` and its APIs.
    Twenty `Probe:` lines follow, each `present` or `missing`.
 2. Hand in a quest that offers a choice of rewards and, with the reward window open, run `/tandem check` again. Note
    whether the `Quest reward pick` line now finds `QuestInfoRewardsFrame.RewardButtons`,
