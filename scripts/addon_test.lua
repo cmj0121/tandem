@@ -1421,7 +1421,7 @@ local function checkAPIs()
         GetCVar = fn, SetCVar = fn, UnitHealth = fn, UnitHealthMax = fn, UnitPowerType = fn, UnitPowerMax = fn,
         WorldMapFrame = { GetCanvas = fn, GetMapID = fn, OnMapChanged = fn }, hooksecurefunc = fn,
         C_Timer = { NewTicker = fn, After = fn },
-        IsInInstance = fn, GetSubZoneText = fn, ObjectiveTracker_Collapse = fn,
+        IsInInstance = fn, GetSubZoneText = fn, QuestObjectiveTracker = { SetAlpha = fn },
     }
 end
 
@@ -20159,7 +20159,7 @@ do
     check("zhTW auction panel: no text is left in English", table.concat(missing, " | "), "")
 end
 
--- The incoming alert: five secure buttons in a battleground, each running one raid chat macro.
+-- The incoming alert: five secure buttons in a battleground, each running one instance chat macro.
 
 do
     local SECRET = secret()
@@ -20264,24 +20264,25 @@ do
         "true 0")
     for i, want in ipairs({ "1 attacker coming in Stables", "2 attacker coming in Stables",
         "3 attacker coming in Stables", "4+ attacker coming in Stables", "Stables is safe" }) do
-        check("incoming: button " .. i .. " runs one raid macro", s.click(i), "/raid !! " .. want .. "!!|")
+        check("incoming: button " .. i .. " runs one instance macro", s.click(i), "/instance !! " .. want .. "!!|")
     end
     check("incoming: the line above names the place", s.place(), "Stables white")
     s.move("")
-    check("incoming: an empty subzone falls back to the minimap text", s.click(5), "/raid !! Minimap place is safe!!|")
+    check("incoming: an empty subzone falls back to the minimap text", s.click(5),
+        "/instance !! Minimap place is safe!!|")
     s.minimap = SECRET
     s.move("")
-    check("incoming: a secret minimap text falls back to the zone", s.click(5), "/raid !! Arathi Basin is safe!!|")
+    check("incoming: a secret minimap text falls back to the zone", s.click(5), "/instance !! Arathi Basin is safe!!|")
     s.zone = ""
     s.move("")
     check("incoming: no place sends nothing and says so", s.click(1), FAILED)
     check("incoming: no place shows a question mark", s.place(), "? white")
     s.move("Farm")
-    check("incoming: the macros follow the subzone", s.click(5), "/raid !! Farm is safe!!|")
+    check("incoming: the macros follow the subzone", s.click(5), "/instance !! Farm is safe!!|")
 
     s.combat = true
     s.move("Stables")
-    check("incoming: moving in combat keeps the macros' place", s.click(1), "/raid !! 1 attacker coming in Farm!!|")
+    check("incoming: moving in combat keeps the macros' place", s.click(1), "/instance !! 1 attacker coming in Farm!!|")
     check("incoming: and marks it in gold", s.place(), "Farm gold")
     s.move("Farm")
     check("incoming: moving back in combat clears the mark", s.place(), "Farm white")
@@ -20289,7 +20290,7 @@ do
     s.combat = false
     s.fire("PLAYER_REGEN_ENABLED")
     check("incoming: combat end catches up", s.click(1) .. s.place(),
-        "/raid !! 1 attacker coming in Stables!!|Stables white")
+        "/instance !! 1 attacker coming in Stables!!|Stables white")
 
     s.kind = "none"
     s.fire("ZONE_CHANGED_NEW_AREA")
@@ -20304,89 +20305,87 @@ do
         s.fire("PLAYER_ENTERING_WORLD")
         check("incoming: no row in " .. kind, s.row(), nil)
     end
-    s = loadIncoming(nil, { SLASH_RAID1 = "/團隊" })
+    s = loadIncoming(nil, { SLASH_INSTANCE_CHAT1 = "/副本" })
     s.fire("ADDON_LOADED", "Tandem")
     s.fire("PLAYER_LOGIN")
-    check("incoming: a login in a battleground shows it, with the client's own raid command", s.click(3),
-        "/團隊 !! 3 attacker coming in Stables!!|")
+    check("incoming: a login in a battleground shows it, with the client's own instance command", s.click(3),
+        "/副本 !! 3 attacker coming in Stables!!|")
 
     s = loadIncoming("zhTW")
     s.sub = "獸欄"
     s.fire("PLAYER_ENTERING_WORLD")
     check("zhTW incoming: labels", s.buttons()[4].label.text .. " " .. s.buttons()[5].label.text, "更多 安全")
-    check("zhTW incoming: attackers", s.click(4), "/raid !! 4+ 名敵人來襲：獸欄!!|")
-    check("zhTW incoming: safe", s.click(5), "/raid !! 獸欄 安全!!|")
+    check("zhTW incoming: attackers", s.click(4), "/instance !! 4+ 名敵人來襲：獸欄!!|")
+    check("zhTW incoming: safe", s.click(5), "/instance !! 獸欄 安全!!|")
     s.minimap, s.zone = "", ""
     s.move("")
     check("zhTW incoming: failure line", s.click(5), "|Tandem：無法送出警報")
     check("zhTW incoming: feature name", s.addon.L["Incoming alert"], "來襲警報")
 end
 
--- The quest tracker: collapsed once per battleground visit, expanded on leaving when Tandem collapsed it.
+-- The quest tracker: its lists fade in a battleground and come back on leaving, through alpha and mouse alone.
 
 do
-    local function loadTracker(old)
-        local s = { kind = "none", collapsed = false, calls = 0 }
-        local function set(on)
-            if s.raises then
-                error("refused")
+    -- A frame that only takes alpha and mouse calls.
+    local function part(alpha, mouse, children)
+        local f = { alpha = alpha, mouse = mouse }
+        function f.GetAlpha() return f.alpha end
+        function f.SetAlpha(_, v) f.alpha = v end
+        function f.IsMouseEnabled() return f.mouse end
+        function f.EnableMouse(_, v) f.mouse = v end
+        function f.GetChildren()
+            if children then
+                return children[1], children[2]
             end
-            s.collapsed, s.calls = on, s.calls + 1
         end
+        return f
+    end
+    local function loadTracker(missing)
+        local s = { kind = "none", lines = {} }
+        s.item = part(1, true)
+        s.lines[1] = part(1, true, { s.item })
+        s.quests, s.scenario = part(0.8, false, s.lines), part(1, true)
         local env = {
             IsInInstance = function() return s.kind ~= "none", s.kind end,
             InCombatLockdown = function() return s.combat == true end,
+            ObjectiveTrackerFrame = { SetCollapsed = function() s.tainted = true end },
+            ScenarioObjectiveTracker = s.scenario,
+            QuestObjectiveTracker = not missing and s.quests or nil,
         }
-        if old then
-            env.ObjectiveTrackerFrame = setmetatable({}, { __index = function(_, k)
-                return k == "collapsed" and s.collapsed or nil
-            end })
-            env.ObjectiveTracker_Collapse = function() set(true) end
-            env.ObjectiveTracker_Expand = function() set(false) end
-        elseif old == nil then
-            env.ObjectiveTrackerFrame = { SetCollapsed = function(_, on) set(on) end,
-                IsCollapsed = function() return s.collapsed end }
-        end
-        local addon, _, _, _, fire = loadAddon("enUS", { env = env })
-        s.addon = addon
-        -- Goes to an instance kind and returns whether the tracker is collapsed, then the calls made so far.
+        local _, _, _, _, fire = loadAddon("enUS", { env = env })
+        -- Goes to an instance kind; returns the quest list's alpha and the mouse of it, its line and the line's item.
         function s.go(kind, event)
             s.kind = kind
             fire(event or "PLAYER_ENTERING_WORLD")
-            return tostring(s.collapsed) .. " " .. s.calls
+            return ("%s %s %s %s"):format(s.quests.alpha, tostring(s.quests.mouse), tostring(s.lines[1].mouse),
+                tostring(s.item.mouse))
         end
         return s
     end
-    for name, old in pairs({ container = "new", ["global functions"] = "old" }) do
-        local s = loadTracker(old == "old" or nil)
-        check("tracker: untouched outside, " .. name, s.go("none"), "false 0")
-        check("tracker: entering a battleground collapses it, " .. name, s.go("pvp"), "true 1")
-        check("tracker: leaving expands it, " .. name, s.go("none"), "false 2")
-    end
+    local SHOWN, FADED = "0.8 false true true", "0 false false false"
     local s = loadTracker()
-    s.go("pvp")
-    s.collapsed = false
-    check("tracker: one the player expanded stays open", s.go("pvp", "ZONE_CHANGED"), "false 1")
-    check("tracker: and leaving does nothing", s.go("none"), "false 1")
-    check("tracker: the next battleground collapses it again", s.go("pvp"), "true 2")
-    s = loadTracker()
-    s.collapsed = true
-    check("tracker: one already collapsed is left alone", s.go("pvp") .. " " .. s.go("none"), "true 0 true 0")
+    check("tracker: untouched outside", s.go("none"), SHOWN)
+    check("tracker: a battleground fades the quests and their mouse", s.go("pvp"), FADED)
+    check("tracker: the scenario list stays", s.scenario.alpha .. " " .. tostring(s.scenario.mouse), "1 true")
+    s.lines[2] = part(1, true)
+    s.go("pvp", "ZONE_CHANGED")
+    check("tracker: a line added later lets clicks through", s.lines[2].mouse, false)
+    s.combat = true
+    check("tracker: leaving in combat waits", s.go("none"), FADED)
+    s.combat = false
+    check("tracker: combat end restores alpha and mouse", s.go("none", "PLAYER_REGEN_ENABLED"), SHOWN)
+    check("tracker: and the later line", s.lines[2].mouse, true)
+    check("tracker: the next battleground fades it again", s.go("pvp"), FADED)
+    check("tracker: the client's collapse call, which taints, is never used", s.tainted, nil)
     s = loadTracker()
     s.combat = true
-    check("tracker: entering in combat waits", s.go("pvp"), "false 0")
+    check("tracker: entering in combat waits", s.go("pvp"), SHOWN)
     s.combat = false
-    check("tracker: combat end collapses it", s.go("pvp", "PLAYER_REGEN_ENABLED"), "true 1")
-    s = loadTracker()
-    s.raises = true
-    check("tracker: a refused call raises nothing", s.go("pvp"), "false 0")
-    s.raises = false
-    check("tracker: and is tried again", s.go("pvp", "ZONE_CHANGED"), "true 1")
+    check("tracker: combat end fades it", s.go("pvp", "PLAYER_REGEN_ENABLED"), FADED)
     for _, kind in ipairs({ "arena", "party", "raid" }) do
-        check("tracker: untouched in " .. kind, loadTracker().go(kind), "false 0")
+        check("tracker: untouched in " .. kind, loadTracker().go(kind), SHOWN)
     end
-    s = loadTracker(false)
-    check("tracker: no tracker API, no error", s.go("pvp"), "false 0")
+    check("tracker: no quest list, no error", loadTracker(true).go("pvp"), SHOWN)
 end
 
 if failures > 0 then

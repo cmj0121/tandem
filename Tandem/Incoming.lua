@@ -1,12 +1,12 @@
 local _, ns = ...
 
 -- The incoming alert: a fixed row of five small buttons at the right edge of the screen, shown only in a battleground
--- (D1, D6). [1] [2] [3] [more] send "!! N attacker coming in XXX!!" and [safe] sends "!! XXX is safe!!" to the raid
--- chat, in the client's language (D2, D4, D7). The client locks addon chat for the whole battleground, so each button
--- is a secure one that runs a "/raid ..." macro. In combat the client lets no addon change a macro, or show or hide the
--- row: the macros keep the place read last out of combat, which the line above the row names, in gold once the player
--- has left it. The place is the subzone, else the minimap's zone text, else the zone (D3). Every read goes through
--- Store.Call, so a secret or raising one is read as absent.
+-- (D1, D6). [1] [2] [3] [more] send "!! N attacker coming in XXX!!" and [safe] sends "!! XXX is safe!!" to the
+-- instance chat, in the client's language (D2, D4, D7). The client locks addon chat for the whole battleground, so
+-- each button is a secure one that runs an "/instance ..." macro. In combat the client lets no addon change a macro,
+-- or show or hide the row: the macros keep the place read last out of combat, which the line above the row names, in
+-- gold once the player has left it. The place is the subzone, else the minimap's zone text, else the zone (D3). Every
+-- read goes through Store.Call, so a secret or raising one is read as absent.
 local Incoming = {}
 ns.Incoming = Incoming
 
@@ -56,7 +56,7 @@ local function macro(count, place)
     local L = ns.L
     local text = count == SAFE and L["!! %s is safe!!"]:format(place)
         or L["!! %s attacker coming in %s!!"]:format(count, place)
-    return (_G.SLASH_RAID1 or "/raid") .. " " .. text
+    return (_G.SLASH_INSTANCE_CHAT1 or "/instance") .. " " .. text
 end
 
 -- Runs after the macro on each click: says so when there was no place to name, and so no macro.

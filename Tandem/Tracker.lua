@@ -1,62 +1,59 @@
 local _, ns = ...
 
--- The quest tracker in a battleground: collapsed to its header on arrival, expanded again on leaving. It is collapsed
--- once per visit, so a player who expands it keeps it open, and one found collapsed is never touched. It goes through
--- the client's own collapse call and only out of combat, as the tracker holds secure quest item buttons.
+-- The quest tracker in a battleground: its quest lists fade out and let clicks through, leaving its header, and come
+-- back on leaving. The client's own collapse call is never used: called by an addon it taints the tracker, and the next
+-- Edit Mode update then raises on the auras the tracker reads. Alpha and mouse taint nothing. The scenario and widget
+-- lists stay, as they can show the battleground's own goals. Only out of combat, as the lists hold secure quest item
+-- buttons.
 local Tracker = {}
 ns.Tracker = Tracker
 
+local LISTS = { "QuestObjectiveTracker", "CampaignQuestObjectiveTracker", "AchievementObjectiveTracker",
+    "AdventureObjectiveTracker", "MonthlyActivitiesObjectiveTracker", "InitiativeTasksObjectiveTracker",
+    "ProfessionsRecipeTracker", "BonusObjectiveTracker", "WorldQuestObjectiveTracker" }
+
 local call = ns.Store.Call
--- Whether this battleground visit was handled, and whether Tandem collapsed the tracker in it.
-local visited, collapsed = false, false
+-- The faded lists: { frame, alpha, mouse, kids } by name, as they were before.
+local faded = {}
 
-local function log(what)
-    ns.Debug.LogTo("tracker", what, 20)
-end
-
--- Collapses or expands the tracker; returns whether the client took it.
-local function setCollapsed(on)
-    local tracker = _G.ObjectiveTrackerFrame
-    local ok, err
-    if type(tracker) == "table" and type(tracker.SetCollapsed) == "function" then
-        ok, err = pcall(tracker.SetCollapsed, tracker, on)
-    else
-        ok, err = pcall(on and _G.ObjectiveTracker_Collapse or _G.ObjectiveTracker_Expand)
-    end
-    log(("collapse %s: %s"):format(tostring(on), ok and "ok" or tostring(err)))
-    return ok
-end
-
-local function isCollapsed()
-    local tracker = _G.ObjectiveTrackerFrame
-    if type(tracker) ~= "table" then
-        return false
-    end
-    if type(tracker.IsCollapsed) == "function" then
-        return call(tracker.IsCollapsed, tracker) == true
-    end
-    return tracker.collapsed == true
-end
-
--- Runs on each loading screen, on a zone change and when combat ends; in combat it waits for that end. A call the
--- client refuses is tried again on the next run.
-function Tracker.Update()
-    if call(_G.InCombatLockdown) == true or not ns.Check.Ready("Battleground tracker") then
+local function fade(name)
+    local f = _G[name]
+    if type(f) ~= "table" or type(f.SetAlpha) ~= "function" then
         return
     end
-    if ns.Store.InBattleground() then
-        if visited then
-            return
-        end
-        if isCollapsed() then
-            visited = true
-        elseif setCollapsed(true) then
-            visited, collapsed = true, true
+    local was = faded[name]
+    if not was then
+        was = { frame = f, alpha = call(f.GetAlpha, f) or 1, mouse = call(f.IsMouseEnabled, f) == true, kids = {} }
+        faded[name] = was
+    end
+    pcall(f.SetAlpha, f, 0)
+    pcall(f.EnableMouse, f, false)
+    ns.Layout.MuteChildren(f, was.kids)
+end
+
+local function restore(name)
+    local was = faded[name]
+    pcall(was.frame.SetAlpha, was.frame, was.alpha)
+    pcall(was.frame.EnableMouse, was.frame, was.mouse)
+    for child, mouse in pairs(was.kids) do
+        pcall(child.EnableMouse, child, mouse)
+    end
+    faded[name] = nil
+end
+
+-- Runs on each loading screen, on a zone change and when combat ends; in combat it waits for that end. In a
+-- battleground each run fades again, for the lines the client added since.
+function Tracker.Update()
+    if call(_G.InCombatLockdown) == true then
+        return
+    end
+    if ns.Store.InBattleground() and ns.Check.Ready("Battleground tracker") then
+        for _, name in ipairs(LISTS) do
+            fade(name)
         end
     else
-        visited = false
-        if collapsed and (not isCollapsed() or setCollapsed(false)) then
-            collapsed = false
+        for name in pairs(faded) do
+            restore(name)
         end
     end
 end

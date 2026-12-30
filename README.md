@@ -466,7 +466,7 @@ button in combat, so during a fight the buttons keep the place where it began; t
 you have moved elsewhere, and is right again when the fight ends. Enter a battleground in combat and the row appears
 when the fight ends.
 
-Each click runs a `/raid` macro, as if you had typed it, because the client blocks addons from chatting on their own in a
+Each click runs an `/instance` macro, as if you had typed it, because the client blocks addons from chatting on their own in a
 battleground. The buttons, the message and the place name are in your client's language, so a Traditional Chinese client
 sends Chinese to the whole team; a language Tandem has no translation for gets the English text. Each click sends one
 message, and nothing is sent without a click.
@@ -476,9 +476,9 @@ did not get that alert. Type the warning yourself. Not yet verified in game.
 
 ## Battleground quest tracker
 
-On entering a battleground Tandem collapses the quest tracker to its header, and expands it again when you leave. Expand
-it yourself and it stays open until the next battleground; one you had already collapsed is left as it is. In combat
-the change waits for the fight to end. Not yet verified in game.
+In a battleground Tandem hides the lists in the quest tracker and lets clicks through them, leaving only its header, and
+brings them back when you leave. A battleground's own objectives stay. In combat the change waits for the fight to end.
+Not yet verified in game.
 
 ## Auction prices
 

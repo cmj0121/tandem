@@ -128,10 +128,10 @@ Check.FEATURES = {
         { "IsInInstance" }, { "InCombatLockdown" },
         { "GetSubZoneText", "GetMinimapZoneText", "GetZoneText" },
     } },
-    -- The quest tracker collapsed in a battleground.
+    -- The quest tracker faded in a battleground.
     { name = "Battleground tracker", needs = {
         { "IsInInstance" }, { "InCombatLockdown" },
-        { "ObjectiveTrackerFrame.SetCollapsed", "ObjectiveTracker_Collapse" },
+        { "QuestObjectiveTracker.SetAlpha" },
     } },
 }
 
