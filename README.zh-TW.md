@@ -420,7 +420,7 @@ Gank-Far  盜賊 60  x2  2026-11-18 21:04  暮色森林
 按就不會送出任何訊息。
 
 自己的聊天視窗出現 `Tandem：無法送出警報` 時，表示用戶端沒有提供地點名稱，隊友沒有收到這則警報。請自己打字警告隊友。英文
-用戶端顯示為 `Tandem: the alert could not be sent`。尚未在遊戲中驗證。
+用戶端顯示為 `Tandem: the alert could not be sent`。
 
 ## 戰場任務清單
 
