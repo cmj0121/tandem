@@ -11,10 +11,11 @@ Tandem 是一個 World of Warcraft addon，會在物品勝過你身上的裝備�
 費後的淨利，以及拆解一件裝備值多少，拍賣場視窗旁的面板則列出有利潤的裝備、配方與掛單。Tandem 也會標出最佳的任務獎勵選
 擇，並標示快捷列上等級過時的法術。在你要求時，它會以快捷列為中心重新排列畫面，加上經驗條、背包圖示列、製造按鈕、靜音按
 鈕、飲食按鈕、地圖資訊，薩滿還有武器附魔觸發率。它會在世界地圖上標出你的等級能拿的 WoW Forever 圖書館書籍，經過時在聊天
-視窗提醒你；背包中長冷卻的物品可以再次使用時，它也會告訴你。它只提供建議，絕不會替玩家執行任何動作，唯一的例外是：在舊式
-拍賣場列表上，點擊面板中 `賣店套利` 的列會買下該掛單。除了你自己的屬性權重、職業訓練師教授的內容、介面配置的狀態與模式、
-你選的職業巨集、製造按鈕能製造的物品與你的選擇、已學配方與其材料、武器附魔的觸發計數、背包物品長冷卻的結束時間、讀到的拍
-賣與商店價格，以及書籍提示是否開啟之外，不儲存任何資料。
+視窗提醒你；背包中長冷卻的物品可以再次使用時，它也會告訴你。在戰場中，按一下就能通知隊友有幾名敵人來襲、在哪裡。它只提供
+建議，絕不會自行執行任何動作：按鈕只在你使用時才有作用。有兩種點擊要留意：在舊式拍賣場列表上，點擊面板中 `賣店套利` 的列
+會買下該掛單；在戰場中，點擊[來襲警報](#來襲警報)的按鈕會送出一則聊天訊息給隊友。除了你自己的屬性權重、職業訓練師教授的
+內容、介面配置的狀態與模式、你選的職業巨集、製造按鈕能製造的物品與你的選擇、已學配方與其材料、武器附魔的觸發計數、背包物
+品長冷卻的結束時間、讀到的拍賣與商店價格，以及書籍提示是否開啟之外，不儲存任何資料。
 
 ## 安裝
 
@@ -109,9 +110,9 @@ Probe: LootFrame.ScrollBox missing
 一個就夠了。功能有 `Item tooltip`、`Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、
 `Trainer record`、`Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、
 `Fishing macro`、`Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、
-`Map info`、`Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert` 與 `Auction prices`。缺少 API
-的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按鈕仍可使用，只是它們的清單
-只能在戰鬥外開啟與選擇。
+`Map info`、`Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices` 與
+`Incoming alert`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按
+鈕仍可使用，只是它們的清單只能在戰鬥外開啟與選擇。
 `Upgrade borders` 需要 `Upgrade alert` 的 API 以及預設背包按鈕 `ContainerFrame1Item1` 或
 `ContainerFrameCombinedBags`。物品屬性是從提示框讀取的，因此沒有 `Stat search` 時不會判斷任何物品。
 
@@ -400,6 +401,23 @@ Gank-Far  盜賊 60  x2  2026-11-18 21:04  暮色森林
 同一秒內冷卻結束的物品會合成一行，名字以逗號分隔。每個角色各自保存冷卻結束的時間，所以離線期間結束的冷卻會在下次
 登入後幾秒提醒。Tandem 在戰鬥外讀取冷卻，但已讀到的冷卻在戰鬥中也會準時提醒。只看背包 0 到 4：身上裝備的物品與銀行
 裡的物品不會追蹤，已離開背包的物品會直接捨棄而不提醒。爐石一小時的冷卻不夠長，不算在內。
+
+## 來襲警報
+
+只有在戰場中，畫面右側邊緣才會出現一排五個小按鈕，戰鬥中也能使用。按一下就會告訴隊友你所在的位置有什麼狀況：
+
+| 按鈕                  | 在鐵匠鋪按下時送出的訊息                |
+| --------------------- | --------------------------------------- |
+| `1`、`2`、`3`（紅色） | 按 `2` 送出 `!! 2 名敵人來襲：鐵匠鋪!!` |
+| `更多`（紅色）        | `!! 4+ 名敵人來襲：鐵匠鋪!!`            |
+| `安全`（綠色）        | `!! 鐵匠鋪 安全!!`                      |
+
+地點是按下當時你所在的子區域；用戶端沒有子區域名稱時改用區域名稱。訊息會送到副本（戰場）頻道；你不在副本隊伍中時則送到
+團隊頻道。按鈕、訊息與地名都使用你用戶端的語言，所以繁體中文用戶端會對全隊送出中文；Tandem 沒有翻譯的語言則使用英文
+訊息。每按一下送出一則訊息，沒有按就不會送出任何訊息。
+
+自己的聊天視窗出現 `Tandem：無法送出警報` 時，表示隊友沒有收到這則警報：用戶端鎖定了 addon 的聊天功能、拒絕了這則訊息，
+或沒有提供地點名稱。請自己打字警告隊友。英文用戶端顯示為 `Tandem: the alert could not be sent`。尚未在遊戲中驗證。
 
 ## 拍賣價格
 
@@ -1005,13 +1023,13 @@ Schema 8 會在第一次載入時，把每個角色的項目從 `Name-Realm` 改
 物品提示框、任務獎勵建議、升級提醒與升級邊框，以及快捷列邊框，都使用尚未在 Forever 上驗證的 API。執行一次
 `/tandem check` 就能知道用戶端有哪些：
 
-1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十七行，分別是 `Item tooltip`、
+1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十八行，分別是 `Item tooltip`、
    `Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、`Trainer record`、
    `Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、`Fishing macro`、
    `Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、`Map info`、
-   `Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert` 與 `Auction prices`，
-   每行後面接著 `ok`
-   或 `missing` 以及它的 API。之後是二十行 `Probe:`，各為 `present` 或 `missing`。
+   `Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices` 與
+   `Incoming alert`，每行後面接著 `ok` 或 `missing` 以及它的 API。
+   之後是二十行 `Probe:`，各為 `present` 或 `missing`。
 2. 交一個可以選擇獎勵的任務，在獎勵視窗開著時再執行一次 `/tandem check`。記下 `Quest reward pick` 這行現在是否找到
    `QuestInfoRewardsFrame.RewardButtons`、`QuestInfoRewardsFrameQuestInfoItem1` 或 `QuestRewardItem1`：獎勵按鈕
    可能要等視窗顯示過一次才會存在。
