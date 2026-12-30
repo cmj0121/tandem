@@ -110,8 +110,8 @@ Probe: LootFrame.ScrollBox missing
 一個就夠了。功能有 `Item tooltip`、`Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、
 `Trainer record`、`Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、
 `Fishing macro`、`Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、
-`Map info`、`Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices` 與
-`Incoming alert`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按
+`Map info`、`Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices`、
+`Incoming alert` 與 `Battleground tracker`。缺少 API 的功能會保持關閉，而不會引發錯誤。沒有 `Class macros` 時，[職業巨集按鈕](#背包圖示列)與製造按
 鈕仍可使用，只是它們的清單只能在戰鬥外開啟與選擇。
 `Upgrade borders` 需要 `Upgrade alert` 的 API 以及預設背包按鈕 `ContainerFrame1Item1` 或
 `ContainerFrameCombinedBags`。物品屬性是從提示框讀取的，因此沒有 `Stat search` 時不會判斷任何物品。
@@ -404,7 +404,7 @@ Gank-Far  盜賊 60  x2  2026-11-18 21:04  暮色森林
 
 ## 來襲警報
 
-只有在戰場中，畫面右側邊緣才會出現一排五個小按鈕，戰鬥中也能使用。按一下就會告訴隊友你所在的位置有什麼狀況：
+只有在戰場中，畫面右側邊緣才會出現一排五個小按鈕，戰鬥中也能使用。按一下就會告訴隊友按鈕上方顯示的地點有什麼狀況：
 
 | 按鈕                  | 在鐵匠鋪按下時送出的訊息                |
 | --------------------- | --------------------------------------- |
@@ -412,12 +412,20 @@ Gank-Far  盜賊 60  x2  2026-11-18 21:04  暮色森林
 | `更多`（紅色）        | `!! 4+ 名敵人來襲：鐵匠鋪!!`            |
 | `安全`（綠色）        | `!! 鐵匠鋪 安全!!`                      |
 
-地點是按下當時你所在的子區域；用戶端沒有子區域名稱時改用區域名稱。訊息會送到副本（戰場）頻道；你不在副本隊伍中時則送到
-團隊頻道。按鈕、訊息與地名都使用你用戶端的語言，所以繁體中文用戶端會對全隊送出中文；Tandem 沒有翻譯的語言則使用英文
-訊息。每按一下送出一則訊息，沒有按就不會送出任何訊息。
+地點是你所在的子區域；用戶端沒有子區域名稱時改用區域名稱。用戶端不允許 addon 在戰鬥中更改按鈕，所以戰鬥期間按鈕會保留開
+戰時的地點；你移動到別處後，按鈕上方的地名會變成金色，戰鬥結束後恢復正確。若在戰鬥中進入戰場，按鈕會在戰鬥結束後出現。
 
-自己的聊天視窗出現 `Tandem：無法送出警報` 時，表示隊友沒有收到這則警報：用戶端鎖定了 addon 的聊天功能、拒絕了這則訊息，
-或沒有提供地點名稱。請自己打字警告隊友。英文用戶端顯示為 `Tandem: the alert could not be sent`。尚未在遊戲中驗證。
+每按一下會執行一個 `/副本` 巨集，效果和你自己打字相同，因為用戶端在戰場中禁止 addon 自行發送聊天訊息。按鈕、訊息與地名都
+使用你用戶端的語言，所以繁體中文用戶端會對全隊送出中文；Tandem 沒有翻譯的語言則使用英文訊息。每按一下送出一則訊息，沒有
+按就不會送出任何訊息。
+
+自己的聊天視窗出現 `Tandem：無法送出警報` 時，表示用戶端沒有提供地點名稱，隊友沒有收到這則警報。請自己打字警告隊友。英文
+用戶端顯示為 `Tandem: the alert could not be sent`。尚未在遊戲中驗證。
+
+## 戰場任務清單
+
+在戰場中，Tandem 會隱藏任務清單的內容，滑鼠點擊也會穿過它，只留下標題，離開後恢復。戰場本身的目標仍會顯示。戰鬥中會等到
+戰鬥結束才變更。尚未在遊戲中驗證。
 
 ## 拍賣價格
 
@@ -1023,12 +1031,12 @@ Schema 8 會在第一次載入時，把每個角色的項目從 `Name-Realm` 改
 物品提示框、任務獎勵建議、升級提醒與升級邊框，以及快捷列邊框，都使用尚未在 Forever 上驗證的 API。執行一次
 `/tandem check` 就能知道用戶端有哪些：
 
-1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十八行，分別是 `Item tooltip`、
+1. 在戰鬥外執行 `/tandem check`。聊天視窗顯示 `Tandem API check:` 與二十九行，分別是 `Item tooltip`、
    `Quest reward pick`、`Upgrade alert`、`Item stats`、`Stat search`、`Talent spec`、`Trainer record`、
    `Action bar borders`、`Upgrade borders`、`Layout`、`XP bar`、`Bag button`、`Fishing rod`、`Fishing macro`、
    `Class macro button`、`Class macros`、`Craft button`、`Cure macro`、`Mute button`、`Role button`、`Map info`、
-   `Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices` 與
-   `Incoming alert`，每行後面接著 `ok` 或 `missing` 以及它的 API。
+   `Weapon procs`、`Eat button`、`Book pins`、`Book alert`、`Item ready alert`、`Auction prices`、
+   `Incoming alert` 與 `Battleground tracker`，每行後面接著 `ok` 或 `missing` 以及它的 API。
    之後是二十行 `Probe:`，各為 `present` 或 `missing`。
 2. 交一個可以選擇獎勵的任務，在獎勵視窗開著時再執行一次 `/tandem check`。記下 `Quest reward pick` 這行現在是否找到
    `QuestInfoRewardsFrame.RewardButtons`、`QuestInfoRewardsFrameQuestInfoItem1` 或 `QuestRewardItem1`：獎勵按鈕

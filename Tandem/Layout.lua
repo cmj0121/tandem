@@ -151,7 +151,7 @@ end
 -- Turns the mouse off on every child frame of f, at any depth: a faded frame's children (the bag bar's buttons) keep
 -- their own mouse and still catch clicks meant for what lies under them. kids maps each child turned off to its mouse
 -- state before the first fade, for unfadeOne.
-local function muteChildren(f, kids)
+function Layout.MuteChildren(f, kids)
     local list = { pcall(f.GetChildren, f) }
     if not list[1] then
         return
@@ -163,7 +163,7 @@ local function muteChildren(f, kids)
                 kids[child] = call(child.IsMouseEnabled, child) and true or false
             end
             pcall(child.EnableMouse, child, false)
-            muteChildren(child, kids)
+            Layout.MuteChildren(child, kids)
         end
     end
 end
@@ -177,7 +177,7 @@ local function fade()
             end
             pcall(f.SetAlpha, f, 0)
             pcall(f.EnableMouse, f, false)
-            muteChildren(f, faded[name].kids)
+            Layout.MuteChildren(f, faded[name].kids)
         end
     end
 end

@@ -1032,6 +1032,12 @@ function Store.Call(fn, ...)
     return safeCall(pcall(fn, ...))
 end
 
+-- Whether the player is in a battleground.
+function Store.InBattleground()
+    local _, kind = Store.Call(_G.IsInInstance)
+    return kind == "pvp"
+end
+
 -- Returns the named CVar's value through C_CVar where the client has it, else the global GetCVar.
 function Store.GetCVar(name)
     return (Store.Call(type(C_CVar) == "table" and C_CVar.GetCVar or GetCVar, name))

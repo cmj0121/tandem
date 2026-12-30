@@ -1421,7 +1421,7 @@ local function checkAPIs()
         GetCVar = fn, SetCVar = fn, UnitHealth = fn, UnitHealthMax = fn, UnitPowerType = fn, UnitPowerMax = fn,
         WorldMapFrame = { GetCanvas = fn, GetMapID = fn, OnMapChanged = fn }, hooksecurefunc = fn,
         C_Timer = { NewTicker = fn, After = fn },
-        IsInInstance = fn, SendChatMessage = fn, GetSubZoneText = fn,
+        IsInInstance = fn, GetSubZoneText = fn, QuestObjectiveTracker = { SetAlpha = fn },
     }
 end
 
@@ -1451,7 +1451,7 @@ do
     local byName, out = runCheck(addon, printed)
     check("check: header", out[1], "Tandem API check:")
     check("check: one line per feature and probe", #out, 1 + #addon.Check.FEATURES + #addon.Check.PROBES)
-    check("check: twenty-eight features", #addon.Check.FEATURES, 28)
+    check("check: twenty-nine features", #addon.Check.FEATURES, 29)
     check("check: twenty probes", #addon.Check.PROBES, 20)
     check("check: tooltip missing without the API", byName["Item tooltip"],
         "Item tooltip: missing (TooltipDataProcessor.AddTooltipPostCall missing, Enum.TooltipDataType.Item missing)")
@@ -1463,7 +1463,7 @@ do
         "Talent spec", "Trainer record", "Action bar borders", "Upgrade borders", "Layout", "XP bar", "Bag button",
         "Fishing rod", "Fishing macro", "Class macro button", "Class macros", "Craft button", "Mute button",
         "Role button", "Map info", "Weapon procs", "Eat button", "Book pins", "Book alert", "Item ready alert",
-        "Auction prices", "Incoming alert" }) do
+        "Auction prices", "Incoming alert", "Battleground tracker" }) do
         check(("check: %s line present"):format(name), byName[name] ~= nil, true)
         check(("check: %s missing under bare stubs"):format(name),
             byName[name] and byName[name]:match("^[^:]*: (%a+)"), "missing")
@@ -1525,7 +1525,7 @@ do
         count = count + 1
         check(("check: Ready(%q) with every API"):format(name), addon.Check.Ready(name), true)
     end
-    check("check: kept code gates on twenty-six features", count, 26)
+    check("check: kept code gates on twenty-seven features", count, 27)
     check("check: an unknown feature is never ready", addon.Check.Ready("Map pins"), false)
 end
 
@@ -20159,31 +20159,23 @@ do
     check("zhTW auction panel: no text is left in English", table.concat(missing, " | "), "")
 end
 
--- The incoming alert: five buttons in a battleground, each sending one line to its group chat.
+-- The incoming alert: five secure buttons in a battleground, each running one instance chat macro.
 
 do
     local SECRET = secret()
-    -- Loads the addon in a battleground; s holds the client's state and s.sent what was sent, as "channel: text".
+    -- Loads the addon in a battleground; s holds the client's state. As in the client, the row and its buttons raise on
+    -- a protected call in combat.
     local function loadIncoming(locale, extra)
-        local s = { kind = "pvp", group = true, sub = "Stables", minimap = "Minimap place", zone = "Arathi Basin",
-            sent = {} }
-        local function send(text, channel)
-            if s.raises then
-                error("blocked")
-            end
-            s.sent[#s.sent + 1] = channel .. ": " .. text
-        end
+        local s = { kind = "pvp", sub = "Stables", minimap = "Minimap place", zone = "Arathi Basin" }
         local env = {
             issecretvalue = function(v) return rawequal(v, SECRET) end,
             IsInInstance = function() return s.kind ~= "none", s.kind end,
-            IsInGroup = function(category) return category == 2 and s.group end,
             GetSubZoneText = function() return s.sub end,
             GetMinimapZoneText = function() return s.minimap end,
             GetZoneText = function() return s.zone end,
             InCombatLockdown = function() return s.combat == true end,
-            C_ChatInfo = { SendChatMessage = send, InChatMessagingLockdown = function() return s.lockdown end },
         }
-        for k, v in pairs(extra and extra(send) or {}) do
+        for k, v in pairs(extra or {}) do
             env[k] = v
         end
         local ui, printed = { widgets = {} }, {}
@@ -20191,7 +20183,19 @@ do
         env.UIParent = { name = "UIParent" }
         local addon, _, _, _, fire = loadAddon(locale or "enUS", { env = env,
             widgets = function(kind, name, parent, template)
-                return newWidget(ui, kind, name, parent, template)
+                local w = newWidget(ui, kind, name, parent, template)
+                if name == "TandemIncoming" or (parent and parent.name == "TandemIncoming") then
+                    for _, method in ipairs({ "SetAttribute", "Show", "Hide", "SetPoint", "SetSize" }) do
+                        local plain = w[method]
+                        w[method] = function(...)
+                            if s.combat then
+                                error("protected in combat: " .. method)
+                            end
+                            return plain(...)
+                        end
+                    end
+                end
+                return w
             end })
         s.fire, s.addon = fire, addon
         function s.row()
@@ -20210,13 +20214,23 @@ do
             end
             return out
         end
-        -- Clicks button i and returns what that sent, then what it printed.
+        -- Moves the player to a subzone.
+        function s.move(sub)
+            s.sub = sub
+            s.fire("ZONE_CHANGED")
+        end
+        -- Clicks button i and returns the macro that runs, then what is printed.
         function s.click(i)
-            s.sent = {}
             local from = #printed
             local b = s.buttons()[i]
-            b.scripts.OnClick(b, "LeftButton")
-            return table.concat(s.sent, " / ") .. "|" .. table.concat(printed, " / ", from + 1)
+            local text = b:GetAttribute("type") == "macro" and b:GetAttribute("macrotext") or ""
+            b.scripts.PostClick(b, "LeftButton")
+            return text .. "|" .. table.concat(printed, " / ", from + 1)
+        end
+        -- The line above the row, and whether it is gold.
+        function s.place()
+            local line = s.row().place
+            return line.text .. (line.textColor[3] == 0 and " gold" or " white")
         end
         return s
     end
@@ -20225,15 +20239,20 @@ do
     local s = loadIncoming()
     s.combat = true
     s.fire("PLAYER_ENTERING_WORLD")
-    local row, labels, fits = s.row(), {}, true
+    check("incoming: entering a battleground in combat waits", s.row(), nil)
+    s.combat = false
+    s.fire("PLAYER_REGEN_ENABLED")
+    local row, labels, fits, secure = s.row(), {}, true, true
     for i, b in ipairs(s.buttons()) do
         labels[i] = b.label.text
         fits = fits and b.width >= 28 and b.width >= b.label:GetStringWidth() + 12 and b.height == 28
             and table.concat(b.clicks, ",") == "LeftButtonUp"
+        secure = secure and b.template == "SecureActionButtonTemplate" and b:GetAttribute("useOnKeyDown") == false
     end
-    check("incoming: entering a battleground in combat shows the five buttons", tostring(row.shown) .. " "
-        .. table.concat(labels, " "), "true 1 2 3 more safe")
+    check("incoming: combat end shows the five buttons", tostring(row.shown) .. " " .. table.concat(labels, " "),
+        "true 1 2 3 more safe")
     check("incoming: each button fits its label and takes left clicks only", fits, true)
+    check("incoming: the buttons are secure and act on release", secure, true)
     check("incoming: at the right edge of the screen", ("%s %s %s %d %d"):format(row.points[1][1],
         row.points[1][2].name, row.points[1][3], row.points[1][4], row.points[1][5]), "RIGHT UIParent RIGHT -16 -100")
     local right, apart = 0, true
@@ -20245,26 +20264,35 @@ do
         "true 0")
     for i, want in ipairs({ "1 attacker coming in Stables", "2 attacker coming in Stables",
         "3 attacker coming in Stables", "4+ attacker coming in Stables", "Stables is safe" }) do
-        check("incoming: button " .. i .. " sends one line", s.click(i), "INSTANCE_CHAT: !! " .. want .. "!!|")
+        check("incoming: button " .. i .. " runs one instance macro", s.click(i), "/instance !! " .. want .. "!!|")
     end
-    s.group = false
-    check("incoming: no instance group sends to the raid", s.click(1), "RAID: !! 1 attacker coming in Stables!!|")
-    s.sub = ""
-    check("incoming: an empty subzone falls back to the minimap text", s.click(5), "RAID: !! Minimap place is safe!!|")
+    check("incoming: the line above names the place", s.place(), "Stables white")
+    s.move("")
+    check("incoming: an empty subzone falls back to the minimap text", s.click(5),
+        "/instance !! Minimap place is safe!!|")
     s.minimap = SECRET
-    check("incoming: a secret minimap text falls back to the zone", s.click(5), "RAID: !! Arathi Basin is safe!!|")
+    s.move("")
+    check("incoming: a secret minimap text falls back to the zone", s.click(5), "/instance !! Arathi Basin is safe!!|")
     s.zone = ""
+    s.move("")
     check("incoming: no place sends nothing and says so", s.click(1), FAILED)
-    s.sub = "Farm"
-    check("incoming: the place is read at each click", s.click(5), "RAID: !! Farm is safe!!|")
-    s.lockdown = true
-    check("incoming: chat lockdown sends nothing and says so", s.click(2), FAILED)
-    s.lockdown, s.raises = false, true
-    check("incoming: a send that raises says so", s.click(2), FAILED)
-    s.raises = false
+    check("incoming: no place shows a question mark", s.place(), "? white")
+    s.move("Farm")
+    check("incoming: the macros follow the subzone", s.click(5), "/instance !! Farm is safe!!|")
+
+    s.combat = true
+    s.move("Stables")
+    check("incoming: moving in combat keeps the macros' place", s.click(1), "/instance !! 1 attacker coming in Farm!!|")
+    check("incoming: and marks it in gold", s.place(), "Farm gold")
+    s.move("Farm")
+    check("incoming: moving back in combat clears the mark", s.place(), "Farm white")
+    s.move("Stables")
+    s.combat = false
+    s.fire("PLAYER_REGEN_ENABLED")
+    check("incoming: combat end catches up", s.click(1) .. s.place(),
+        "/instance !! 1 attacker coming in Stables!!|Stables white")
 
     s.kind = "none"
-    check("incoming: a click outside a battleground sends and prints nothing", s.click(1), "|")
     s.fire("ZONE_CHANGED_NEW_AREA")
     check("incoming: leaving hides the row", row.shown, false)
     s.kind = "pvp"
@@ -20277,24 +20305,87 @@ do
         s.fire("PLAYER_ENTERING_WORLD")
         check("incoming: no row in " .. kind, s.row(), nil)
     end
-    s = loadIncoming(nil, function() return { C_ChatInfo = {} } end)
-    s.fire("PLAYER_ENTERING_WORLD")
-    check("incoming: no send API, no row", s.row(), nil)
-    s = loadIncoming(nil, function(send) return { C_ChatInfo = {}, SendChatMessage = send } end)
+    s = loadIncoming(nil, { SLASH_INSTANCE_CHAT1 = "/副本" })
     s.fire("ADDON_LOADED", "Tandem")
     s.fire("PLAYER_LOGIN")
-    check("incoming: a login in a battleground shows it, sending through the global API", s.click(3),
-        "INSTANCE_CHAT: !! 3 attacker coming in Stables!!|")
+    check("incoming: a login in a battleground shows it, with the client's own instance command", s.click(3),
+        "/副本 !! 3 attacker coming in Stables!!|")
 
     s = loadIncoming("zhTW")
     s.sub = "獸欄"
     s.fire("PLAYER_ENTERING_WORLD")
     check("zhTW incoming: labels", s.buttons()[4].label.text .. " " .. s.buttons()[5].label.text, "更多 安全")
-    check("zhTW incoming: attackers", s.click(4), "INSTANCE_CHAT: !! 4+ 名敵人來襲：獸欄!!|")
-    check("zhTW incoming: safe", s.click(5), "INSTANCE_CHAT: !! 獸欄 安全!!|")
-    s.lockdown = true
+    check("zhTW incoming: attackers", s.click(4), "/instance !! 4+ 名敵人來襲：獸欄!!|")
+    check("zhTW incoming: safe", s.click(5), "/instance !! 獸欄 安全!!|")
+    s.minimap, s.zone = "", ""
+    s.move("")
     check("zhTW incoming: failure line", s.click(5), "|Tandem：無法送出警報")
     check("zhTW incoming: feature name", s.addon.L["Incoming alert"], "來襲警報")
+end
+
+-- The quest tracker: its lists fade in a battleground and come back on leaving, through alpha and mouse alone.
+
+do
+    -- A frame that only takes alpha and mouse calls.
+    local function part(alpha, mouse, children)
+        local f = { alpha = alpha, mouse = mouse }
+        function f.GetAlpha() return f.alpha end
+        function f.SetAlpha(_, v) f.alpha = v end
+        function f.IsMouseEnabled() return f.mouse end
+        function f.EnableMouse(_, v) f.mouse = v end
+        function f.GetChildren()
+            if children then
+                return children[1], children[2]
+            end
+        end
+        return f
+    end
+    local function loadTracker(missing)
+        local s = { kind = "none", lines = {} }
+        s.item = part(1, true)
+        s.lines[1] = part(1, true, { s.item })
+        s.quests, s.scenario = part(0.8, false, s.lines), part(1, true)
+        local env = {
+            IsInInstance = function() return s.kind ~= "none", s.kind end,
+            InCombatLockdown = function() return s.combat == true end,
+            ObjectiveTrackerFrame = { SetCollapsed = function() s.tainted = true end },
+            ScenarioObjectiveTracker = s.scenario,
+            QuestObjectiveTracker = not missing and s.quests or nil,
+        }
+        local _, _, _, _, fire = loadAddon("enUS", { env = env })
+        -- Goes to an instance kind; returns the quest list's alpha and the mouse of it, its line and the line's item.
+        function s.go(kind, event)
+            s.kind = kind
+            fire(event or "PLAYER_ENTERING_WORLD")
+            return ("%s %s %s %s"):format(s.quests.alpha, tostring(s.quests.mouse), tostring(s.lines[1].mouse),
+                tostring(s.item.mouse))
+        end
+        return s
+    end
+    local SHOWN, FADED = "0.8 false true true", "0 false false false"
+    local s = loadTracker()
+    check("tracker: untouched outside", s.go("none"), SHOWN)
+    check("tracker: a battleground fades the quests and their mouse", s.go("pvp"), FADED)
+    check("tracker: the scenario list stays", s.scenario.alpha .. " " .. tostring(s.scenario.mouse), "1 true")
+    s.lines[2] = part(1, true)
+    s.go("pvp", "ZONE_CHANGED")
+    check("tracker: a line added later lets clicks through", s.lines[2].mouse, false)
+    s.combat = true
+    check("tracker: leaving in combat waits", s.go("none"), FADED)
+    s.combat = false
+    check("tracker: combat end restores alpha and mouse", s.go("none", "PLAYER_REGEN_ENABLED"), SHOWN)
+    check("tracker: and the later line", s.lines[2].mouse, true)
+    check("tracker: the next battleground fades it again", s.go("pvp"), FADED)
+    check("tracker: the client's collapse call, which taints, is never used", s.tainted, nil)
+    s = loadTracker()
+    s.combat = true
+    check("tracker: entering in combat waits", s.go("pvp"), SHOWN)
+    s.combat = false
+    check("tracker: combat end fades it", s.go("pvp", "PLAYER_REGEN_ENABLED"), FADED)
+    for _, kind in ipairs({ "arena", "party", "raid" }) do
+        check("tracker: untouched in " .. kind, loadTracker().go(kind), SHOWN)
+    end
+    check("tracker: no quest list, no error", loadTracker(true).go("pvp"), SHOWN)
 end
 
 if failures > 0 then
