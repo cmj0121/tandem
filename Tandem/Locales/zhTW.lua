@@ -40,6 +40,7 @@ L["Book pins"] = "圖書館書籍地圖標記"
 L["Book alert"] = "圖書館書籍提醒"
 L["Item ready alert"] = "物品冷卻提醒"
 L["Auction prices"] = "拍賣價格"
+L["Incoming alert"] = "來襲警報"
 L["Scan next (%d)"] = "掃描下一個 (%d)"
 L["Vendor flip"] = "賣店套利"
 L["Scan all"] = "全部掃描"
@@ -427,6 +428,12 @@ L["Kills"] = "次數"
 L["Last killed"] = "最後擊殺"
 L["Zone"] = "地區"
 L["Right-click to show the killer list"] = "右鍵點擊以顯示擊殺者名單"
+
+L["more"] = "更多"
+L["safe"] = "安全"
+L["!! %s attacker coming in %s!!"] = "!! %s 名敵人來襲：%s!!"
+L["!! %s is safe!!"] = "!! %s 安全!!"
+L["Tandem: the alert could not be sent"] = "Tandem：無法送出警報"
 
 -- Tooltip stat lines as the zhTW client shows them (see enUS.lua); a pattern that would also match a more specific
 -- line comes after it.

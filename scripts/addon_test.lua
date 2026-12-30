@@ -1421,6 +1421,7 @@ local function checkAPIs()
         GetCVar = fn, SetCVar = fn, UnitHealth = fn, UnitHealthMax = fn, UnitPowerType = fn, UnitPowerMax = fn,
         WorldMapFrame = { GetCanvas = fn, GetMapID = fn, OnMapChanged = fn }, hooksecurefunc = fn,
         C_Timer = { NewTicker = fn, After = fn },
+        IsInInstance = fn, SendChatMessage = fn, GetSubZoneText = fn,
     }
 end
 
@@ -1450,7 +1451,7 @@ do
     local byName, out = runCheck(addon, printed)
     check("check: header", out[1], "Tandem API check:")
     check("check: one line per feature and probe", #out, 1 + #addon.Check.FEATURES + #addon.Check.PROBES)
-    check("check: twenty-seven features", #addon.Check.FEATURES, 27)
+    check("check: twenty-eight features", #addon.Check.FEATURES, 28)
     check("check: twenty probes", #addon.Check.PROBES, 20)
     check("check: tooltip missing without the API", byName["Item tooltip"],
         "Item tooltip: missing (TooltipDataProcessor.AddTooltipPostCall missing, Enum.TooltipDataType.Item missing)")
@@ -1462,7 +1463,7 @@ do
         "Talent spec", "Trainer record", "Action bar borders", "Upgrade borders", "Layout", "XP bar", "Bag button",
         "Fishing rod", "Fishing macro", "Class macro button", "Class macros", "Craft button", "Mute button",
         "Role button", "Map info", "Weapon procs", "Eat button", "Book pins", "Book alert", "Item ready alert",
-        "Auction prices" }) do
+        "Auction prices", "Incoming alert" }) do
         check(("check: %s line present"):format(name), byName[name] ~= nil, true)
         check(("check: %s missing under bare stubs"):format(name),
             byName[name] and byName[name]:match("^[^:]*: (%a+)"), "missing")
@@ -1524,7 +1525,7 @@ do
         count = count + 1
         check(("check: Ready(%q) with every API"):format(name), addon.Check.Ready(name), true)
     end
-    check("check: kept code gates on twenty-five features", count, 25)
+    check("check: kept code gates on twenty-six features", count, 26)
     check("check: an unknown feature is never ready", addon.Check.Ready("Map pins"), false)
 end
 
@@ -20156,6 +20157,144 @@ do
         f:close()
     end
     check("zhTW auction panel: no text is left in English", table.concat(missing, " | "), "")
+end
+
+-- The incoming alert: five buttons in a battleground, each sending one line to its group chat.
+
+do
+    local SECRET = secret()
+    -- Loads the addon in a battleground; s holds the client's state and s.sent what was sent, as "channel: text".
+    local function loadIncoming(locale, extra)
+        local s = { kind = "pvp", group = true, sub = "Stables", minimap = "Minimap place", zone = "Arathi Basin",
+            sent = {} }
+        local function send(text, channel)
+            if s.raises then
+                error("blocked")
+            end
+            s.sent[#s.sent + 1] = channel .. ": " .. text
+        end
+        local env = {
+            issecretvalue = function(v) return rawequal(v, SECRET) end,
+            IsInInstance = function() return s.kind ~= "none", s.kind end,
+            IsInGroup = function(category) return category == 2 and s.group end,
+            GetSubZoneText = function() return s.sub end,
+            GetMinimapZoneText = function() return s.minimap end,
+            GetZoneText = function() return s.zone end,
+            InCombatLockdown = function() return s.combat == true end,
+            C_ChatInfo = { SendChatMessage = send, InChatMessagingLockdown = function() return s.lockdown end },
+        }
+        for k, v in pairs(extra and extra(send) or {}) do
+            env[k] = v
+        end
+        local ui, printed = { widgets = {} }, {}
+        env.print = function(line) printed[#printed + 1] = line end
+        env.UIParent = { name = "UIParent" }
+        local addon, _, _, _, fire = loadAddon(locale or "enUS", { env = env,
+            widgets = function(kind, name, parent, template)
+                return newWidget(ui, kind, name, parent, template)
+            end })
+        s.fire, s.addon = fire, addon
+        function s.row()
+            for _, w in ipairs(ui.widgets) do
+                if w.name == "TandemIncoming" then
+                    return w
+                end
+            end
+        end
+        function s.buttons()
+            local out = {}
+            for _, w in ipairs(ui.widgets) do
+                if w.kind == "Button" and w.parent == s.row() then
+                    out[#out + 1] = w
+                end
+            end
+            return out
+        end
+        -- Clicks button i and returns what that sent, then what it printed.
+        function s.click(i)
+            s.sent = {}
+            local from = #printed
+            local b = s.buttons()[i]
+            b.scripts.OnClick(b, "LeftButton")
+            return table.concat(s.sent, " / ") .. "|" .. table.concat(printed, " / ", from + 1)
+        end
+        return s
+    end
+    local FAILED = "|Tandem: the alert could not be sent"
+
+    local s = loadIncoming()
+    s.combat = true
+    s.fire("PLAYER_ENTERING_WORLD")
+    local row, labels, fits = s.row(), {}, true
+    for i, b in ipairs(s.buttons()) do
+        labels[i] = b.label.text
+        fits = fits and b.width >= 28 and b.width >= b.label:GetStringWidth() + 12 and b.height == 28
+            and table.concat(b.clicks, ",") == "LeftButtonUp"
+    end
+    check("incoming: entering a battleground in combat shows the five buttons", tostring(row.shown) .. " "
+        .. table.concat(labels, " "), "true 1 2 3 more safe")
+    check("incoming: each button fits its label and takes left clicks only", fits, true)
+    check("incoming: at the right edge of the screen", ("%s %s %s %d %d"):format(row.points[1][1],
+        row.points[1][2].name, row.points[1][3], row.points[1][4], row.points[1][5]), "RIGHT UIParent RIGHT -16 -100")
+    local right, apart = 0, true
+    for _, b in ipairs(s.buttons()) do
+        apart = apart and b.points[1][4] >= right
+        right = b.points[1][4] + b.width
+    end
+    check("incoming: the buttons do not overlap and fill the row", tostring(apart) .. " " .. (row.width - right),
+        "true 0")
+    for i, want in ipairs({ "1 attacker coming in Stables", "2 attacker coming in Stables",
+        "3 attacker coming in Stables", "4+ attacker coming in Stables", "Stables is safe" }) do
+        check("incoming: button " .. i .. " sends one line", s.click(i), "INSTANCE_CHAT: !! " .. want .. "!!|")
+    end
+    s.group = false
+    check("incoming: no instance group sends to the raid", s.click(1), "RAID: !! 1 attacker coming in Stables!!|")
+    s.sub = ""
+    check("incoming: an empty subzone falls back to the minimap text", s.click(5), "RAID: !! Minimap place is safe!!|")
+    s.minimap = SECRET
+    check("incoming: a secret minimap text falls back to the zone", s.click(5), "RAID: !! Arathi Basin is safe!!|")
+    s.zone = ""
+    check("incoming: no place sends nothing and says so", s.click(1), FAILED)
+    s.sub = "Farm"
+    check("incoming: the place is read at each click", s.click(5), "RAID: !! Farm is safe!!|")
+    s.lockdown = true
+    check("incoming: chat lockdown sends nothing and says so", s.click(2), FAILED)
+    s.lockdown, s.raises = false, true
+    check("incoming: a send that raises says so", s.click(2), FAILED)
+    s.raises = false
+
+    s.kind = "none"
+    check("incoming: a click outside a battleground sends and prints nothing", s.click(1), "|")
+    s.fire("ZONE_CHANGED_NEW_AREA")
+    check("incoming: leaving hides the row", row.shown, false)
+    s.kind = "pvp"
+    s.fire("ZONE_CHANGED_NEW_AREA")
+    check("incoming: coming back shows the same row", tostring(row.shown) .. " " .. #s.buttons(), "true 5")
+
+    for _, kind in ipairs({ "none", "arena", "party", "raid" }) do
+        s = loadIncoming()
+        s.kind = kind
+        s.fire("PLAYER_ENTERING_WORLD")
+        check("incoming: no row in " .. kind, s.row(), nil)
+    end
+    s = loadIncoming(nil, function() return { C_ChatInfo = {} } end)
+    s.fire("PLAYER_ENTERING_WORLD")
+    check("incoming: no send API, no row", s.row(), nil)
+    s = loadIncoming(nil, function(send) return { C_ChatInfo = {}, SendChatMessage = send } end)
+    s.fire("ADDON_LOADED", "Tandem")
+    s.fire("PLAYER_LOGIN")
+    check("incoming: a login in a battleground shows it, sending through the global API", s.click(3),
+        "INSTANCE_CHAT: !! 3 attacker coming in Stables!!|")
+
+    s = loadIncoming("zhTW")
+    s.sub = "獸欄"
+    s.fire("PLAYER_ENTERING_WORLD")
+    check("zhTW incoming: labels", s.buttons()[4].label.text .. " " .. s.buttons()[5].label.text, "更多 安全")
+    check("zhTW incoming: attackers", s.click(4), "INSTANCE_CHAT: !! 4+ 名敵人來襲：獸欄!!|")
+    check("zhTW incoming: safe", s.click(5), "INSTANCE_CHAT: !! 獸欄 安全!!|")
+    s.lockdown = true
+    check("zhTW incoming: failure line", s.click(5), "|Tandem：無法送出警報")
+    check("zhTW incoming: feature name", s.addon.L["Incoming alert"], "來襲警報")
 end
 
 if failures > 0 then

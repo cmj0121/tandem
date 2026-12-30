@@ -228,6 +228,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.MapInfo.OnLogin()
         ns.BookPins.OnLogin()
         ns.BookAlert.OnLogin()
+        ns.Incoming.Update()
         -- A fresh login shows Blizzard's status bars after the layout attached; fade them again once it settles.
         if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
             C_Timer.After(3, ns.Layout.Refade)
@@ -257,6 +258,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
                 C_Timer.After(3, ns.Layout.Refade)
             end
             ns.BookAlert.Update()
+            ns.Incoming.Update()
         end
         if event == "PLAYER_LEVEL_UP" then
             ns.XPBar.Update(...)
@@ -317,6 +319,9 @@ frame:SetScript("OnEvent", function(self, event, ...)
     elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA" then
         ns.MapInfo.Update()
         ns.BookAlert.Update()
+        if event == "ZONE_CHANGED_NEW_AREA" then
+            ns.Incoming.Update()
+        end
     elseif event == "TIME_PLAYED_MSG" then
         ns.MapInfo.OnTimePlayed(...)
     elseif event == "UNIT_AURA" or event == "GROUP_ROSTER_UPDATE" then
