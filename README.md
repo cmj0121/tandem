@@ -472,7 +472,7 @@ sends Chinese to the whole team; a language Tandem has no translation for gets t
 message, and nothing is sent without a click.
 
 `Tandem: the alert could not be sent` in your own chat window means the client gave no name for the place, and your team
-did not get that alert. Type the warning yourself. Not yet verified in game.
+did not get that alert. Type the warning yourself.
 
 ## Battleground quest tracker
 
