@@ -452,7 +452,7 @@ The Hearthstone's one-hour cooldown is not long enough to count.
 ## Incoming alert
 
 In a battleground, and only there, a row of five small buttons sits at the right edge of the screen, in combat too. A
-click tells your team what is coming at the place where you stand:
+click tells your team what is coming at the place named above the row:
 
 | Button              | What it sends, at the Stables               |
 | ------------------- | ------------------------------------------- |
@@ -460,15 +460,18 @@ click tells your team what is coming at the place where you stand:
 | `more` (red)        | `!! 4+ attacker coming in Stables!!`        |
 | `safe` (green)      | `!! Stables is safe!!`                      |
 
-The place is the subzone you are in at the click, or the zone when the client names no subzone. The message goes to
-the instance (battleground) chat, or to raid chat when you are not in an instance group. The buttons, the message and
-the place name are in your client's language, so a Traditional Chinese client sends Chinese to the whole team; a
-language Tandem has no translation for gets the English text. Each click sends one message, and nothing is sent
-without a click.
+The place is the subzone you stand in, or the zone when the client names no subzone. The client lets no addon change a
+button in combat, so during a fight the buttons keep the place where it began; the name above the row turns gold once
+you have moved elsewhere, and is right again when the fight ends. Enter a battleground in combat and the row appears
+when the fight ends.
 
-`Tandem: the alert could not be sent` in your own chat window means your team did not get that alert: the client has
-locked addon chat, it refused the message, or it gave no name for the place. Type the warning yourself. Not yet
-verified in game.
+Each click runs a `/raid` macro, as if you had typed it, because the client blocks addons from chatting on their own in a
+battleground. The buttons, the message and the place name are in your client's language, so a Traditional Chinese client
+sends Chinese to the whole team; a language Tandem has no translation for gets the English text. Each click sends one
+message, and nothing is sent without a click.
+
+`Tandem: the alert could not be sent` in your own chat window means the client gave no name for the place, and your team
+did not get that alert. Type the warning yourself. Not yet verified in game.
 
 ## Auction prices
 

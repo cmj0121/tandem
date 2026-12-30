@@ -123,9 +123,9 @@ Check.FEATURES = {
     { name = "Auction prices", needs = {
         { "GetTime" }, { "C_Timer.NewTicker" },
     } },
-    -- The battleground incoming alert; the chat lockdown and group APIs it also reads are optional.
+    -- The battleground incoming alert; its buttons send through a chat macro, so it needs no chat API.
     { name = "Incoming alert", needs = {
-        { "IsInInstance" }, { "C_ChatInfo.SendChatMessage", "SendChatMessage" },
+        { "IsInInstance" }, { "InCombatLockdown" },
         { "GetSubZoneText", "GetMinimapZoneText", "GetZoneText" },
     } },
 }

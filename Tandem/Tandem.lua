@@ -291,6 +291,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         ns.Eat.OnCombatEnd()
         ns.BookAlert.OnCombatEnd()
         ns.ItemReady.OnCombatEnd()
+        ns.Incoming.Update()
     elseif event == "TRAIT_CONFIG_UPDATED" or event == "PLAYER_TALENT_UPDATE"
         or event == "CHARACTER_POINTS_CHANGED" then
         -- Talents changed: the C_Traits tab is walked again and the upgrade verdicts judged again (D4). Which event
@@ -319,9 +320,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
     elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA" then
         ns.MapInfo.Update()
         ns.BookAlert.Update()
-        if event == "ZONE_CHANGED_NEW_AREA" then
-            ns.Incoming.Update()
-        end
+        ns.Incoming.Update()
     elseif event == "TIME_PLAYED_MSG" then
         ns.MapInfo.OnTimePlayed(...)
     elseif event == "UNIT_AURA" or event == "GROUP_ROSTER_UPDATE" then
