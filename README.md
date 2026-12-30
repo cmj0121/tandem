@@ -478,7 +478,6 @@ did not get that alert. Type the warning yourself.
 
 In a battleground Tandem hides the lists in the quest tracker and lets clicks through them, leaving only its header, and
 brings them back when you leave. A battleground's own objectives stay. In combat the change waits for the fight to end.
-Not yet verified in game.
 
 ## Auction prices
 
