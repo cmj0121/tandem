@@ -123,6 +123,11 @@ Check.FEATURES = {
     { name = "Auction prices", needs = {
         { "GetTime" }, { "C_Timer.NewTicker" },
     } },
+    -- The battleground incoming alert; the chat lockdown and group APIs it also reads are optional.
+    { name = "Incoming alert", needs = {
+        { "IsInInstance" }, { "C_ChatInfo.SendChatMessage", "SendChatMessage" },
+        { "GetSubZoneText", "GetMinimapZoneText", "GetZoneText" },
+    } },
 }
 
 -- Client paths /tandem check reports for in-game diagnosis; they gate nothing.
